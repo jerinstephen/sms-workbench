@@ -1,0 +1,53 @@
+package app.smsworkbench;
+
+import android.content.ContentResolver;
+import android.provider.Telephony;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Collections;
+import java.util.Set;
+
+final class PhoneInbox {
+    static List<Ledger.Message> read(ContentResolver resolver) throws IOException {
+        return read(resolver, Integer.MAX_VALUE, Collections.emptySet());
+    }
+
+    static List<Ledger.Message> latest(ContentResolver resolver, int limit, Set<String> deleted) throws IOException {
+        return read(resolver, limit, deleted);
+    }
+
+    private static List<Ledger.Message> read(ContentResolver resolver, int limit, Set<String> deleted) throws IOException {
+        String[] fields = {
+            Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE, Telephony.Sms.TYPE
+        };
+        String selection = Telephony.Sms.TYPE + " IN (?, ?)";
+        String[] types = {
+            Integer.toString(Telephony.Sms.MESSAGE_TYPE_INBOX),
+            Integer.toString(Telephony.Sms.MESSAGE_TYPE_SENT)
+        };
+        var messages = new ArrayList<Ledger.Message>();
+        // Query only after the user grants the app read access.
+        try (var cursor = resolver.query(Telephony.Sms.CONTENT_URI, fields, selection, types,
+                Telephony.Sms.DATE + " DESC, " + Telephony.Sms._ID + " DESC")) {
+            if (cursor == null) throw new IOException("Android did not return an SMS inbox.");
+            long estimatedBytes = 8;
+            while (messages.size() < limit && cursor.moveToNext()) {
+                String body = cursor.getString(1);
+                if (body == null) continue;
+                String address = cursor.getString(0);
+                String sender = address == null ? "" : address;
+                var message = new Ledger.Message(sender, body, cursor.getLong(2), cursor.getInt(3), false);
+                if (!deleted.isEmpty() && deleted.contains(CategoryReview.fingerprint(message))) continue;
+                estimatedBytes += 21L + 3L * (sender.length() + body.length());
+                if (messages.size() >= Archive.MAX_MESSAGES || estimatedBytes > 2L * Vault.LIMIT) {
+                    throw new IOException("The phone inbox exceeds this preview’s archive capacity.");
+                }
+                messages.add(message);
+            }
+        } catch (SecurityException error) {
+            throw new IOException("Android denied access to the SMS inbox. Check SMS permission in App info.", error);
+        }
+        return messages;
+    }
+}

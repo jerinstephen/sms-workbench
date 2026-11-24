@@ -1,0 +1,3 @@
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android" android:drawable="@drawable/trip_copy">
+    <target android:name="copies" android:animation="@animator/trip_copy_fade" />
+</animated-vector>

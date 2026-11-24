@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_name">SMS Workbench</string>
+    <style name="WorkbenchTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#146454</item>
+        <item name="android:windowBackground">#F3F6F4</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+    <style name="TripTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#146454</item>
+        <item name="android:windowBackground">#F3F6F4</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+    <style name="OtpActionTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
+</resources>

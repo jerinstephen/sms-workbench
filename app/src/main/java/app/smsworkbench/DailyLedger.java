@@ -1,0 +1,129 @@
+package app.smsworkbench;
+
+import java.io.*;
+import java.math.BigDecimal;
+import java.time.*;
+import java.util.*;
+
+final class DailyLedger {
+    static final DailyLedger EMPTY = new DailyLedger(new Properties());
+    private final Properties values;
+
+    record Query(String vendor, LocalDate from, LocalDate through, BigDecimal low, BigDecimal high,
+                 Trip.Method method, String category, String tag) {
+        boolean matches(DailyLedger data, FinanceAdjustments adjustments, Ledger.Message item, ZoneId zone) {
+            var parts = data.allocations(adjustments, item);
+            if (parts.isEmpty()) return false;
+            var amount = Ledger.total(parts);
+            var day = Instant.ofEpochMilli(item.date).atZone(zone).toLocalDate();
+            if (from != null && day.isBefore(from) || through != null && day.isAfter(through)
+                    || low != null && amount.compareTo(low) < 0 || high != null && amount.compareTo(high) > 0
+                    || method != null && method != adjustments.method(item)
+                    || !vendor.isEmpty() && !key(DailyLedger.vendor(item)).contains(key(vendor))) return false;
+            if (!category.isEmpty() && !parts.containsKey(category)) return false;
+            return tag.isEmpty() || Arrays.stream(data.tags(item).split(",")).anyMatch(value -> key(value).equals(key(tag)));
+        }
+    }
+
+    DailyLedger(Properties values) { this.values = values; }
+
+    String get(String id) { return values.getProperty(id, ""); }
+
+    DailyLedger with(String id, String value) {
+        var updated = new Properties();
+        updated.putAll(values);
+        if (value.isEmpty()) updated.remove(id);
+        else updated.setProperty(id, value);
+        return new DailyLedger(updated);
+    }
+
+    DailyLedger merge(DailyLedger incoming) {
+        var updated = new Properties();
+        updated.putAll(incoming.values);
+        updated.putAll(values);
+        return new DailyLedger(updated);
+    }
+
+    byte[] encode() throws IOException {
+        var buffer = new ByteArrayOutputStream();
+        try (var out = new DataOutputStream(buffer)) {
+            var keys = new TreeSet<>(values.stringPropertyNames());
+            out.writeInt(keys.size());
+            for (String key : keys) { out.writeUTF(key); out.writeUTF(get(key)); }
+        }
+        return buffer.toByteArray();
+    }
+
+    static DailyLedger decode(byte[] raw) throws IOException {
+        var values = new Properties();
+        try (var in = new DataInputStream(new ByteArrayInputStream(raw))) {
+            int size = in.readInt();
+            if (size < 0 || size > 3 * Archive.MAX_MESSAGES) throw new IOException("Invalid finance settings.");
+            while (size-- > 0) {
+                if (values.setProperty(in.readUTF(), in.readUTF()) != null) throw new IOException("Duplicate finance setting.");
+            }
+            if (in.read() != -1) throw new IOException("Unexpected finance settings.");
+        }
+        return new DailyLedger(values);
+    }
+
+    static String key(String value) { return value.trim().toLowerCase(Locale.ROOT); }
+
+    static String vendor(Ledger.Message item) {
+        String merchant = CategoryReview.merchant(item.body);
+        return merchant.isEmpty() ? item.sender : merchant;
+    }
+
+    private static String entry(String type, Ledger.Message item) { return type + ":" + CategoryReview.fingerprint(item); }
+
+    String tags(Ledger.Message item) { return get(entry("tags", item)); }
+    String note(Ledger.Message item) { return get(entry("note", item)); }
+    String category(Ledger.Message item) { return get(entry("category", item)); }
+
+    DailyLedger annotate(Ledger.Message item, String note, String tags, String category) {
+        return with(entry("note", item), note.trim()).with(entry("tags", item), tags.trim())
+            .with(entry("category", item), category.trim());
+    }
+
+    Map<String, BigDecimal> allocations(FinanceAdjustments adjustments, Ledger.Message message) {
+        var normal = adjustments.allocations(message);
+        String custom = category(message);
+        return normal.isEmpty() || custom.isEmpty() ? normal : Collections.singletonMap(custom, Ledger.total(normal));
+    }
+
+    List<String> categories() {
+        var categories = new LinkedHashSet<>(Arrays.asList(Ledger.CATEGORIES));
+        var custom = new TreeSet<String>();
+        for (String key : values.stringPropertyNames()) if (key.startsWith("name:")) custom.add(get(key));
+        categories.addAll(custom);
+        return new ArrayList<>(categories);
+    }
+
+    DailyLedger addCategory(String name) {
+        name = Trip.cleanName(name);
+        if (name.isEmpty() || name.length() > 40) throw new IllegalArgumentException("Enter a category name under 41 characters.");
+        String key = key(name);
+        if (categories().stream().anyMatch(existing -> key(existing).equals(key))) {
+            throw new IllegalArgumentException("That category already exists.");
+        }
+        return with("name:" + key, name);
+    }
+
+    long budget(YearMonth month, String category) { return number(get("budget:" + month + ":" + category)); }
+    DailyLedger budget(YearMonth month, String category, long paise) {
+        if (paise < 0) throw new IllegalArgumentException("Budget must be zero or above.");
+        return with("budget:" + month + ":" + category, paise == 0 ? "" : Long.toString(paise));
+    }
+
+    long number(String value) {
+        try { return Long.parseLong(value); } catch (NumberFormatException invalid) { return 0; }
+    }
+
+    boolean on(String type, String id) { return "1".equals(get(type + ":" + id)); }
+
+    DailyLedger toggle(String type, String id) {
+        return with(type + ":" + id, on(type, id) ? "0" : "1");
+    }
+
+    boolean unread(Ledger.Message item) { return item.type == 1 && !on("read", CategoryReview.fingerprint(item)); }
+}

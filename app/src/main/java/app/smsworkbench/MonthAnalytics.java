@@ -1,0 +1,82 @@
+package app.smsworkbench;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.YearMonth;
+import java.time.ZoneId;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.regex.Pattern;
+
+final class MonthAnalytics {
+    static final class Flow {
+        BigDecimal incoming = BigDecimal.ZERO;
+        BigDecimal income = BigDecimal.ZERO;
+
+        BigDecimal repayments = BigDecimal.ZERO;
+
+        BigDecimal otherCredits() { return incoming.subtract(income).subtract(repayments); }
+        BigDecimal expenses = BigDecimal.ZERO;
+    }
+
+    private static final Pattern SALARY = Pattern.compile("(?i)\\b(salary|payroll|wages)\\b");
+    private static final Pattern INTEREST = Pattern.compile("(?i)\\b(interest|dividend)\\b");
+    private static final Pattern PENSION = Pattern.compile("(?i)\\bpension\\b");
+
+    final Flow total = new Flow();
+    final Flow[] weeks = {new Flow(), new Flow(), new Flow(), new Flow(), new Flow()};
+    final Map<String, Integer> inboxCounts = new TreeMap<>();
+    final Map<String, BigDecimal> incomingSources = new TreeMap<>();
+    int messages;
+
+    static Map<YearMonth, MonthAnalytics> index(Iterable<Ledger.Message> messages, ZoneId zone) {
+        return index(messages, zone, FinanceAdjustments.EMPTY);
+    }
+
+    static Map<YearMonth, MonthAnalytics> index(Iterable<Ledger.Message> messages, ZoneId zone, FinanceAdjustments adjustments) {
+        Map<YearMonth, MonthAnalytics> result = new TreeMap<>();
+        var matched = PeopleSplit.linkedCredits(messages);
+        matched.addAll(adjustments.repayments());
+        var counted = new java.util.HashSet<String>();
+        for (var item : messages) {
+            var date = Instant.ofEpochMilli(item.date).atZone(zone);
+            boolean repayment = !matched.isEmpty() && item.transaction() != null
+                && item.transaction().kind == FinanceSms.Kind.CREDIT && matched.contains(CategoryReview.fingerprint(item));
+            boolean includeCredit = !repayment || counted.add(CategoryReview.fingerprint(item));
+            result.computeIfAbsent(YearMonth.from(date), key -> new MonthAnalytics())
+                .add(item, (date.getDayOfMonth() - 1) / 7, repayment, includeCredit, adjustments.expense(item));
+        }
+        return result;
+    }
+
+    private void add(Ledger.Message item, int week, boolean repayment, boolean includeCredit, BigDecimal expense) {
+        messages++;
+        inboxCounts.merge(Ledger.label(item), 1, Integer::sum);
+        if (expense != null) {
+            total.expenses = total.expenses.add(expense);
+            weeks[week].expenses = weeks[week].expenses.add(expense);
+        }
+        var parsed = item.transaction();
+        if (!includeCredit || parsed == null || parsed.kind != FinanceSms.Kind.CREDIT || item.toll) return;
+        total.incoming = total.incoming.add(parsed.amount);
+        weeks[week].incoming = weeks[week].incoming.add(parsed.amount);
+        String type = repayment ? "Repayments" : source(item.body);
+        incomingSources.merge(type, parsed.amount, BigDecimal::add);
+        if (repayment) {
+            total.repayments = total.repayments.add(parsed.amount);
+            weeks[week].repayments = weeks[week].repayments.add(parsed.amount);
+        } else if (!"Unclassified credits".equals(type)) {
+            total.income = total.income.add(parsed.amount);
+            weeks[week].income = weeks[week].income.add(parsed.amount);
+        }
+    }
+
+    static boolean isUnclassifiedCredit(Ledger.Message item) { return "Unclassified credits".equals(source(item.body)); }
+
+    private static String source(String body) {
+        if (SALARY.matcher(body).find()) return "Salary";
+        if (INTEREST.matcher(body).find()) return "Interest or dividend";
+        if (PENSION.matcher(body).find()) return "Pension";
+        return "Unclassified credits";
+    }
+}
