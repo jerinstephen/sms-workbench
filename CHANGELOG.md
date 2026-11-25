@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.26.3
+
+- Home and Accounts estimate the current bank balance using later credits and debits matched to the same bank and account.
+- A newer reported balance resets the starting point. Matching transaction references are counted once, and reported snapshots remain available in balance history.
+
 ## 0.26.2
 
 - Reflowed Home so the latest available balance, monthly income and expenses, and shortcuts appear ahead of the balance chart.

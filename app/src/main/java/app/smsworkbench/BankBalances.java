@@ -7,12 +7,27 @@ import java.time.format.*;
 import java.util.regex.Pattern;
 
 final class BankBalances {
-    record Snapshot(String bank, String account, BigDecimal amount, long received, LocalDate asOf, boolean dailyReport) {}
+    record Snapshot(String bank, String account, BigDecimal amount, long received, LocalDate asOf, boolean dailyReport, long effectiveAt) {}
     record Point(LocalDate day, Snapshot snapshot) {}
-    record History(Snapshot latest, List<Point> points) {}
+    record Estimate(BigDecimal amount, int movements, long updated) {}
+    record History(Snapshot latest, List<Point> points, Estimate estimate) {}
 
     private static final Pattern SENDER = Pattern.compile("^(?:[A-Z]{2}-)?([A-Z]{3,9})(?:-[A-Z])?$");
     private record Account(String bank, String suffix) {}
+    private record MovementKey(Account account, String identity, BigDecimal signedAmount) {}
+    private record Movement(BigDecimal signedAmount, long effectiveAt, long received) {}
+
+    private static final Pattern REFERENCE = Pattern.compile(
+        "(?i)\\b(?:ref(?:erence)?(?:[ \\t]+(?:no\\.?|id))?|utr|rrn)[.:# \\t-]*([0-9]{10,22})\\b");
+    private static final Pattern PAYMENT_DATE = Pattern.compile(
+        "(?i)\\bon[ \\t]+(\\d{4}-\\d{2}-\\d{2}|\\d{1,2}[-/.]\\d{1,2}[-/.]\\d{2,4}|\\d{1,2}-[A-Z]{3}-\\d{2,4})\\b");
+    private static final DateTimeFormatter NUMERIC_DATE = new DateTimeFormatterBuilder()
+        .appendPattern("d/M/").appendValueReduced(java.time.temporal.ChronoField.YEAR, 2, 4, 2000)
+        .toFormatter(Locale.ROOT).withResolverStyle(ResolverStyle.STRICT);
+    private static final Pattern POSTED_DEBIT = Pattern.compile("(?i)\\b(?:debited|withdrawn)\\b");
+    private static final Pattern POSTED_REFUND = Pattern.compile("(?i)\\b(?:credited|refunded|reversed)\\b");
+    private static final Pattern EXPECTED_CREDIT = Pattern.compile("(?i)\\b(?:will be|to be) credited\\b");
+    private static final Pattern EXPECTED_REFUND = Pattern.compile("(?i)\\b(?:will (?:be|receive)|expected|within|requested|initiated|processing)\\b");
 
     private static String bankName(String sender) {
         return switch (sender) {
@@ -27,11 +42,13 @@ final class BankBalances {
 
     private static final Pattern ACCOUNT = Pattern.compile(
         "(?i)\\b(?:a/c|acct|account)(?:\\s+(?:no\\.?|number|ending(?: in)?))?\\s*[:#-]?\\s*[x* -]*(\\d{3,19})(?!\\d)");
+    private static final Pattern ACCOUNT_DIRECTION = Pattern.compile(
+        "(?i)\\b(from|to|into)[ \\t]+(?:(?:your|the|beneficiary|sender|(?:HDFC|Kotak|ICICI|Axis|SBI)(?: Bank)?)[ \\t]+)*$");
     private static final Pattern HDFC_DEBIT_ACCOUNT = Pattern.compile(
         "(?i)\\bHDFC Bank\\s+[X*]+(\\d{3,19})\\s+on\\s+(\\d{1,2}-[A-Z]{3}-\\d{2}(?:\\d{2})?)\\b");
     private static final Pattern CARD_LIMIT = Pattern.compile("(?i)\\b(?:credit (?:card|limit)|available credit|cc ending)\\b");
     private static final Pattern BALANCE = Pattern.compile(
-        "(?i)\\b(?:avl|avail(?:able)?)\\.?\\s*(?:a/c\\s*|account\\s*)?bal(?:ance)?\\.?\\s*(?:is\\s+)?[:=]?\\s*(?:₹|INR|Rs\\.?)\\s*(-?\\d[\\d,]*(?:\\.\\d{1,2})?)(?![\\d.])");
+        "(?i)\\b(?:avl|avail(?:able)?)\\.?\\s*(?:a/c\\s*|account\\s*)?bal(?:ance)?\\.?\\s*(?:is\\s+)?[:=]?\\s*(?:₹|INR|Rs\\.?)\\s*(-?\\d[\\d,]*(?:\\.\\d{1,2})?)(?![\\d,]|\\.\\d)");
 
     private static final Pattern HDFC_DAILY = Pattern.compile(
         "(?i)^Available Bal(?:ance)? in HDFC Bank A/c [X*]*(\\d{3,19}) as on (?:yesterday\\s*:\\s*)?"
@@ -52,9 +69,7 @@ final class BankBalances {
         var snapshots = new HashMap<Account, TreeMap<LocalDate, Snapshot>>();
         for (var item : messages) {
             if (item.type != 1 || item.toll) continue;
-            var sender = SENDER.matcher(item.sender.trim().toUpperCase(Locale.ROOT));
-            if (!sender.matches()) continue;
-            String bank = bankName(sender.group(1));
+            String bank = bankFor(item);
             if (bank == null || CARD_LIMIT.matcher(item.body).find() || OtpCode.isOtp(item.body)) continue;
             var daily = HDFC_DAILY.matcher(item.body.trim());
             if ("HDFC Bank".equals(bank) && daily.find()) {
@@ -63,7 +78,8 @@ final class BankBalances {
                     LocalDate asOf = parseDate(date);
                     if (!asOf.isAfter(Instant.ofEpochMilli(item.date).atZone(zone).toLocalDate()))
                         save(snapshots, new Snapshot(bank, suffix(daily.group(1)),
-                            new BigDecimal(daily.group(3).replace(",", "")), item.date, asOf, true), zone);
+                            new BigDecimal(daily.group(3).replace(",", "")), item.date, asOf, true,
+                            reportedTime(asOf, item.date, zone)), zone);
                 } catch (DateTimeParseException ignored) {
                     // An invalid statement date cannot identify a balance snapshot.
                 }
@@ -87,33 +103,141 @@ final class BankBalances {
                     }
                 }
             }
-            save(snapshots, new Snapshot(bank, suffix(digits), value, item.date, asOf, false), zone);
+            var payment = item.transaction() == null ? null : paymentDate(item.body);
+            if (asOf == null && payment != null && !payment.isAfter(day(item.date, zone))) asOf = payment;
+            long effectiveAt = item.transaction() == null ? item.date : paymentTime(item, asOf, zone, true);
+            save(snapshots, new Snapshot(bank, suffix(digits), value, item.date, asOf, false, effectiveAt), zone);
         }
         var identifiedBanks = new HashSet<String>();
         for (var account : snapshots.keySet()) if (!account.suffix().isEmpty()) identifiedBanks.add(account.bank());
+        var estimates = estimate(messages, snapshots, zone);
         var result = new ArrayList<History>();
         snapshots.forEach((account, days) -> {
             if (account.suffix().isEmpty() && identifiedBanks.contains(account.bank())) return;
             var points = new ArrayList<Point>();
             days.forEach((day, balance) -> points.add(new Point(day, balance)));
-            result.add(new History(days.lastEntry().getValue(), Collections.unmodifiableList(points)));
+            var latest = days.lastEntry().getValue();
+            var current = estimates.getOrDefault(account, new Estimate(latest.amount(), 0, latest.received()));
+            result.add(new History(latest, Collections.unmodifiableList(points), current));
         });
         result.sort(Comparator.comparing((History account) -> account.latest().bank()).thenComparing(account -> account.latest().account()));
         return result;
     }
 
+    private static Map<Account, Estimate> estimate(Iterable<Ledger.Message> messages,
+            Map<Account, TreeMap<LocalDate, Snapshot>> snapshots, ZoneId zone) {
+        var estimates = new HashMap<Account, Estimate>();
+        if (snapshots.isEmpty()) return estimates;
+        var movements = new HashMap<MovementKey, Movement>();
+        for (var message : messages) {
+            var tx = message.transaction();
+            if (tx == null || message.toll || tx.kind == FinanceSms.Kind.BILL) continue;
+            String bank = bankFor(message);
+            if (bank == null || CARD_LIMIT.matcher(message.body).find()) continue;
+            var account = accountFor(message, bank, tx.kind);
+            var reports = account == null ? null : snapshots.get(account);
+            if (reports == null) continue;
+            BigDecimal amount = signedAmount(tx, message.body);
+            if (amount == null) continue;
+
+            long time = paymentTime(message, paymentDate(message.body), zone, false);
+            var reference = REFERENCE.matcher(message.body);
+            boolean hasReference = reference.find();
+            if (!hasReference && time <= reports.lastEntry().getValue().effectiveAt()) continue;
+            String id = hasReference ? "ref:" + reference.group(1) : message.fingerprint();
+            var key = new MovementKey(account, id, amount.stripTrailingZeros());
+            var movement = new Movement(amount, time, message.date);
+            movements.merge(key, movement, (first, second) -> {
+                int order = Long.compare(first.effectiveAt(), second.effectiveAt());
+                if (order != 0) return order < 0 ? first : second;
+                return first.received() <= second.received() ? first : second;
+            });
+        }
+        movements.forEach((key, movement) -> {
+            var latest = snapshots.get(key.account()).lastEntry().getValue();
+            if (movement.effectiveAt() <= latest.effectiveAt()) return;
+            var previous = estimates.getOrDefault(key.account(), new Estimate(latest.amount(), 0, latest.received()));
+            estimates.put(key.account(), new Estimate(previous.amount().add(movement.signedAmount()),
+                previous.movements() + 1, Math.max(previous.updated(), movement.received())));
+        });
+        return estimates;
+    }
+
+    private static BigDecimal signedAmount(FinanceSms.Transaction tx, String body) {
+        return switch (tx.kind) {
+            case CREDIT -> EXPECTED_CREDIT.matcher(body).find() ? null : tx.amount;
+            case EXPENSE -> tx.amount.negate();
+            case TRANSFER -> POSTED_DEBIT.matcher(body).find() ? tx.amount.negate() : null;
+            case REFUND -> POSTED_REFUND.matcher(body).find() && !EXPECTED_REFUND.matcher(body).find() ? tx.amount : null;
+            case BILL -> null;
+        };
+    }
+
     static String accountLabel(Ledger.Message message) {
+        String bank = bankFor(message);
+        var account = bank == null ? null : accountFor(message, bank, null);
+        return account == null ? "" : account.bank() + " · •••• " + account.suffix();
+    }
+
+    private static String bankFor(Ledger.Message message) {
         var sender = SENDER.matcher(message.sender.trim().toUpperCase(Locale.ROOT));
-        if (!sender.matches()) return "";
-        String bank = bankName(sender.group(1));
-        if (bank == null) return "";
-        var account = ACCOUNT.matcher(message.body);
-        if (account.find()) return bank + " · •••• " + suffix(account.group(1));
+        return sender.matches() ? bankName(sender.group(1)) : null;
+    }
+
+    private static Account accountFor(Ledger.Message message, String bank, FinanceSms.Kind kind) {
+        var matcher = ACCOUNT.matcher(message.body);
+        String digits = null;
+        boolean found = false;
+        while (matcher.find()) {
+            found = true;
+            if (kind != null) {
+                var direction = ACCOUNT_DIRECTION.matcher(message.body)
+                    .region(Math.max(0, matcher.start() - 48), matcher.start());
+                if (direction.find()) {
+                    boolean from = "from".equalsIgnoreCase(direction.group(1));
+                    boolean incoming = kind == FinanceSms.Kind.CREDIT || kind == FinanceSms.Kind.REFUND;
+                    if (from == incoming) continue;
+                }
+            }
+            String candidate = suffix(matcher.group(1));
+            if (digits != null && !digits.equals(candidate)) return null;
+            digits = candidate;
+        }
+        if (found) return digits == null ? null : new Account(bank, digits);
         if ("HDFC Bank".equals(bank)) {
             var debit = HDFC_DEBIT_ACCOUNT.matcher(message.body);
-            if (debit.find()) return bank + " · •••• " + suffix(debit.group(1));
+            if (debit.find()) return new Account(bank, suffix(debit.group(1)));
         }
-        return "";
+        return null;
+    }
+
+    private static LocalDate paymentDate(String body) {
+        var match = PAYMENT_DATE.matcher(body);
+        if (!match.find()) return null;
+        String date = match.group(1);
+        try {
+            if (date.matches("\\d{4}-.*")) return LocalDate.parse(date);
+            if (Character.isLetter(date.charAt(date.indexOf('-') + 1))) return parseDate(date);
+            return LocalDate.parse(date.replace('-', '/').replace('.', '/'), NUMERIC_DATE);
+        } catch (DateTimeParseException ignored) {
+            return null;
+        }
+    }
+
+    private static LocalDate day(long time, ZoneId zone) {
+        return Instant.ofEpochMilli(time).atZone(zone).toLocalDate();
+    }
+
+    private static long paymentTime(Ledger.Message message, LocalDate asOf, ZoneId zone, boolean report) {
+        var parsed = Trip.time(message, zone);
+        long time = parsed.instant().toEpochMilli();
+        if (!parsed.received() && time <= message.date) return time;
+        if (asOf == null || !asOf.isBefore(day(message.date, zone))) return message.date;
+        return report ? reportedTime(asOf, message.date, zone) : asOf.atStartOfDay(zone).toInstant().toEpochMilli();
+    }
+
+    private static long reportedTime(LocalDate asOf, long received, ZoneId zone) {
+        return asOf.isBefore(day(received, zone)) ? asOf.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1 : received;
     }
 
     private static LocalDate parseDate(String date) {
@@ -131,8 +255,8 @@ final class BankBalances {
         var day = effectiveDay(next, zone);
         var days = balances.computeIfAbsent(account, key -> new TreeMap<>());
         var existing = days.get(day);
-        if (existing == null || existing.asOf() != null && next.asOf() == null
-                || (existing.asOf() == null) == (next.asOf() == null) && next.received() > existing.received())
+        if (existing == null || next.effectiveAt() > existing.effectiveAt()
+                || next.effectiveAt() == existing.effectiveAt() && next.received() > existing.received())
             days.put(day, next);
     }
 }

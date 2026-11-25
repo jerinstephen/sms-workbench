@@ -50,6 +50,7 @@ public final class CoreCheck {
                 || Trip.time(exampleCredit, detailZone).received()
                 || !Trip.time(exampleCredit, detailZone).instant().equals(Instant.parse("2026-11-25T09:30:00Z")))
             throw new AssertionError("Transaction details must preserve direction, masking and timestamp provenance.");
+        estimatedBalances();
         var balances = BankBalances.latest(java.util.Arrays.asList(
             new Ledger.Message("VM-HDFCBK-S", "A/c XX1234 Avl Bal: INR 1,000.50", 3, 1, false),
             new Ledger.Message("AX-HDFCBK", "A/c XX1234 Avl Bal INR 500", 1, 1, false),
@@ -676,5 +677,41 @@ public final class CoreCheck {
 
     private static Ledger.Message message(String body, long date) {
         return new Ledger.Message("BANK", body, date, 1, false);
+    }
+
+    private static void estimatedBalances() {
+        var india = ZoneId.of("Asia/Kolkata");
+        var morning = bankAlert("Available Bal in HDFC Bank A/c XX7642 as on yesterday:24-NOV-26 is INR 10,000.00.", "02:45:00");
+        var debit = bankAlert("Sent Rs.120.50\nFrom HDFC Bank A/C *7642\nTo SAMPLE CAFE\nOn 25/11/26\nRef 123456789012\nNot You? SMS BLOCK UPI", "03:01:00");
+        var repeat = bankAlert("UPI Rs.120.50 debited from A/c XX7642 to SAMPLE CAFE. UPI Ref 123456789012.", "03:38:00");
+        var sameAmount = bankAlert("UPI Rs.120.50 debited from A/c XX7642 to SAMPLE CAFE. UPI Ref 123456789013.", "03:39:00");
+        var credit = bankAlert("Rs.400 credited to A/c XX7642 from SAMPLE CUSTOMER via UPI.", "03:40:00");
+        var earlierToday = bankAlert("UPI Rs.9 debited from A/c XX7642 to SAMPLE MART.", "02:00:00");
+        var lateYesterday = bankAlert("UPI Rs.50 debited from A/c XX7642 to SAMPLE MART on 24/11/26.", "04:00:00");
+        var otherAccount = bankAlert("UPI Rs.999 debited from A/c XX3456.", "04:01:00");
+        var recipientOnly = bankAlert("UPI Rs.300 debited and sent to A/c XX7642.", "04:02:00");
+        var noAccount = bankAlert("UPI Rs.700 debited.", "04:02:00");
+        var card = bankAlert("Rs.700 spent on credit card XX7642.", "04:03:00");
+        var pending = bankAlert("Refund of INR 900 will be credited to A/c XX7642.", "04:04:00");
+        var alerts = new java.util.ArrayList<>(List.of(credit, repeat, lateYesterday, morning, otherAccount, debit,
+            earlierToday, noAccount, card, sameAmount, pending, recipientOnly));
+        var history = BankBalances.history(alerts, india).get(0);
+        if (history.latest().amount().compareTo(new BigDecimal("10000")) != 0 || history.points().size() != 1
+                || history.estimate().amount().compareTo(new BigDecimal("10150")) != 0 || history.estimate().movements() != 4
+                || history.estimate().updated() != credit.date)
+            throw new AssertionError("Balance estimate must apply only later same-account movements once: " + history);
+        var newReport = bankAlert("INR 400 credited to A/c XX7642 via UPI. Avl Bal: INR 10150.00.", "03:41:00");
+        var delayed = bankAlert("UPI Rs.111 debited from A/c XX7642 on 25/11/26 at 08:00.", "04:20:00");
+        var newDebit = bankAlert("UPI Rs.25.25 debited from A/c XX7642.", "04:25:00");
+        var freshRefund = bankAlert("Refund of INR 5.10 credited to A/c XX7642.", "04:26:00");
+        alerts.addAll(List.of(newReport, delayed, newDebit, freshRefund));
+        history = BankBalances.history(alerts, india).get(0);
+        if (history.latest().received() != newReport.date
+                || history.estimate().amount().compareTo(new BigDecimal("10129.85")) != 0 || history.estimate().movements() != 2)
+            throw new AssertionError("New bank balance must absorb prior movements and exclude old delayed alerts: " + history);
+    }
+
+    private static Ledger.Message bankAlert(String body, String utcTime) {
+        return new Ledger.Message("VM-HDFCBK", body, Instant.parse("2026-11-25T" + utcTime + "Z").toEpochMilli(), 1, false);
     }
 }

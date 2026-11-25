@@ -1210,18 +1210,20 @@ public final class MainActivity extends GateActivity {
         var heading = new LinearLayout(this);
         heading.setGravity(Gravity.CENTER_VERTICAL);
         hero.addView(heading);
-        text(heading, "Available balance", 16, ON_DEEP, true).setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         var history = selectedHistory();
+        boolean estimated = history != null && history.estimate().movements() > 0;
+        text(heading, estimated ? "Estimated balance" : "Available balance", 16, ON_DEEP, true)
+            .setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         if (history == null) {
             text(hero, "No balance SMS detected", 20, ON_DEEP, true);
             control(hero, canReadSms() ? "Refresh from phone" : "Connect phone SMS", true, "mint", this::connectSms);
         } else {
             inboxIcon(heading, showBalance ? R.drawable.balance_hide : R.drawable.balance_show,
                 showBalance ? "Hide balance" : "Show balance", false, () -> { showBalance = !showBalance; render(); });
-            text(hero, showBalance ? money(history.latest().amount()) : "₹ ••••••", 32, ON_DEEP, true);
+            text(hero, showBalance ? money(history.estimate().amount()) : "₹ ••••••", 32, ON_DEEP, true);
             if (bankBalances.size() > 1) control(hero, balanceAccountLabel(history) + "  ▾", false, "chip", this::chooseBalanceAccount);
             else text(hero, balanceAccountLabel(history), 14, ON_DEEP, false);
-            text(hero, balanceTimestamp(history.latest()), 12, ON_DEEP, false);
+            text(hero, currentBalanceTimestamp(history), 12, ON_DEEP, false);
         }
         var stats = analytics.getOrDefault(month, new MonthAnalytics());
         var period = card(content, SURFACE);
@@ -1331,6 +1333,14 @@ public final class MainActivity extends GateActivity {
             : "SMS received " + DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm").format(Instant.ofEpochMilli(balance.received()).atZone(zone));
     }
 
+    private String currentBalanceTimestamp(BankBalances.History history) {
+        var estimate = history.estimate();
+        if (estimate.movements() == 0) return balanceTimestamp(history.latest());
+        return "From " + estimate.movements() + (estimate.movements() == 1 ? " transaction SMS" : " transaction SMS messages")
+            + " after the bank balance · "
+            + TRANSACTION_TIME.format(Instant.ofEpochMilli(estimate.updated()).atZone(zone));
+    }
+
     private void accountsScreen() {
         if (!archiveReady) { loadingCards(); return; }
         if (bankBalances.isEmpty()) {
@@ -1353,8 +1363,9 @@ public final class MainActivity extends GateActivity {
             head.addView(icon, new LinearLayout.LayoutParams(dp(24), dp(24)));
             var name = text(head, title, 16, INK, true);
             name.setPadding(dp(10), 0, 0, 0);
-            text(account, showBalance ? money(balance.amount()) : "₹ ••••••", 25, INK, true);
-            text(account, balanceTimestamp(balance), 13, MUTED, false);
+            if (history.estimate().movements() > 0) text(account, "Estimated balance", 13, MUTED, true);
+            text(account, showBalance ? money(history.estimate().amount()) : "₹ ••••••", 25, INK, true);
+            text(account, currentBalanceTimestamp(history), 13, MUTED, false);
             if (showBalance && history.points().size() > 1) {
                 var points = history.points();
                 var change = balance.amount().subtract(points.get(points.size() - 2).snapshot().amount());
