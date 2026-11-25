@@ -64,7 +64,7 @@ public final class CoreCheck {
         var outgoing = new Ledger.Message(debit.sender, debit.body, exampleReceipt, 2, false);
         var allowed = BankSmsScope.filter(new Archive.State(List.of(debit, exampleCredit, bankNotice, promo, bankOtp, personalAlert, outgoing), Set.of()));
         if (!allowed.messages().equals(List.of(debit, exampleCredit, bankNotice)))
-            throw new AssertionError("Finance-only import must filter offers, OTPs, personalAlert and sent SMS.");
+            throw new AssertionError("Finance-only import must filter offers, OTPs, personal and sent SMS.");
         var journal = DailyLedger.EMPTY.budget(YearMonth.of(2026,11), "Food", 5000)
             .annotate(personalAlert, "Personal note", "", "").annotate(debit, "Bank note", "", "");
         var scopedJournal = journal.withMessageDetailsFor(allowed.messages());

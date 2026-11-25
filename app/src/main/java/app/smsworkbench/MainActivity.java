@@ -2281,14 +2281,13 @@ public final class MainActivity extends GateActivity {
     }
 
     private void configureAlerts(boolean otp) {
-        if (FinanceAlerts.canReceive(this)) {
-            enableNotificationDelivery(otp);
-            return;
-        }
         new AlertDialog.Builder(dialogContext()).setTitle(otp ? "Enable OTP alerts" : "Enable financial SMS alerts")
-            .setMessage("Allow Workbench to recognize these alerts in new texts. SMS analysis stays on this device.")
+            .setMessage(BuildConfig.FINANCE_ONLY
+                ? "Allow Workbench to examine incoming SMS on this device and show notifications for supported bank alerts. Personal messages, offers and OTPs are skipped."
+                : "Allow Workbench to recognize these alerts in new texts. SMS analysis stays on this device.")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Continue", (dialog, choice) -> {
+                if (FinanceAlerts.canReceive(this)) { enableNotificationDelivery(otp); return; }
                 requestPermissions(new String[]{Manifest.permission.RECEIVE_SMS}, otp ? OTP_SMS : ALERT_SMS);
             }).show();
     }
