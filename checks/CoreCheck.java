@@ -31,6 +31,25 @@ public final class CoreCheck {
                 }
             }
         }
+        long exampleReceipt = Instant.parse("2026-11-25T05:45:00Z").toEpochMilli();
+        var debit = new Ledger.Message("VM-HDFCBK",
+            "Sent Rs.40.00\nFrom HDFC Bank A/C *7642\nTo SAMPLE CAFE\nOn 24/11/26\nRef 123456780001\nSMS BLOCK UPI",
+            exampleReceipt, 1, false);
+        var exampleCredit = new Ledger.Message("VM-HDFCBK",
+            "Rs.154 credited to A/c XX7642 from Asha Rao on 25/11/26 at 09:30 AM via UPI.", exampleReceipt, 1, false);
+        var cardDebit = new Ledger.Message("VM-HDFCBK",
+            "INR 500 spent on credit card ending 9876 at SAMPLE MART on 2026-11-25 12:45.",
+            exampleReceipt, 1, false);
+        var unknown = new Ledger.Message("VM-HDFCBK", "Rs.100 credited to A/c XX7642 via UPI.", exampleReceipt, 1, false);
+        var detailZone = java.time.ZoneOffset.UTC;
+        if (!TransactionParties.from(debit, false).equals(new TransactionParties("HDFC Bank · •••• 7642", "SAMPLE CAFE"))
+                || !TransactionParties.from(exampleCredit, true).equals(new TransactionParties("Asha Rao", "HDFC Bank · •••• 7642"))
+                || !TransactionParties.from(cardDebit, false).equals(new TransactionParties("Card · •••• 9876", "SAMPLE MART"))
+                || !"Unknown".equals(TransactionParties.from(unknown, true).fromLabel())
+                || !Trip.time(debit, detailZone).received() || Trip.time(debit, detailZone).instant().toEpochMilli() != exampleReceipt
+                || Trip.time(exampleCredit, detailZone).received()
+                || !Trip.time(exampleCredit, detailZone).instant().equals(Instant.parse("2026-11-25T09:30:00Z")))
+            throw new AssertionError("Transaction details must preserve direction, masking and timestamp provenance.");
         var balances = BankBalances.latest(java.util.Arrays.asList(
             new Ledger.Message("VM-HDFCBK-S", "A/c XX1234 Avl Bal: INR 1,000.50", 3, 1, false),
             new Ledger.Message("AX-HDFCBK", "A/c XX1234 Avl Bal INR 500", 1, 1, false),

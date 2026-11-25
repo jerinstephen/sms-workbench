@@ -42,6 +42,7 @@ public final class MainActivity extends GateActivity {
     static final String[] TABS = {"Home", "Transactions", "Analytics", "Accounts", "Settings"};
     static final int[] TAB_ICONS = {R.drawable.nav_home, R.drawable.nav_inbox, R.drawable.nav_spending,
         R.drawable.nav_accounts, R.drawable.nav_settings};
+    private static final DateTimeFormatter TRANSACTION_TIME = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm");
     private static final DateTimeFormatter MESSAGE_DATE = DateTimeFormatter.ofPattern("dd MMM");
     private static final DateTimeFormatter MONTH_TITLE = DateTimeFormatter.ofPattern("MMMM yyyy");
     private static final DateTimeFormatter MONTH_SHORT = DateTimeFormatter.ofPattern("MMM");
@@ -294,7 +295,10 @@ public final class MainActivity extends GateActivity {
         icon.setColorFilter(selected ? PINE : MUTED);
         tab.addView(icon, new LinearLayout.LayoutParams(dp(21), dp(21)));
         icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        var label = text(tab, destination, 11, selected ? PINE : MUTED, selected);
+        var label = text(tab, "Transactions".equals(destination) ? "Activity" : destination,
+            11, selected ? PINE : MUTED, selected);
+        label.setMaxLines(1);
+        label.setEllipsize(android.text.TextUtils.TruncateAt.END);
         label.setGravity(Gravity.CENTER);
         label.setPadding(0, dp(4), 0, 0);
         label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -1048,6 +1052,7 @@ public final class MainActivity extends GateActivity {
         if (method != Trip.Method.UNKNOWN) return method.label;
         if (DEBIT_CARD.matcher(message.body).find()) return "Debit card";
         if (TRANSFER_METHOD.matcher(message.body).find()) return "Bank transfer";
+        if (message.toll) return "FASTag";
         return "Unknown";
     }
 
@@ -1059,7 +1064,7 @@ public final class MainActivity extends GateActivity {
         search.setHint("Merchant, category or SMS");
         search.setText(dailySearch);
         fields.addView(search);
-        var options = new String[]{"All methods", "UPI", "Debit card", "Credit card", "Bank transfer", "Cash", "Unknown"};
+        var options = new String[]{"All methods", "UPI", "Debit card", "Credit card", "Bank transfer", "Cash", "FASTag", "Unknown"};
         var picker = new Spinner(dialogContext());
         var labels = new ArrayAdapter<>(dialogContext(), android.R.layout.simple_spinner_dropdown_item, options);
         picker.setAdapter(labels);
@@ -1131,11 +1136,21 @@ public final class MainActivity extends GateActivity {
         text(summary, money(data.total.expenses), 32, Color.WHITE, true);
         text(summary, "SMS-detected spending · " + data.expenseByDay.size() + " days with spending", 13, ON_DEEP, false);
 
-        var days = card(content, SURFACE);
-        text(days, "Day by day", 20, INK, true);
+        var tools = new LinearLayout(this);
+        tools.setGravity(Gravity.CENTER_VERTICAL);
+        content.addView(tools);
+        text(tools, "Day by day", 19, INK, true).setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         if (!bankBalances.isEmpty() && showBalance)
-            button(days, "Daily balance trend", () -> selectBalanceTrend());
-        button(days, "Search, filter and sort", this::editDailyFilters);
+            inboxIcon(tools, R.drawable.nav_spending, "Daily balance trend", false, this::selectBalanceTrend);
+        boolean activeFilter = !dailySearch.isEmpty() || !"All methods".equals(dailyMethod) || oldestFirst;
+        inboxIcon(tools, R.drawable.inbox_filter, "Search, filter and sort", activeFilter, this::editDailyFilters);
+        if (activeFilter) {
+            var filters = new StringJoiner(" · ");
+            if (!dailySearch.isEmpty()) filters.add(dailySearch);
+            if (!"All methods".equals(dailyMethod)) filters.add(dailyMethod);
+            if (oldestFirst) filters.add("Oldest first");
+            text(content, filters.toString(), 13, MUTED, false);
+        }
         var today = LocalDate.now(zone);
         int latest = month.equals(YearMonth.from(today)) ? today.getDayOfMonth() : month.lengthOfMonth();
         boolean filtered = !dailySearch.isEmpty() || !"All methods".equals(dailyMethod);
@@ -1159,17 +1174,27 @@ public final class MainActivity extends GateActivity {
             found = true;
             var totals = DayTotals.from(movements);
             boolean expanded = day.equals(expandedSpendingDay);
-            var row = financeRow(days, day.format(DateTimeFormatter.ofPattern("EEE, d MMM")) + (expanded ? "  ▴" : "  ▾"),
-                "Income " + money(totals.income()) + " · Expenses " + money(totals.expenses()), money(totals.net()));
+            var dayCard = card(content, SURFACE);
+            dayCard.setPadding(dp(12), dp(6), dp(12), dp(8));
+            var row = financeRow(dayCard, day.format(DateTimeFormatter.ofPattern("EEE, d MMM")) + (expanded ? " ▴" : " ▾"),
+                "Net cash flow", signedMoney(totals.net()));
+            row.setPadding(0, dp(2), 0, dp(2));
+            ((TextView) row.getChildAt(1)).setTextColor(totals.net().signum() == 0 ? MUTED
+                : totals.net().signum() > 0 ? theme.income() : theme.expense());
+            row.setFocusable(true);
             row.setOnClickListener(view -> {
                 expandedSpendingDay = expanded ? null : day;
                 dailyRows = 25;
                 render();
             });
-            reportedDayBalances(days, day);
-            if (expanded) dailyTransactions(days, movements);
+            var figures = new StringJoiner(" · ").add("Income " + money(totals.income()))
+                .add("Expenses " + money(totals.expenses()));
+            if (totals.other().signum() > 0) figures.add("Other credits " + money(totals.other()));
+            text(dayCard, figures.toString(), 12, MUTED, false);
+            reportedDayBalances(dayCard, day);
+            if (expanded) dailyTransactions(dayCard, movements);
         }
-        if (!found) text(days, "No matching transactions", 14, MUTED, false);
+        if (!found) text(content, "No matching transactions", 14, MUTED, false);
     }
 
     private void selectBalanceTrend() { navigate("Balance history"); }
@@ -1186,32 +1211,21 @@ public final class MainActivity extends GateActivity {
         heading.setGravity(Gravity.CENTER_VERTICAL);
         hero.addView(heading);
         text(heading, "Available balance", 16, ON_DEEP, true).setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-        control(heading, showBalance ? "Hide" : "Show", false, "mint", () -> { showBalance = !showBalance; render(); });
         var history = selectedHistory();
         if (history == null) {
-            text(hero, "No balance SMS detected", 20, Color.WHITE, true);
+            text(hero, "No balance SMS detected", 20, ON_DEEP, true);
             control(hero, canReadSms() ? "Refresh from phone" : "Connect phone SMS", true, "mint", this::connectSms);
         } else {
-            if (bankBalances.size() > 1) control(hero, balanceAccountLabel(history) + "  ▾", false, "mint", this::chooseBalanceAccount);
+            inboxIcon(heading, showBalance ? R.drawable.balance_hide : R.drawable.balance_show,
+                showBalance ? "Hide balance" : "Show balance", false, () -> { showBalance = !showBalance; render(); });
+            text(hero, showBalance ? money(history.latest().amount()) : "₹ ••••••", 32, ON_DEEP, true);
+            if (bankBalances.size() > 1) control(hero, balanceAccountLabel(history) + "  ▾", false, "chip", this::chooseBalanceAccount);
             else text(hero, balanceAccountLabel(history), 14, ON_DEEP, false);
-            text(hero, showBalance ? money(history.latest().amount()) : "₹ ••••••", 34, Color.WHITE, true);
             text(hero, balanceTimestamp(history.latest()), 12, ON_DEEP, false);
-            var filters = new LinearLayout(this);
-            hero.addView(filters);
-            for (int range : new int[]{7, 30, 90}) control(filters, range + "D", balanceRange == range, "mint",
-                () -> { balanceRange = range; render(); });
-            if (showBalance) {
-                var until = history.points().get(history.points().size() - 1).day();
-                var from = until.minusDays(balanceRange - 1L);
-                var points = new ArrayList<BankBalances.Point>();
-                for (var point : history.points()) if (!point.day().isBefore(from)) points.add(point);
-                drawBalanceChart(hero, points, from, until, theme.onHero(), theme.secondary());
-                text(hero, "SMS-reported snapshots · " + from.format(MESSAGE_DATE) + " to " + until.format(MESSAGE_DATE), 12, ON_DEEP, false);
-            }
         }
         var stats = analytics.getOrDefault(month, new MonthAnalytics());
         var period = card(content, SURFACE);
-        text(period, month.format(MONTH_TITLE), ThemeTokens.HEADING, INK, true);
+        text(period, month.format(MONTH_TITLE) + " · SMS detected", 16, INK, true);
         var metrics = new LinearLayout(this);
         period.addView(metrics);
         summaryMetric(metrics, "Income", stats.total.income, stats.incomeCount, theme.income());
@@ -1228,6 +1242,25 @@ public final class MainActivity extends GateActivity {
         splitControl(actions, "Trips", false, this::openTrips);
         splitControl(actions, "Payments", false, () -> dailyScreen().reminders());
         splitControl(actions, "Reports", false, this::openMonthlyReport);
+        if (history != null && showBalance) {
+            var trend = card(content, SURFACE);
+            text(trend, "Daily balance trend", 17, INK, true);
+            var filters = new LinearLayout(this);
+            trend.addView(filters);
+            for (int range : new int[]{7, 30, 90}) {
+                var chip = splitControl(filters, range + "D", balanceRange == range,
+                    () -> { balanceRange = range; render(); });
+                chip.setContentDescription(range + " days");
+                chip.setSelected(balanceRange == range);
+            }
+            var until = history.points().get(history.points().size() - 1).day();
+            var from = until.minusDays(balanceRange - 1L);
+            var points = new ArrayList<BankBalances.Point>();
+            for (var point : history.points()) if (!point.day().isBefore(from)) points.add(point);
+            drawBalanceChart(trend, points, from, until, PINE, OUTLINE);
+            text(trend, "SMS-reported snapshots · " + from.format(MESSAGE_DATE) + " to " + until.format(MESSAGE_DATE),
+                12, MUTED, false);
+        }
         var totals = spendingByMonth.getOrDefault(month, Collections.emptyMap());
         if (!totals.isEmpty()) categoryChart(new SpendingReport(month, totals, null, messages, zone, adjustments));
     }
@@ -1250,7 +1283,7 @@ public final class MainActivity extends GateActivity {
 
     private void summaryMetric(LinearLayout row, String label, BigDecimal amount, int count, int color) {
         var metric = column();
-        metric.setPadding(dp(8), dp(8), dp(8), dp(8));
+        metric.setPadding(dp(4), dp(4), dp(4), dp(4));
         row.addView(metric, new LinearLayout.LayoutParams(0, -2, 1));
         var heading = new LinearLayout(this);
         heading.setGravity(Gravity.CENTER_VERTICAL);
@@ -1265,7 +1298,7 @@ public final class MainActivity extends GateActivity {
             direction.setTranslationY(dp("Income".equals(label) ? -3 : 3));
             direction.animate().translationY(0).setDuration(190).start();
         }
-        text(metric, money(amount), 21, color, true);
+        text(metric, money(amount), 19, color, true);
         text(metric, count + (count == 1 ? " transaction" : " transactions"), 12, MUTED, false);
     }
 
@@ -1420,32 +1453,53 @@ public final class MainActivity extends GateActivity {
     }
 
     private void dailyTransactions(LinearLayout parent, List<MonthAnalytics.Movement> movements) {
-        var table = card(parent, PALE);
         if (movements.isEmpty()) {
-            text(table, "No detected income or expenses", 14, MUTED, false);
+            text(parent, "No detected income or expenses", 14, MUTED, false);
             return;
         }
-        var totals = DayTotals.from(movements);
-        text(table, "Net cash flow " + money(totals.net()), 14, INK, true);
-        if (totals.other().signum() > 0) text(table, "Other credits " + money(totals.other()), 13, MUTED, false);
-        var heading = new LinearLayout(this);
-        table.addView(heading);
-        text(heading, "Transaction / category", 12, MUTED, true).setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-        text(heading, "Amount", 12, MUTED, true);
         for (var movement : movements.subList(0, Math.min(dailyRows, movements.size()))) {
             var message = movement.message();
             boolean credit = movement.creditCategory() != null;
-            var time = Instant.ofEpochMilli(message.date).atZone(zone).format(DateTimeFormatter.ofPattern("HH:mm"));
-            String vendor = CategoryReview.merchant(message.body);
-            String account = BankBalances.accountLabel(message);
-            String detail = time + " · " + movementCategory(movement) + " · " + paymentMethod(message)
-                + (account.isEmpty() ? " · Account unknown" : " · " + account);
-            var row = financeRow(table, vendor.isEmpty() ? sender(message) : vendor, detail,
-                (credit ? "+" : "−") + money(movement.amount()));
-            ((TextView) row.getChildAt(1)).setTextColor(credit ? theme.income() : theme.expense());
-            row.setOnClickListener(view -> showMessage(message));
+            var parties = TransactionParties.from(message, credit);
+            var line = new View(this);
+            line.setBackgroundColor(OUTLINE);
+            parent.addView(line, new LinearLayout.LayoutParams(-1, dp(1)));
+            var row = column();
+            parent.addView(row);
+            row.setPadding(dp(2), dp(5), dp(2), dp(5));
+            row.setMinimumHeight(dp(48));
+            row.setBackground(touchShape(SURFACE, 10));
+            row.setFocusable(true);
+            var heading = new LinearLayout(this);
+            heading.setGravity(Gravity.CENTER_VERTICAL);
+            row.addView(heading);
+            text(heading, credit ? "From " + parties.fromLabel() : "To " + parties.toLabel(), 15, INK, true)
+                .setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+            var value = text(heading, (credit ? "+" : "−") + money(movement.amount()), 15,
+                credit ? theme.income() : theme.expense(), true);
+            value.setGravity(Gravity.END);
+            value.setPadding(dp(8), dp(5), 0, dp(5));
+            value.setMaxWidth(dp(145));
+            text(row, credit ? "To " + parties.toLabel() : "From " + parties.fromLabel(), 13, MUTED, false)
+                .setPadding(0, 0, 0, 0);
+            text(row, transactionWhen(message) + " · Via " + paymentMethod(message), 12, MUTED, false)
+                .setPadding(0, dp(3), 0, 0);
+            text(row, movementCategory(movement), 12, MUTED, false).setPadding(0, dp(3), 0, dp(3));
+            row.setOnClickListener(view -> showMessage(message, movement.amount()));
         }
-        if (movements.size() > dailyRows) button(table, "Show more transactions", () -> { dailyRows += 25; render(); });
+        if (movements.size() > dailyRows) button(parent, "Show more transactions", () -> { dailyRows += 25; render(); });
+    }
+
+    private String transactionWhen(Ledger.Message message) {
+        var time = Trip.time(message, zone);
+        return (time.received() ? "SMS received " : "") + TRANSACTION_TIME.format(time.instant().atZone(zone));
+    }
+
+    private void transactionField(LinearLayout host, String label, String value, int color) {
+        var field = new LinearLayout(this);
+        host.addView(field);
+        text(field, label, 13, MUTED, true).setLayoutParams(new LinearLayout.LayoutParams(dp(76), -2));
+        text(field, value, 14, color, false).setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
     }
 
     private LinearLayout financeRow(LinearLayout host, String title, String detail, String amount) {
@@ -1640,6 +1694,10 @@ public final class MainActivity extends GateActivity {
     }
 
     void showMessage(Ledger.Message message) {
+        showMessage(message, null);
+    }
+
+    private void showMessage(Ledger.Message message, BigDecimal displayedAmount) {
         if (rules.unread(message)) rules.read(message, true);
         String name = sender(message);
         String details = name.equals(message.sender) || message.sender.isEmpty()
@@ -1649,7 +1707,22 @@ public final class MainActivity extends GateActivity {
         messagePanel.setPadding(dp(20), dp(8), dp(20), dp(12));
         scroll.addView(messagePanel);
         var financial = message.transaction();
-        if (financial != null) text(messagePanel, AmountStyle.amount(this, financial.kind, money(financial.amount)), 18, INK, true);
+        if (financial != null) {
+            boolean credit = financial.kind == FinanceSms.Kind.CREDIT || financial.kind == FinanceSms.Kind.REFUND;
+            boolean expense = financial.kind == FinanceSms.Kind.EXPENSE;
+            var amount = displayedAmount == null ? financial.amount : displayedAmount;
+            if (credit || expense) {
+                var parties = TransactionParties.from(message, credit);
+                transactionField(messagePanel, "When", transactionWhen(message), INK);
+                transactionField(messagePanel, "From", parties.fromLabel(), INK);
+                transactionField(messagePanel, "To", parties.toLabel(), INK);
+                transactionField(messagePanel, "Amount", (credit ? "+" : "−") + money(amount), credit ? theme.income() : theme.expense());
+                transactionField(messagePanel, "Via", paymentMethod(message), INK);
+                if (amount.compareTo(financial.amount) != 0)
+                    transactionField(messagePanel, "SMS amount", money(financial.amount), INK);
+                text(messagePanel, "Original SMS", 13, MUTED, true);
+            } else text(messagePanel, money(amount), 18, INK, true);
+        }
         text(messagePanel, details, 16, INK, false).setTextIsSelectable(true);
         String place = ExpenseLocation.read(this, message);
         if (financial != null && financial.kind == FinanceSms.Kind.EXPENSE) text(messagePanel,
@@ -1835,9 +1908,9 @@ public final class MainActivity extends GateActivity {
         text(preview, balanceHiddenPreview ? "₹ ••••••" : "Available balance", 26, Color.WHITE, true);
         var example = new LinearLayout(this);
         preview.addView(example);
-        control(example, balanceHiddenPreview ? "Show balance" : "Hide balance", false, "mint",
+        splitControl(example, balanceHiddenPreview ? "Show balance" : "Hide balance", false,
             () -> { balanceHiddenPreview = !balanceHiddenPreview; render(); });
-        control(example, previewWeekly ? "7 days" : "30 days", false, "mint",
+        splitControl(example, previewWeekly ? "7 days" : "30 days", false,
             () -> { previewWeekly = !previewWeekly; render(); });
         var track = new View(this);
         track.setBackground(shape(theme.secondary(), 5));
@@ -3205,6 +3278,10 @@ public final class MainActivity extends GateActivity {
 
     private double ratio(BigDecimal amount, BigDecimal whole) {
         return whole.signum() == 0 ? 0 : amount.divide(whole, 8, java.math.RoundingMode.HALF_UP).doubleValue();
+    }
+
+    private String signedMoney(BigDecimal value) {
+        return (value.signum() < 0 ? "−" : value.signum() > 0 ? "+" : "") + money(value.abs());
     }
 
     private String money(BigDecimal value) {

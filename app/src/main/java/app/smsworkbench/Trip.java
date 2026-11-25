@@ -73,7 +73,7 @@ record Trip(String id, String name, LocalDate from, LocalDate through, ZoneId zo
                    Map<String, BigInteger> byCategory,
                    Map<String, Balance> balances, List<Transfer> transfers) {}
 
-    private record ParsedTime(Instant instant, boolean received) {}
+    record ParsedTime(Instant instant, boolean received) {}
     private record Candidate(Entry entry, String sender) {}
     private static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
     private static final Pattern MANUAL_ID = Pattern.compile("manual:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}");
@@ -275,7 +275,7 @@ record Trip(String id, String name, LocalDate from, LocalDate through, ZoneId zo
         return Method.UNKNOWN;
     }
 
-    private static ParsedTime time(Ledger.Message item, ZoneId zone) {
+    static ParsedTime time(Ledger.Message item, ZoneId zone) {
         var matcher = DATE_TIME.matcher(item.body);
         if (matcher.find()) {
             try {
