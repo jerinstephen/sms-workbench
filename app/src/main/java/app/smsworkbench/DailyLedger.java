@@ -93,20 +93,38 @@ final class DailyLedger {
 
     List<String> categories() {
         var categories = new LinkedHashSet<>(Arrays.asList(Ledger.CATEGORIES));
+        categories.addAll(TripCategory.OPTIONS);
         var custom = new TreeSet<String>();
         for (String key : values.stringPropertyNames()) if (key.startsWith("name:")) custom.add(get(key));
         categories.addAll(custom);
         return new ArrayList<>(categories);
     }
 
+    String displayName(String id) {
+        String alias = get("label:" + id);
+        return alias.isEmpty() ? id : alias;
+    }
+
+    DailyLedger renameCategory(String id, String name) {
+        if (!categories().contains(id)) throw new IllegalArgumentException("Category no longer exists.");
+        String cleaned = Trip.cleanName(name);
+        validateName(cleaned, id);
+        return with("label:" + id, cleaned.equals(id) ? "" : cleaned);
+    }
+
+    private void validateName(String name, String except) {
+        if (name.isEmpty() || name.length() > 40 || name.equalsIgnoreCase(Ledger.EXCLUDED))
+            throw new IllegalArgumentException("Enter a category name between 1 and 40 characters.");
+        for (String id : categories()) {
+            if (!id.equals(except) && (id.equalsIgnoreCase(name) || displayName(id).equalsIgnoreCase(name)))
+                throw new IllegalArgumentException("That category already exists.");
+        }
+    }
+
     DailyLedger addCategory(String name) {
         name = Trip.cleanName(name);
-        if (name.isEmpty() || name.length() > 40) throw new IllegalArgumentException("Enter a category name under 41 characters.");
-        String key = key(name);
-        if (categories().stream().anyMatch(existing -> key(existing).equals(key))) {
-            throw new IllegalArgumentException("That category already exists.");
-        }
-        return with("name:" + key, name);
+        validateName(name, null);
+        return with("name:" + key(name), name);
     }
 
     long budget(YearMonth month, String category) { return number(get("budget:" + month + ":" + category)); }

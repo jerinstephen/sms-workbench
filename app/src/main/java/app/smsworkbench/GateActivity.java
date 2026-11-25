@@ -21,8 +21,18 @@ abstract class GateActivity extends Activity {
     private static final Handler clock = new Handler(Looper.getMainLooper());
     private static final Runnable lock = () -> { if (visible == 0) unlocked = false; };
     private static long retryAfter;
-    private AlertDialog gate;
+    private PinUnlockView gate;
+    private boolean resumed;
     private final java.util.ArrayDeque<Runnable> afterUnlock = new java.util.ArrayDeque<>();
+
+    final ThemePreferences appearance() { return new ThemePreferences(this); }
+
+    final ThemeTokens themeTokens() { return appearance().resolve(this); }
+
+    final Context dialogContext() {
+        return new android.view.ContextThemeWrapper(this, themeTokens().dark()
+            ? android.R.style.Theme_Material_Dialog_Alert : android.R.style.Theme_Material_Light_Dialog_Alert);
+    }
 
     @Override protected void onStart() {
         super.onStart();
@@ -39,7 +49,19 @@ abstract class GateActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        resumed = true;
         protect();
+    }
+
+    @Override protected void onPause() {
+        resumed = false;
+        super.onPause();
+    }
+
+    @Override protected void onDestroy() {
+        if (gate != null) gate.dismiss();
+        afterUnlock.clear();
+        super.onDestroy();
     }
 
     private android.content.SharedPreferences gatePreferences() {
@@ -62,54 +84,59 @@ abstract class GateActivity extends Activity {
         var content = findViewById(android.R.id.content);
         content.setVisibility(View.INVISIBLE);
         if (gate != null && gate.isShowing()) return;
-        var pin = secretEntry("PIN");
-        gate = new AlertDialog.Builder(this).setTitle("Unlock Workbench").setView(pin).setCancelable(false)
-            .setNegativeButton("Close", (dialog, which) -> finish()).setPositiveButton("Unlock", null).show();
-        var window = gate.getWindow();
-        if (window != null) {
-            boolean dark = (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
-                == android.content.res.Configuration.UI_MODE_NIGHT_YES;
-            window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(dark ? 0xFF101B18 : 0xFFF3F6F4));
-            window.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT);
+        int length = gatePreferences().getInt("pin_length", 0);
+        if (length < 6 || length > 12) length = 0;
+        int expected = length;
+        gate = new PinUnlockView(this, expected, pin -> verify(pin, expected, content));
+        gate.show();
+    }
+
+    private void verify(String typed, int expected, View content) {
+        var screen = gate;
+        if (SystemClock.elapsedRealtime() < retryAfter) {
+            screen.rejected("Wait a few seconds before trying again.", expected != 0);
+            return;
         }
-        gate.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
-            if (SystemClock.elapsedRealtime() < retryAfter) { pin.setError("Wait before trying again."); return; }
-            String typed = pin.getText().toString();
-            if (!typed.matches("[0-9]{6,12}")) { pin.setError("Enter your PIN."); return; }
-            view.setEnabled(false);
-            new Thread(() -> {
-                boolean matched = false;
-                try {
-                    byte[] verifier = Base64.decode(gatePreferences().getString("verifier", ""), Base64.NO_WRAP);
-                    matched = verifier.length == 48 && MessageDigest.isEqual(Arrays.copyOfRange(verifier, 16, 48),
-                        hash(typed, Arrays.copyOf(verifier, 16)));
-                } catch (Exception ignored) {}
-                boolean accepted = matched;
-                runOnUiThread(() -> {
-                    if (isDestroyed() || isFinishing()) return;
-                    view.setEnabled(true);
-                    if (accepted) {
-                        unlocked = true;
-                        gate.dismiss();
-                        content.setVisibility(View.VISIBLE);
-                        while (!afterUnlock.isEmpty()) afterUnlock.removeFirst().run();
-                    } else {
-                        retryAfter = SystemClock.elapsedRealtime() + 6000;
-                        pin.setError("Incorrect PIN.");
-                    }
-                });
-            }, "workbench-pin").start();
-        });
+        screen.verifying();
+        new Thread(() -> {
+            boolean matched = false;
+            try {
+                byte[] verifier = Base64.decode(gatePreferences().getString("verifier", ""), Base64.NO_WRAP);
+                matched = verifier.length == 48 && MessageDigest.isEqual(Arrays.copyOfRange(verifier, 16, 48),
+                    hash(typed, Arrays.copyOf(verifier, 16)));
+            } catch (Exception ignored) {}
+            boolean accepted = matched;
+            runOnUiThread(() -> {
+                if (!accepted) retryAfter = SystemClock.elapsedRealtime() + 6000;
+                if (isDestroyed() || isFinishing() || gate != screen) return;
+                if (!resumed) {
+                    screen.rejected("Enter your PIN again.", true);
+                    return;
+                }
+                if (accepted) {
+                    retryAfter = 0;
+                    gatePreferences().edit().putInt("pin_length", typed.length()).apply();
+                    unlocked = true;
+                    screen.dismiss();
+                    content.setVisibility(View.VISIBLE);
+                    while (!afterUnlock.isEmpty()) afterUnlock.removeFirst().run();
+                } else {
+                    boolean mayBeLong = expected == 0 && typed.length() == 6;
+                    screen.rejected(mayBeLong ? "Incorrect PIN. If yours is longer, finish entering it and tap Unlock after a few seconds."
+                        : "Incorrect PIN. Try again in a few seconds.", !mayBeLong);
+                }
+            });
+        }, "workbench-pin").start();
     }
 
     void configureLock() {
         if (enabled()) {
             new AlertDialog.Builder(this).setTitle("Remove PIN lock?")
                 .setNegativeButton("Cancel", null).setPositiveButton("Remove", (dialog, which) ->
-                    gatePreferences().edit().remove("verifier").apply()).show();
+                    gatePreferences().edit().remove("verifier").remove("pin_length").apply()).show();
             return;
         }
-        var pin = secretEntry("New PIN (6–12 digits)");
+        var pin = secretEntry("New 6-digit PIN");
         var repeat = secretEntry("Repeat PIN");
         var row = new LinearLayout(this);
         row.setOrientation(LinearLayout.VERTICAL);
@@ -119,8 +146,8 @@ abstract class GateActivity extends Activity {
             .setNegativeButton("Cancel", null).setPositiveButton("Set PIN", null).show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             String typed = pin.getText().toString();
-            if (!typed.matches("[0-9]{6,12}") || !typed.equals(repeat.getText().toString())) {
-                repeat.setError("Enter the same 6–12 digit PIN twice.");
+            if (!typed.matches("[0-9]{6}") || !typed.equals(repeat.getText().toString())) {
+                repeat.setError("Enter the same 6-digit PIN twice.");
                 return;
             }
             view.setEnabled(false);
@@ -132,7 +159,7 @@ abstract class GateActivity extends Activity {
                     runOnUiThread(() -> {
                         if (isDestroyed() || isFinishing()) return;
                         unlocked = true;
-                        gatePreferences().edit().putString("verifier", Base64.encodeToString(verifier, Base64.NO_WRAP)).apply();
+                        gatePreferences().edit().putString("verifier", Base64.encodeToString(verifier, Base64.NO_WRAP)).putInt("pin_length", 6).apply();
                         dialog.dismiss();
                         Toast.makeText(this, "Workbench PIN enabled.", Toast.LENGTH_SHORT).show();
                     });
@@ -148,7 +175,7 @@ abstract class GateActivity extends Activity {
         view.setHint(label);
         view.setSingleLine(true);
         view.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
-        view.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(12)});
+        view.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(6)});
         return view;
     }
 

@@ -7,7 +7,6 @@ import android.app.DatePickerDialog;
 import android.app.TimePickerDialog;
 import android.content.Intent;
 import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Typeface;
@@ -37,13 +36,19 @@ import java.util.function.Consumer;
 public final class TripActivity extends GateActivity {
     private static final int PAGE_SIZE = 40;
     private static final int RECEIPT_IMAGE = 408;
+    private boolean inboxLoaded;
+    private DailyLedger catalog = DailyLedger.EMPTY;
     private String attachingExpense;
     private android.net.Uri pendingReceipt;
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("EEE, dd MMM yyyy", Locale.ENGLISH);
-    private enum Screen { TRIPS, REVIEW, SPLIT, SETTLE, REPORT }
+    private enum Screen { TRIPS, CREATE, REVIEW, SPLIT, SETTLE, REPORT }
 
     private final java.util.concurrent.ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Set<LocalDate> expanded = new HashSet<>();
+    private Trip cachedTrip;
+    private Trip.Scan cachedScan;
+    private Trip.Summary cachedSummary;
+    private boolean showCategoryTotals;
     private final Set<String> expenseDetails = new HashSet<>();
     private final Map<LocalDate, Integer> limits = new HashMap<>();
     private List<Trip> trips = Collections.emptyList();
@@ -53,6 +58,12 @@ public final class TripActivity extends GateActivity {
     private Screen screen = Screen.TRIPS;
     private Trip.Method filter;
     private boolean ready, busy;
+    private String draftName = "";
+    private String editingTripId;
+    private LocalDate startDate, endDate;
+    private EditText tripName;
+    private TextView createError;
+    private Button createButton;
     private LinearLayout root;
     private LinearLayout page;
     private ScrollView scroll;
@@ -61,30 +72,34 @@ public final class TripActivity extends GateActivity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        boolean dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-            == Configuration.UI_MODE_NIGHT_YES;
-        background = dark ? 0xFF101B18 : 0xFFF3F6F4;
-        surface = dark ? 0xFF192924 : 0xFFFFFFFF;
-        ink = dark ? 0xFFF0F7F4 : 0xFF142B26;
-        muted = dark ? 0xFFB0C7BE : 0xFF526660;
-        accent = dark ? 0xFF9BE4C0 : 0xFF146454;
-        outline = dark ? 0xFF3C574C : 0xFFDDE7E1;
-        tint = dark ? 0xFF254638 : 0xFFE4F1E8;
+        var theme = themeTokens();
+        background = theme.background();
+        surface = theme.surface();
+        ink = theme.ink();
+        muted = theme.muted();
+        accent = theme.accent();
+        outline = theme.border();
+        tint = theme.tint();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         store = new WorkbenchStore(this);
         attachingExpense = state == null ? null : state.getString("receipt");
         String active = state == null ? null : state.getString("trip");
         Screen restore = state == null ? Screen.TRIPS : Screen.valueOf(state.getString("page", "TRIPS"));
+        if (state != null && restore == Screen.CREATE) {
+            draftName = state.getString("draftName", "");
+            editingTripId = state.getString("editingTrip");
+            startDate = LocalDate.ofEpochDay(state.getLong("tripStart"));
+            endDate = LocalDate.ofEpochDay(state.getLong("tripEnd"));
+        }
         render(false);
-        run(() -> new Initial(store.read().trips(), initialInbox()), initial -> {
-            trips = initial.trips();
-            inbox = initial.inbox();
+        run(store::tripDirectory, directory -> {
+            trips = directory;
             ready = true;
+            if (restore == Screen.CREATE) screen = Screen.CREATE;
             for (var candidate : trips) {
-                if (candidate.id().equals(active)) {
-                    open(candidate);
-                    screen = restore;
-                    break;
+                if (candidate.id().equals(active) && restore != Screen.TRIPS) {
+                    loadTrip(candidate, restore);
+                    return;
                 }
             }
             render(false);
@@ -96,50 +111,91 @@ public final class TripActivity extends GateActivity {
         super.onSaveInstanceState(state);
         state.putString("page", screen.name());
         state.putString("receipt", attachingExpense);
-        if (trip != null) state.putString("trip", trip.id());
+        if (trip != null && screen != Screen.CREATE) state.putString("trip", trip.id());
+        if (screen == Screen.CREATE) {
+            state.putString("draftName", tripName.getText().toString());
+            state.putString("editingTrip", editingTripId);
+            state.putLong("tripStart", startDate.toEpochDay());
+            state.putLong("tripEnd", endDate.toEpochDay());
+        }
     }
 
     private record Initial(List<Trip> trips, List<Ledger.Message> inbox) {}
 
-    private List<Ledger.Message> initialInbox() throws Exception {
+    private void ensureInbox() throws Exception {
+        if (inboxLoaded) return;
+        var data = store.readForTrip();
+        catalog = data.daily();
+        inbox = initialInbox(data.inbox());
+        inboxLoaded = true;
+    }
+
+    private void loadTrip(Trip chosen, Screen destination) {
+        if (busy) return;
+        run(() -> {
+            ensureInbox();
+            return chosen.scan(inbox);
+        }, loaded -> {
+            scan = loaded;
+            trip = chosen;
+            open(chosen);
+            if (destination != Screen.REVIEW) move(destination);
+            if (pendingReceipt != null) whenUnlocked(this::attachPendingReceipt);
+        });
+    }
+
+    private List<Ledger.Message> initialInbox(Archive.State state) throws Exception {
         try {
-            return readInbox(true);
-        } catch (java.io.IOException phoneUnavailable) {
-            return readInbox(false);
+            return readInbox(state);
+        } catch (java.io.IOException | SecurityException phoneUnavailable) {
+            return state.messages();
         }
     }
 
-    private List<Ledger.Message> readInbox(boolean phone) throws Exception {
-        var state = store.read().inbox();
-        if (!phone || checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) {
+    private List<Ledger.Message> readInbox(Archive.State state) throws Exception {
+        if (checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) {
             return state.messages();
         }
         return Archive.merge(state.messages(), PhoneInbox.read(getContentResolver()), state.deleted());
     }
 
+    private record SavedTrip(Initial data, Trip.Scan scan) {}
+
     private void save(Trip next, Runnable done) {
         if (busy) { toast("Please wait for the current change to finish."); return; }
-        var updated = new ArrayList<>(trips);
-        int index = -1;
-        for (int i = 0; i < updated.size(); i++) {
-            if (updated.get(i).id().equals(next.id())) { index = i; break; }
-        }
-        if (index < 0) updated.add(0, next);
-        else updated.set(index, next);
-        run(() -> store.putTrips(updated, inbox), result -> {
-            trips = result.trips();
-            inbox = result.inbox().messages();
+        var previousTrip = trip;
+        var previousScan = scan;
+        run(() -> {
+            ensureInbox();
+            var discovered = inbox;
+            var result = store.putTrip(next, discovered);
+            List<Ledger.Message> review;
+            try {
+                review = store.tripHadCurrentSnapshot ? discovered : Archive.merge(result.inbox().messages(), discovered, result.inbox().deleted());
+            } catch (java.io.IOException tooLarge) {
+                review = Archive.excludeDeleted(discovered, result.inbox().deleted());
+            }
+            boolean reuse = previousScan != null && previousTrip != null && previousTrip.id().equals(next.id())
+                && previousTrip.from().equals(next.from()) && previousTrip.through().equals(next.through())
+                && previousTrip.zone().equals(next.zone()) && previousTrip.manual().equals(next.manual())
+                && previousTrip.reconciliation().equals(next.reconciliation()) && discovered.equals(review);
+            return new SavedTrip(new Initial(result.trips(), review), reuse ? previousScan : next.scan(review));
+        }, result -> {
+            trips = result.data().trips();
+            inbox = result.data().inbox();
             trip = next;
-            scan = next.scan(inbox);
+            scan = result.scan();
             done.run();
         });
     }
 
     private void open(Trip chosen) {
+        editingTripId = null;
+        if (trip != chosen || scan == null) scan = chosen.scan(inbox);
         trip = chosen;
-        scan = chosen.scan(inbox);
         screen = Screen.REVIEW;
         filter = null;
+        showCategoryTotals = false;
         expanded.clear();
         expenseDetails.clear();
         limits.clear();
@@ -150,9 +206,14 @@ public final class TripActivity extends GateActivity {
     private void refresh() {
         if (busy) return;
         toast("Refreshing trip expenses…");
-        run(() -> readInbox(true), found -> {
-            inbox = found;
-            scan = trip.scan(inbox);
+        Trip selected = trip;
+        run(() -> {
+            var found = readInbox(store.readForTrip().inbox());
+            return new SavedTrip(new Initial(trips, found), selected.scan(found));
+        }, refreshed -> {
+            if (trip != selected) return;
+            inbox = refreshed.data().inbox();
+            scan = refreshed.scan();
             if (expanded.isEmpty() && !scan.entries().isEmpty()) expanded.add(trip.day(scan.entries().get(0)));
             render(true);
             toast("Trip expenses refreshed.");
@@ -182,7 +243,8 @@ public final class TripActivity extends GateActivity {
         var top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
         header.addView(top);
-        String title = screen == Screen.TRIPS ? "Trips" : trip.name();
+        String title = screen == Screen.TRIPS ? "Trips" : screen == Screen.CREATE
+            ? editingTripId == null ? "New trip" : "Edit trip dates" : trip.name();
         var heading = text(top, title, 24, ink, true);
         heading.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         if (Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
@@ -190,11 +252,18 @@ public final class TripActivity extends GateActivity {
             iconAction(top, R.drawable.trip_add, "New trip", true, this::newTrip)
                 .setEnabled(ready && trips.size() < Trip.MAX_TRIPS);
         } else if (screen == Screen.REVIEW) {
+            iconAction(top, R.drawable.trip_date, "Edit trip dates", false, this::editDates);
             iconAction(top, R.drawable.trip_refresh, "Refresh expenses", false, this::refresh);
             iconAction(top, R.drawable.trip_add, "Add expense", true, () -> manualExpense(null));
         }
-        if (screen != Screen.TRIPS) text(header, trip.dateRange(), 14, muted, false);
-        Trip.Summary summary = screen == Screen.TRIPS ? null : trip.summarize(scan.entries());
+        boolean hasTrip = screen != Screen.TRIPS && screen != Screen.CREATE;
+        if (hasTrip) text(header, trip.dateRange(), 14, muted, false);
+        if (hasTrip && (cachedTrip != trip || cachedScan != scan)) {
+            cachedSummary = trip.summarize(scan.entries());
+            cachedTrip = trip;
+            cachedScan = scan;
+        }
+        Trip.Summary summary = hasTrip ? cachedSummary : null;
         scroll = new ScrollView(this);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         var frame = new FrameLayout(this);
@@ -210,6 +279,7 @@ public final class TripActivity extends GateActivity {
         frame.addView(page, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
         switch (screen) {
             case TRIPS: trips(); break;
+            case CREATE: createForm(); break;
             case REVIEW: review(summary); break;
             case SPLIT: split(summary); break;
             case SETTLE: settle(summary); break;
@@ -228,12 +298,16 @@ public final class TripActivity extends GateActivity {
         footer.addView(actions);
         if (screen != Screen.TRIPS) {
             String back = screen == Screen.REPORT ? "Back to settle" : screen == Screen.SETTLE ? "Back to split"
-                : screen == Screen.SPLIT ? "Back to expenses" : "Back to trips";
+                : screen == Screen.SPLIT || screen == Screen.CREATE && editingTripId != null ? "Back to expenses" : "Back to trips";
             iconAction(actions, R.drawable.trip_back, back, false, this::onBackPressed);
         }
         switch (screen) {
             case TRIPS:
                 mainTabs(actions);
+                break;
+            case CREATE:
+                createButton = action(actions, editingTripId == null ? "Create trip" : "Save dates", null, true, this::createTrip);
+                createButton.setEnabled(!busy);
                 break;
             case REVIEW:
                 action(actions, "Split", "split", true, () -> move(Screen.SPLIT)).setEnabled(!summary.included().isEmpty());
@@ -245,8 +319,9 @@ public final class TripActivity extends GateActivity {
                 action(actions, "Preview report", "copy", true, () -> move(Screen.REPORT));
                 break;
             case REPORT:
-                var copy = action(actions, "Copy report", "copy", true, () -> {});
-                copy.setOnClickListener(view -> copyReport(copy, trip.report(summary)));
+                var copy = action(actions, "Copy", "copy", false, () -> {});
+                copy.setOnClickListener(view -> copyReport(copy, trip.report(summary, catalog)));
+                action(actions, "Share report", "share", true, () -> shareReport(summary));
                 break;
         }
         if (previousY > 0) scroll.post(() -> scroll.scrollTo(0, previousY));
@@ -260,6 +335,11 @@ public final class TripActivity extends GateActivity {
             case REPORT: move(Screen.SETTLE); break;
             case SETTLE: move(Screen.SPLIT); break;
             case SPLIT: move(Screen.REVIEW); break;
+            case CREATE:
+                var previous = editingTrip();
+                if (previous == null) move(Screen.TRIPS);
+                else open(previous);
+                break;
             case REVIEW: move(Screen.TRIPS); break;
             default: finish(); break;
         }
@@ -286,41 +366,102 @@ public final class TripActivity extends GateActivity {
             text(labels, saved.name(), 16, ink, true);
             text(labels, saved.dateRange() + " · " + saved.travelers().size() + " travelers", 13, muted, false);
             glyph(row, R.drawable.trip_next);
-            clickableRow(row, saved.name() + ", open trip", () -> open(saved));
+            clickableRow(row, saved.name() + ", open trip", () -> loadTrip(saved, Screen.REVIEW));
         }
     }
 
     private void newTrip() {
-        ZoneId zone = ZoneId.systemDefault();
-        LocalDate today = LocalDate.now(zone);
-        LocalDate[] dates = {today, today};
-        var fields = dialogFields();
-        var name = input("Trip name", "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS, 64);
-        fields.addView(name);
-        var row = new LinearLayout(this);
-        fields.addView(row);
-        var from = action(row, dateButton("From", today), "date", false, () -> {});
-        var through = action(row, dateButton("To", today), "date", false, () -> {});
-        from.setOnClickListener(view -> chooseDate(dates[0], selected -> {
-            dates[0] = selected;
-            from.setText(dateButton("From", selected));
-        }));
-        through.setOnClickListener(view -> chooseDate(dates[1], selected -> {
-            dates[1] = selected;
-            through.setText(dateButton("To", selected));
-        }));
-        text(fields, "Both dates included · " + zone.getId(), 13, muted, false);
-        var error = text(fields, "", 14, accent, true);
-        var dialog = new AlertDialog.Builder(this).setTitle("New trip").setView(scrollForm(fields))
-            .setNegativeButton("Cancel", null).setPositiveButton("Review expenses", null).show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
-            try {
-                Trip created = Trip.create(name.getText().toString(), dates[0], dates[1], zone);
-                save(created, () -> { dialog.dismiss(); open(created); });
-            } catch (IllegalArgumentException invalid) {
-                error.setText(dates[1].isBefore(dates[0]) ? "To date must be on or after From." : "Enter a trip name.");
-            }
+        if (!ready || busy) return;
+        editingTripId = null;
+        startDate = endDate = LocalDate.now();
+        draftName = "";
+        move(Screen.CREATE);
+    }
+
+    private void editDates() {
+        if (busy) return;
+        editingTripId = trip.id();
+        draftName = trip.name();
+        startDate = trip.from();
+        endDate = trip.through();
+        move(Screen.CREATE);
+    }
+
+    private Trip editingTrip() {
+        if (editingTripId == null) return null;
+        for (var candidate : trips) if (candidate.id().equals(editingTripId)) return candidate;
+        return null;
+    }
+
+    private void createForm() {
+        var fields = card(page);
+        text(fields, "Trip name", 14, ink, true);
+        tripName = input("e.g. Chennai weekend", draftName, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS, 64);
+        tripName.setContentDescription("Trip name");
+        tripName.setEnabled(editingTripId == null);
+        fields.addView(tripName, new LinearLayout.LayoutParams(-1, dp(56)));
+        tripName.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        tripName.setOnEditorActionListener((view, action, event) -> {
+            if (action != android.view.inputmethod.EditorInfo.IME_ACTION_DONE) return false;
+            hideTripKeyboard();
+            return true;
         });
+        var dates = card(page);
+        text(dates, "Trip dates", 16, ink, true);
+        var from = button(dates, dateButton("Start", startDate), "date", false, () -> {});
+        var through = button(dates, dateButton("End", endDate), "date", false, () -> {});
+        from.setOnClickListener(view -> {
+            if (busy) return;
+            hideTripKeyboard();
+            chooseDate(startDate, selected -> {
+                startDate = selected;
+                if (endDate.isBefore(selected)) endDate = selected;
+                from.setText(dateButton("Start", startDate));
+                through.setText(dateButton("End", endDate));
+            });
+        });
+        through.setOnClickListener(view -> {
+            if (busy) return;
+            hideTripKeyboard();
+            chooseDate(endDate, selected -> {
+                endDate = selected;
+                through.setText(dateButton("End", endDate));
+            });
+        });
+        text(dates, "Both dates are included.", 13, muted, false);
+        createError = text(page, "", 14, accent, true);
+        createError.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        page.setFocusableInTouchMode(true);
+        page.requestFocus();
+    }
+
+    private void createTrip() {
+        if (busy) return;
+        draftName = tripName.getText().toString();
+        final Trip created;
+        var existing = editingTrip();
+        if (editingTripId != null && existing == null) {
+            createError.setText("This trip could not be opened.");
+            return;
+        }
+        try {
+            created = existing == null ? Trip.create(draftName, startDate, endDate, ZoneId.systemDefault())
+                : existing.withDates(startDate, endDate);
+        } catch (IllegalArgumentException invalid) {
+            createError.setText(endDate.isBefore(startDate) ? "End date must be on or after the start date." : "Enter a trip name.");
+            if (draftName.trim().isEmpty()) tripName.requestFocus();
+            return;
+        }
+        hideTripKeyboard();
+        createButton.setEnabled(false);
+        tripName.setEnabled(false);
+        createError.setText(existing == null ? "Creating trip…" : "Saving dates…");
+        save(created, () -> open(created));
+    }
+
+    private void hideTripKeyboard() {
+        getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(
+            getWindow().getDecorView().getWindowToken(), 0);
     }
 
     private String dateButton(String prefix, LocalDate day) {
@@ -398,20 +539,20 @@ public final class TripActivity extends GateActivity {
         var methods = Arrays.stream(Trip.Method.values()).map(method -> method.label).toArray(String[]::new);
         var method = spinner(fields, "Payment method", methods,
             existing == null ? Trip.Method.CASH.ordinal() : trip.method(existing.entry()).ordinal());
+        var category = categoryPicker(fields, existing == null ? null : existing.entry());
         if (existing != null && !trip.choice(existing.entry()).custom().isEmpty()) {
             text(fields, "Changing the amount resets this expense’s custom shares to equal.", 13, muted, false);
         }
-        var builder = new AlertDialog.Builder(this).setTitle(existing == null ? "Add expense" : "Edit expense")
+        var builder = new AlertDialog.Builder(dialogContext()).setTitle(existing == null ? "Add expense" : "Edit expense")
             .setView(scrollForm(fields)).setNegativeButton("Cancel", null).setPositiveButton("Save", null);
         if (existing != null && trip.reconciliation().refundAmount(existing.id()) == 0) builder.setNeutralButton("Remove", null);
         var dialog = builder.show();
         if (dialog.getButton(AlertDialog.BUTTON_NEUTRAL) != null) dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(view ->
-            new AlertDialog.Builder(this).setTitle("Remove expense?")
+            new AlertDialog.Builder(dialogContext()).setTitle("Remove expense?")
                 .setMessage(existing.vendor() + " · " + Trip.money(existing.amount()))
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Remove", (choice, which) -> save(trip.removeManual(existing.id()), () -> {
                     dialog.dismiss();
-                    scan = trip.scan(inbox);
                     render(true);
                 })).show());
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
@@ -439,9 +580,9 @@ public final class TripActivity extends GateActivity {
                 var expense = existing == null ? Trip.ManualExpense.create(name, paise, instant, selected)
                     : new Trip.ManualExpense(existing.id(), name, paise, instant, selected);
                 var updated = trip.saveManual(expense);
-                save(updated.withExtras(updated.extras().exchange(expense.id(), converted)), () -> {
+                var extras = updated.extras().exchange(expense.id(), converted).category(expense.id(), selectedCategory(category));
+                save(updated.withExtras(extras), () -> {
                     dialog.dismiss();
-                    scan = trip.scan(inbox);
                     filter = null;
                     expanded.add(trip.day(expense.entry()));
                     render(true);
@@ -545,6 +686,18 @@ public final class TripActivity extends GateActivity {
             for (var item : summary.included()) if (trip.method(item) == method) count++;
             filterChip(chips, method, method.label, count, summary.byMethod().getOrDefault(method, BigInteger.ZERO));
         }
+        if (!summary.byCategory().isEmpty()) {
+            var categories = card(page);
+            button(categories, showCategoryTotals ? "Hide category totals" : "Spending by category", null, false, () -> {
+                showCategoryTotals = !showCategoryTotals;
+                render(true);
+            });
+            if (showCategoryTotals) {
+                text(categories, "Included trip expenses · After refunds", 12, muted, false);
+                summary.byCategory().forEach((name, amount) ->
+                    text(categories, catalog.displayName(name) + "  ·  " + Trip.money(amount), 14, ink, false));
+            }
+        }
         var days = new LinkedHashMap<LocalDate, List<Trip.Entry>>();
         for (var item : scan.entries()) {
             if (filter != null && trip.method(item) != filter) continue;
@@ -629,7 +782,7 @@ public final class TripActivity extends GateActivity {
         text(itemText, trip.timestamp(item), 12, muted, false);
         var rate = trip.extras().exchanges().get(item.id());
         if (rate != null) text(itemText, rate.label(), 12, muted, false);
-        String meta = trip.method(item).label + (item.isManual() ? " · Manual" : "");
+        String meta = trip.method(item).label + " · " + catalog.displayName(trip.category(item)) + (item.isManual() ? " · Manual" : "");
         if (scan.possibleDuplicates().contains(item.id())) meta += " · Possible duplicate";
         boolean linked = trip.reconciliation().duplicates().containsKey(item.id());
         if (linked) meta += " · Linked duplicate";
@@ -650,7 +803,7 @@ public final class TripActivity extends GateActivity {
                 var fields = dialogFields();
                 button(fields, "Receipt and items", null, false, () -> receipt(item));
                 refundActions(fields, item);
-                new AlertDialog.Builder(this).setTitle("Expense details").setView(scrollForm(fields)).setPositiveButton("Close", null).show();
+                new AlertDialog.Builder(dialogContext()).setTitle("Expense details").setView(scrollForm(fields)).setPositiveButton("Close", null).show();
             });
         } else {
             Runnable toggle = () -> {
@@ -669,6 +822,12 @@ public final class TripActivity extends GateActivity {
         group.addView(details, new LinearLayout.LayoutParams(-1, -2));
         text(details, "Original SMS", 12, accent, true);
         text(details, item.sms(), 14, ink, false).setTextIsSelectable(true);
+        button(details, "View spend location on map", null, false, () -> {
+            for (var message : inbox) {
+                if (message.fingerprint().equals(item.id())) { ExpenseLocation.openMap(this, message); return; }
+            }
+            ExpenseLocation.openMap(this, null);
+        });
         button(details, "Expense options", "edit", false, () -> editExpense(item));
         if (linked) button(details, "Undo duplicate link", null, false, () ->
             save(trip.reconciled(trip.reconciliation().unlink(item.id())), () -> render(true)));
@@ -686,7 +845,7 @@ public final class TripActivity extends GateActivity {
             return;
         }
         String[] labels = candidates.stream().map(other -> other.display() + " · " + trip.timestamp(other)).toArray(String[]::new);
-        new AlertDialog.Builder(this).setTitle("Choose an alert to compare")
+        new AlertDialog.Builder(dialogContext()).setTitle("Choose an alert to compare")
             .setItems(labels, (dialog, index) -> compareAlerts(item, candidates.get(index)))
             .setNegativeButton("Cancel", null).show();
     }
@@ -697,7 +856,7 @@ public final class TripActivity extends GateActivity {
         text(fields, item.sms(), 14, muted, false);
         text(fields, other.display() + " · " + trip.timestamp(other), 15, ink, true);
         text(fields, other.sms(), 14, muted, false);
-        new AlertDialog.Builder(this).setTitle("Compare alerts").setView(scrollForm(fields))
+        new AlertDialog.Builder(dialogContext()).setTitle("Compare alerts").setView(scrollForm(fields))
             .setNegativeButton("Cancel", null)
             .setNeutralButton("Keep both", (dialog, which) -> updateReconciliation(trip.reconciliation().keep(item.id(), other.id())))
             .setPositiveButton("Link as one", (dialog, which) -> {
@@ -705,7 +864,7 @@ public final class TripActivity extends GateActivity {
                 var secondary = trip.choice(other);
                 var primary = current.equals(Trip.Choice.DEFAULT) && !secondary.equals(Trip.Choice.DEFAULT) ? other : item;
                 var duplicate = primary == item ? other : item;
-                new AlertDialog.Builder(this).setTitle("Link duplicate alerts?")
+                new AlertDialog.Builder(dialogContext()).setTitle("Link duplicate alerts?")
                     .setMessage("The expense will use the selections from " + primary.display() + " · " + trip.timestamp(primary)
                         + ". The other alert and its edits stay available if you undo the link.")
                     .setNegativeButton("Cancel", null).setPositiveButton("Link", (confirm, ignored) -> {
@@ -744,9 +903,9 @@ public final class TripActivity extends GateActivity {
         }
         String[] labels = candidates.stream().map(sms -> Trip.money(CategorySplit.paise(sms.transaction().amount))
             + " · " + sms.sender + " · " + dateTime(java.time.Instant.ofEpochMilli(sms.date))).toArray(String[]::new);
-        new AlertDialog.Builder(this).setTitle("Select refund alert").setItems(labels, (dialog, index) -> {
+        new AlertDialog.Builder(dialogContext()).setTitle("Select refund alert").setItems(labels, (dialog, index) -> {
             var sms = candidates.get(index);
-            new AlertDialog.Builder(this).setTitle("Confirm refund").setMessage(sms.body)
+            new AlertDialog.Builder(dialogContext()).setTitle("Confirm refund").setMessage(sms.body)
                 .setNegativeButton("Cancel", null).setPositiveButton("Link", (confirm, which) -> {
                     try { updateReconciliation(trip.reconciliation().refund(purchase, sms)); }
                     catch (IllegalArgumentException | ArithmeticException error) { toast(error.getMessage()); }
@@ -778,7 +937,7 @@ public final class TripActivity extends GateActivity {
             text(tile, repayment.from() + " paid " + repayment.to() + " " + Trip.money(repayment.paise()), 15, ink, true);
             text(tile, dateTime(repayment.time()), 13, muted, false);
             if (!repayment.note().isEmpty()) text(tile, repayment.note(), 13, muted, false);
-            button(tile, "Undo repayment", null, false, () -> new AlertDialog.Builder(this).setTitle("Undo repayment?")
+            button(tile, "Undo repayment", null, false, () -> new AlertDialog.Builder(dialogContext()).setTitle("Undo repayment?")
                 .setMessage("This payment will be removed from the trip and its balance will be recalculated.")
                 .setNegativeButton("Cancel", null).setPositiveButton("Undo", (dialog, which) ->
                     updateReconciliation(trip.reconciliation().undo(entry.getKey()))).show());
@@ -793,7 +952,7 @@ public final class TripActivity extends GateActivity {
         for (var sms : PeopleSplit.suggestions(inbox, start, item.from(), new BigDecimal(item.amount(), 2), used, 5)) {
             long amount = CategorySplit.paise(sms.transaction().amount);
             button(host, "Review " + Trip.money(amount) + " SMS", null, false, () ->
-                new AlertDialog.Builder(this).setTitle("Confirm repayment SMS").setMessage(sms.body)
+                new AlertDialog.Builder(dialogContext()).setTitle("Confirm repayment SMS").setMessage(sms.body)
                     .setNegativeButton("Cancel", null).setPositiveButton("Confirm", (dialog, which) -> {
                         var payment = new TripReconciliation.Payment(item.from(), item.to(), amount,
                             java.time.Instant.ofEpochMilli(sms.date), "", CategoryReview.fingerprint(sms));
@@ -823,7 +982,7 @@ public final class TripActivity extends GateActivity {
             dateTime[0] = dateTime[0].toLocalDate().atTime(hour, minute);
             time.setText(timeButton(dateTime[0].toLocalTime()));
         }, dateTime[0].getHour(), dateTime[0].getMinute(), android.text.format.DateFormat.is24HourFormat(this)).show());
-        var dialog = new AlertDialog.Builder(this).setTitle(item.from() + " pays " + item.to())
+        var dialog = new AlertDialog.Builder(dialogContext()).setTitle(item.from() + " pays " + item.to())
             .setView(scrollForm(fields)).setNegativeButton("Cancel", null).setPositiveButton("Record", null).show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             try {
@@ -873,7 +1032,7 @@ public final class TripActivity extends GateActivity {
         }
         text(page, "Expense splits", 18, ink, true);
         for (var item : summary.included().subList(0, Math.min(PAGE_SIZE, summary.included().size()))) {
-            button(page, item.display() + "  ·  " + Trip.money(item.amount()) + "\nPaid by " + trip.choice(item).payer(),
+            button(page, item.display() + "  ·  " + Trip.money(item.amount()) + "\n" + catalog.displayName(trip.category(item)) + "  ·  Paid by " + trip.choice(item).payer(),
                 "split", false, () -> editExpense(item));
         }
         if (summary.included().size() > PAGE_SIZE) {
@@ -896,7 +1055,7 @@ public final class TripActivity extends GateActivity {
             fields.put(person, field);
         }
         var status = text(body, "Use whole numbers for weights, or percentages totaling 100%.", 13, muted, false);
-        var dialog = new AlertDialog.Builder(this).setTitle("Trip share defaults").setView(scrollForm(body))
+        var dialog = new AlertDialog.Builder(dialogContext()).setTitle("Trip share defaults").setView(scrollForm(body))
             .setNegativeButton("Cancel", null).setPositiveButton("Save", null).show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             try {
@@ -928,7 +1087,7 @@ public final class TripActivity extends GateActivity {
                 fields.addView(preview, new LinearLayout.LayoutParams(-1, -2));
             }
         }
-        var dialog = new AlertDialog.Builder(this).setTitle("Receipt · " + expense.display()).setView(scrollForm(fields))
+        var dialog = new AlertDialog.Builder(dialogContext()).setTitle("Receipt · " + expense.display()).setView(scrollForm(fields))
             .setNegativeButton("Close", null).create();
         button(fields, receipt.image().length == 0 ? "Attach receipt photo" : "Replace photo", null, false, () -> {
             if (busy) return;
@@ -937,7 +1096,7 @@ public final class TripActivity extends GateActivity {
             startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), RECEIPT_IMAGE);
         });
         if (receipt.image().length != 0) button(fields, "Remove photo", null, false, () ->
-            new AlertDialog.Builder(this).setTitle("Remove receipt photo?")
+            new AlertDialog.Builder(dialogContext()).setTitle("Remove receipt photo?")
                 .setNegativeButton("Cancel", null).setPositiveButton("Remove", (ask, which) ->
                     saveReceipt(expense, new TripExtras.Receipt(new byte[0], receipt.lines()), dialog)).show());
         BigInteger total = BigInteger.ZERO;
@@ -976,7 +1135,7 @@ public final class TripActivity extends GateActivity {
         fields.addView(name);
         fields.addView(amount);
         var next = new ArrayList<>(receipt.lines());
-        var builder = new AlertDialog.Builder(this).setTitle("Receipt item").setView(fields).setNegativeButton("Cancel", null)
+        var builder = new AlertDialog.Builder(dialogContext()).setTitle("Receipt item").setView(fields).setNegativeButton("Cancel", null)
             .setPositiveButton("Save", null);
         if (line != null) builder.setNeutralButton("Remove", (dialog, which) -> {
             next.remove(index);
@@ -1042,7 +1201,7 @@ public final class TripActivity extends GateActivity {
         var fields = dialogFields();
         var traveler = input("Traveler name", "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS, 64);
         fields.addView(traveler);
-        var dialog = new AlertDialog.Builder(this).setTitle("Add traveler").setView(fields)
+        var dialog = new AlertDialog.Builder(dialogContext()).setTitle("Add traveler").setView(fields)
             .setNegativeButton("Cancel", null).setPositiveButton("Add", null).show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             try {
@@ -1057,7 +1216,7 @@ public final class TripActivity extends GateActivity {
         });
     }
 
-    private record Allocation(CheckBox included, EditText amount) {}
+    private record Allocation(CheckBox included, EditText amount, EditText percent) {}
 
     private void editExpense(Trip.Entry item) {
         var choice = trip.choice(item);
@@ -1076,10 +1235,11 @@ public final class TripActivity extends GateActivity {
         methods[0] = (item.isManual() ? "Entered · " : "Detected · ") + item.method().label;
         for (var value : Trip.Method.values()) methods[value.ordinal() + 1] = value.label;
         var method = spinner(body, "Payment method", methods, choice.method() == null ? 0 : choice.method().ordinal() + 1);
+        var category = categoryPicker(body, item);
         text(body, "Paid by", 14, muted, true);
         var payer = spinner(body, "Paid by", trip.travelers().toArray(new String[0]), trip.travelers().indexOf(choice.payer()));
-        var mode = spinner(body, "Share method", new String[]{"Trip defaults", "Equal for selected travelers", "Custom amounts"},
-            choice.custom().isEmpty() ? trip.extras().equal().contains(item.id()) ? 1 : 0 : 2);
+        var mode = spinner(body, "Share method", new String[]{"Trip defaults", "Equal for selected travelers", "Custom amounts", "Percentages"},
+            choice.custom().isEmpty() ? trip.extras().equal().contains(item.id()) ? 1 : 0 : choice.percentage() ? 3 : 2);
         var status = text(body, "", 14, accent, true);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         var rows = new LinkedHashMap<String, Allocation>();
@@ -1097,23 +1257,30 @@ public final class TripActivity extends GateActivity {
                 InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL, 20);
             amount.setContentDescription("Share amount for " + name);
             line.addView(amount, new LinearLayout.LayoutParams(dp(118), -2));
-            rows.put(name, new Allocation(selected, amount));
+            var percent = input("Share %", choice.percentage() && choice.custom().containsKey(name)
+                ? BigDecimal.valueOf(choice.custom().get(name), 2).stripTrailingZeros().toPlainString() : "",
+                InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL, 6);
+            percent.setContentDescription("Percentage for " + name);
+            line.addView(percent, new LinearLayout.LayoutParams(dp(118), -2));
+            rows.put(name, new Allocation(selected, amount, percent));
         }
         var scroller = new ScrollView(this);
         scroller.addView(body);
-        var dialog = new AlertDialog.Builder(this).setTitle(item.display()).setView(scroller)
+        var dialog = new AlertDialog.Builder(dialogContext()).setTitle(item.display()).setView(scroller)
             .setNegativeButton("Cancel", null).setPositiveButton("Save expense", null).show();
         var save = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
         Runnable validate = () -> {
             boolean custom = mode.getSelectedItemPosition() == 2;
             rows.values().forEach(row -> {
+                row.percent().setVisibility(mode.getSelectedItemPosition() == 3 ? View.VISIBLE : View.GONE);
+                row.percent().setEnabled(row.included().isChecked());
                 row.amount().setVisibility(custom ? View.VISIBLE : View.GONE);
                 row.amount().setEnabled(custom && row.included().isChecked());
             });
             try {
                 var draft = allocationChoice(includeExpense.isChecked(), method, payer, mode, rows, item);
                 save.setEnabled(true);
-                status.setText(custom ? "Custom shares fully allocated" : trip.shares(item, draft).size() + " travelers sharing");
+                status.setText(mode.getSelectedItemPosition() == 3 ? "100% allocated" : custom ? "Custom shares fully allocated" : trip.shares(item, draft).size() + " travelers sharing");
             } catch (ArithmeticException | IllegalArgumentException error) {
                 status.setText(error instanceof ArithmeticException ? "Check the entered amounts." : error.getMessage());
                 save.setEnabled(false);
@@ -1125,18 +1292,21 @@ public final class TripActivity extends GateActivity {
         });
         rows.values().forEach(row -> {
             row.included().setOnCheckedChangeListener((view, checked) -> validate.run());
-            row.amount().addTextChangedListener(new TextWatcher() {
+            var watcher = new TextWatcher() {
                 @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
                 @Override public void onTextChanged(CharSequence text, int start, int before, int count) { validate.run(); }
                 @Override public void afterTextChanged(Editable text) {}
-            });
+            };
+            row.amount().addTextChangedListener(watcher);
+            row.percent().addTextChangedListener(watcher);
         });
         body.requestFocus();
         validate.run();
         save.setOnClickListener(view -> {
             try {
                 var draft = allocationChoice(includeExpense.isChecked(), method, payer, mode, rows, item);
-                var extras = trip.extras().equal(item.id(), mode.getSelectedItemPosition() == 1);
+                var extras = trip.extras().equal(item.id(), mode.getSelectedItemPosition() == 1)
+                    .category(item.id(), selectedCategory(category));
                 save(trip.choose(item, draft).withExtras(extras), () -> {
                     dialog.dismiss();
                     render(true);
@@ -1158,7 +1328,12 @@ public final class TripActivity extends GateActivity {
         for (var entry : rows.entrySet()) {
             if (!entry.getValue().included().isChecked()) continue;
             travelers.add(entry.getKey());
-            if (mode.getSelectedItemPosition() == 2) {
+            if (mode.getSelectedItemPosition() == 3) {
+                String value = entry.getValue().percent().getText().toString().trim();
+                if (!value.matches("[0-9]{1,3}(?:[.][0-9]{1,2})?"))
+                    throw new IllegalArgumentException("Enter a percentage for each selected traveler.");
+                custom.put(entry.getKey(), new BigDecimal(value).movePointRight(2).longValueExact());
+            } else if (mode.getSelectedItemPosition() == 2) {
                 String text = entry.getValue().amount().getText().toString().trim();
                 if (!text.matches("[0-9]{1,17}(?:[.][0-9]{1,2})?")) throw new IllegalArgumentException("Enter an amount for each selected traveler.");
                 custom.put(entry.getKey(), CategorySplit.paise(new BigDecimal(text)));
@@ -1167,23 +1342,53 @@ public final class TripActivity extends GateActivity {
         if (travelers.isEmpty()) throw new IllegalArgumentException("Select at least one traveler.");
         List<String> participants = travelers.size() == rows.size() && custom.isEmpty() ? Collections.emptyList() : travelers;
         var choice = new Trip.Choice(!included, selectedMethod == 0 ? null : Trip.Method.values()[selectedMethod - 1],
-            trip.travelers().get(payerIndex), participants, custom);
+            trip.travelers().get(payerIndex), participants, custom, mode.getSelectedItemPosition() == 3);
         trip.shares(item, choice);
         return choice;
     }
 
     private void report(Trip.Summary summary) {
         text(page, "Report preview", 19, ink, true);
-        var preview = text(card(page), trip.report(summary), 15, ink, false);
+        var preview = text(card(page), trip.report(summary, catalog), 15, ink, false);
         preview.setTextIsSelectable(true);
+    }
+
+    private void shareReport(Trip.Summary summary) {
+        if (busy) return;
+        Trip selected = trip;
+        new AlertDialog.Builder(dialogContext()).setTitle("Share trip report")
+            .setItems(new String[]{"PDF table", "Text message"}, (dialog, option) -> {
+                if (option == 1) {
+                    var intent = new Intent(Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(Intent.EXTRA_TEXT, selected.report(summary, catalog));
+                    openReportShare(intent);
+                } else {
+                    toast("Preparing PDF…");
+                    run(() -> TripReportFiles.generate(this, selected, summary, catalog), uri -> {
+                        var intent = new Intent(Intent.ACTION_SEND).setType(TripReportFiles.MIME)
+                            .putExtra(Intent.EXTRA_STREAM, uri)
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        intent.setClipData(ClipData.newUri(getContentResolver(), "Trip expense report", uri));
+                        openReportShare(intent);
+                    });
+                }
+            }).setNegativeButton("Cancel", null).show();
+    }
+
+    private void openReportShare(Intent intent) {
+        try {
+            startActivity(Intent.createChooser(intent, "Share trip report"));
+        } catch (RuntimeException error) {
+            toast("Could not open sharing. Try copying the report.");
+        }
     }
 
     private void copyReport(Button button, String report) {
         try {
-            getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Trip expense report", report));
+            SensitiveClipboard.copy(this, "Trip expense report", report);
             button.setText("Copied");
             icon(button, "copy", true);
-            button.postDelayed(() -> button.setText("Copy report"), 1800);
+            button.postDelayed(() -> button.setText("Copy"), 1800);
             toast("Report copied");
         } catch (RuntimeException error) {
             toast("Could not copy this report.");
@@ -1220,13 +1425,23 @@ public final class TripActivity extends GateActivity {
         return input;
     }
 
+    private Spinner categoryPicker(LinearLayout body, Trip.Entry item) {
+        text(body, "Expense category", 14, muted, true);
+        String override = item == null ? null : trip.extras().categories().get(item.id());
+        var labels = new ArrayList<String>();
+        labels.add(item == null || item.isManual() ? "Auto from vendor" : "Auto · " + catalog.displayName(item.category()));
+        var ids = catalog.categories();
+        ids.forEach(id -> labels.add(catalog.displayName(id)));
+        return spinner(body, "Expense category", labels.toArray(new String[0]), ids.indexOf(override) + 1);
+    }
+
+    private String selectedCategory(Spinner picker) {
+        int option = picker.getSelectedItemPosition();
+        return option <= 0 ? null : catalog.categories().get(option - 1);
+    }
+
     private Spinner spinner(LinearLayout body, String label, String[] values, int selected) {
-        var spinner = new Spinner(this, Spinner.MODE_DROPDOWN);
-        var choices = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, values);
-        choices.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        spinner.setAdapter(choices);
-        spinner.setSelection(selected);
-        spinner.setContentDescription(label);
+        var spinner = new OptionPicker(this, label, values, selected);
         body.addView(spinner, new LinearLayout.LayoutParams(-1, dp(48)));
         return spinner;
     }
@@ -1300,6 +1515,7 @@ public final class TripActivity extends GateActivity {
         int id;
         switch (name) {
             case "date": id = R.drawable.trip_date; break;
+            case "share": id = R.drawable.trip_share; break;
             case "upi": id = R.drawable.trip_upi; break;
             case "card": id = R.drawable.trip_card; break;
             case "cash": id = R.drawable.trip_cash; break;
@@ -1335,10 +1551,14 @@ public final class TripActivity extends GateActivity {
                 runOnUiThread(() -> {
                     busy = false;
                     if (isDestroyed()) return;
-                    new AlertDialog.Builder(this).setTitle("Could not update trips")
+                    new AlertDialog.Builder(dialogContext()).setTitle("Could not update trips")
                         .setMessage(error instanceof java.io.IOException ? error.getMessage() : "Try again or check local storage.")
                         .setPositiveButton("Close", null).show();
-                    if (ready) render(true);
+                    if (screen == Screen.CREATE && createButton != null) {
+                        createButton.setEnabled(true);
+                        tripName.setEnabled(editingTripId == null);
+                        createError.setText(editingTripId == null ? "The trip could not be saved. Try again." : "The dates could not be saved. Try again.");
+                    } else if (ready) render(true);
                 });
             }
         });
