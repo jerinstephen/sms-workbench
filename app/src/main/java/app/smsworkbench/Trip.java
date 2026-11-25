@@ -80,7 +80,7 @@ record Trip(String id, String name, LocalDate from, LocalDate through, ZoneId zo
     private static final Pattern CARD = Pattern.compile("(?i)\\b(?:credit[ -]?card|cc ending|credit limit)\\b");
     private static final Pattern DATE_TIME = Pattern.compile(
         "(?i)\\bon\\s+(?:(\\d{4})-(\\d{2})-(\\d{2})|(\\d{2})[-/](\\d{2})[-/](\\d{2}(?:\\d{2})?))"
-        + "(?:\\s+at\\s+|[ T]+)(\\d{1,2}):(\\d{2})(?::(\\d{2}))?(?:\\s*(AM|PM))?(?![0-9:])");
+        + "(?:\\s+at\\s+|[ T:]+)(\\d{1,2}):(\\d{2})(?::(\\d{2}))?(?:\\s*(AM|PM))?(?![0-9:])");
     private static final Pattern REFERENCE = Pattern.compile(
         "(?i)\\b(?:upi(?:\\s+(?:ref(?:erence)?|rrn))|utr|rrn)\\s*[:#-]?\\s*([0-9]{10,22})\\b");
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.ENGLISH);

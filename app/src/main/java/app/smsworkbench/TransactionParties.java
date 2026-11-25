@@ -12,6 +12,8 @@ record TransactionParties(String from, String to) {
     private static final Pattern GENERIC = Pattern.compile(
         "(?i)^(?:your(?:\\s+.*)?|bank|the bank|account|a|you|self|sender|payer|remitter|unknown|upi)$");
 
+    static boolean hasCardDetails(String body) { return CARD.matcher(body).find(); }
+
     static TransactionParties from(Ledger.Message message, boolean incoming) {
         String account = BankBalances.accountLabel(message);
         if (account.isEmpty()) {

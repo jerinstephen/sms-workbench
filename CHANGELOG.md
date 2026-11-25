@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.26.6
+
+- Redesigned transaction details with a merchant and amount summary, readable original SMS, and a menu for secondary actions.
+- Recognized generic bank cards and transaction timestamps that use a colon between date and time.
+
 ## 0.26.5
 
 - Grouped original expense SMS by date, added clear spacing between cards, and improved larger-text layouts and search controls.

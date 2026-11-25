@@ -4,21 +4,21 @@ SMS Workbench is an Android app for organizing SMS, tracking spending from India
 
 ## Downloads
 
-**Latest signed preview · 0.26.5 (build 53) · Android 8.0+ · 25 November 2026**
+**Latest signed preview · 0.26.6 (build 54) · Android 8.0+ · 25 November 2026**
 
 | File | Download |
 | --- | --- |
-| Android installer | [SMS-Workbench-0.26.5.apk](https://chatgpt.com/library?file_id=libfile_6017872ef94c8191ae4fd15b08cae745&account_id=personal) |
-| Matching release source | [SMS-Workbench-0.26.5-Source.zip](https://chatgpt.com/library?file_id=libfile_03ec7321f44c8191a57c06a312ff9a65&account_id=personal) |
+| Android installer | [SMS-Workbench-0.26.6.apk](https://chatgpt.com/library?file_id=libfile_6017872ef94c8191ae4fd15b08cae745&account_id=personal) |
+| Matching release source | [SMS-Workbench-0.26.6-Source.zip](https://chatgpt.com/library?file_id=libfile_03ec7321f44c8191a57c06a312ff9a65&account_id=personal) |
 | Previous release security review | [SMS-Workbench-0.24.7-Security-Report.md](https://chatgpt.com/library?file_id=libfile_31a5f3e2783c81918af855e459ae83cb&account_id=personal) |
 
 Open each file in ChatGPT Library and select **Download**. The links follow the files’ Library permissions.
 
-Build this release from the matching source archive or the `release/0.26.5` branch.
+Build this release from the matching source archive or the `release/0.26.6` branch.
 
 ## Get started
 
-1. Install the APK. On a developer-managed device, use `adb install -r SMS-Workbench-0.26.5.apk`.
+1. Install the APK. On a developer-managed device, use `adb install -r SMS-Workbench-0.26.6.apk`.
 2. In **Inbox**, select **Connect phone SMS** and grant access if your Android device and installer allow it. Workbench imports received and sent SMS into its private archive and can refresh recently received messages.
 3. Explore with **Try sample data** or use **Settings → Backup and restore → Import SMS XML**. The XML importer accepts SMS Backup & Restore-style files with an `smses` root and `sms` entries containing `address`, `body`, `type` (1 for received or 2 for sent), and `date` (epoch milliseconds). Import is limited to 32 MiB and the archive to 100,000 messages. Microsoft SMS Organizer backups are compatible if exported in the supported XML format.
 

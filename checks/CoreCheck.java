@@ -50,6 +50,13 @@ public final class CoreCheck {
                 || Trip.time(exampleCredit, detailZone).received()
                 || !Trip.time(exampleCredit, detailZone).instant().equals(Instant.parse("2026-11-25T09:30:00Z")))
             throw new AssertionError("Transaction details must preserve direction, masking and timestamp provenance.");
+        var compactCard = new Ledger.Message("VM-HDFCBK",
+            "Spent Rs.15.50 On HDFC Bank Card 7642 At SAMPLE CAFE On 2026-11-25:10:22:12. Not You?",
+            exampleReceipt, 1, false);
+        if (!TransactionParties.hasCardDetails(compactCard.body) || TransactionParties.hasCardDetails(debit.body)
+                || compactCard.transaction() == null || Trip.time(compactCard, detailZone).received()
+                || !Trip.time(compactCard, detailZone).instant().equals(Instant.parse("2026-11-25T10:22:12Z")))
+            throw new AssertionError("Bank-card details should recognize inline card numbers and timestamps.");
         estimatedBalances();
         var balances = BankBalances.latest(java.util.Arrays.asList(
             new Ledger.Message("VM-HDFCBK-S", "A/c XX1234 Avl Bal: INR 1,000.50", 3, 1, false),

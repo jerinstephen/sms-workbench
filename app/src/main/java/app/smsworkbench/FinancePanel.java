@@ -24,6 +24,7 @@ final class FinancePanel {
     final ThemeTokens theme;
     final LinearLayout root;
     private final Dialog dialog;
+    private final LinearLayout header;
 
     FinancePanel(MainActivity host, String title) {
         this.host = host;
@@ -33,7 +34,7 @@ final class FinancePanel {
         root = column();
         root.setBackgroundColor(theme.background());
         root.setFocusableInTouchMode(true);
-        var header = row();
+        header = row();
         header.setPadding(dp(16), dp(8), dp(16), dp(10));
         root.addView(header);
         icon(header, R.drawable.trip_back, "Close " + title, dialog::dismiss);
@@ -42,6 +43,13 @@ final class FinancePanel {
         heading.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
         dialog.setContentView(root);
+    }
+
+    void dismiss() { dialog.dismiss(); }
+
+    void menu(Consumer<View> showMenu) {
+        var more = icon(header, R.drawable.finance_more, "More actions", () -> {});
+        more.setOnClickListener(showMenu::accept);
     }
 
     void show() {

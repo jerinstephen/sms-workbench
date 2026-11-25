@@ -1053,6 +1053,7 @@ public final class MainActivity extends GateActivity {
         if (DEBIT_CARD.matcher(message.body).find()) return "Debit card";
         if (TRANSFER_METHOD.matcher(message.body).find()) return "Bank transfer";
         if (message.toll) return "FASTag";
+        if (message.transaction() != null && TransactionParties.hasCardDetails(message.body)) return "Card";
         return "Unknown";
     }
 
@@ -1064,7 +1065,7 @@ public final class MainActivity extends GateActivity {
         search.setHint("Merchant, category or SMS");
         search.setText(dailySearch);
         fields.addView(search);
-        var options = new String[]{"All methods", "UPI", "Debit card", "Credit card", "Bank transfer", "Cash", "FASTag", "Unknown"};
+        var options = new String[]{"All methods", "UPI", "Debit card", "Credit card", "Card", "Bank transfer", "Cash", "FASTag", "Unknown"};
         var picker = new Spinner(dialogContext());
         var labels = new ArrayAdapter<>(dialogContext(), android.R.layout.simple_spinner_dropdown_item, options);
         picker.setAdapter(labels);
@@ -1506,13 +1507,6 @@ public final class MainActivity extends GateActivity {
         return (time.received() ? "SMS received " : "") + TRANSACTION_TIME.format(time.instant().atZone(zone));
     }
 
-    private void transactionField(LinearLayout host, String label, String value, int color) {
-        var field = new LinearLayout(this);
-        host.addView(field);
-        text(field, label, 13, MUTED, true).setLayoutParams(new LinearLayout.LayoutParams(dp(76), -2));
-        text(field, value, 14, color, false).setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-    }
-
     private LinearLayout financeRow(LinearLayout host, String title, String detail, String amount) {
         var row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -1712,6 +1706,11 @@ public final class MainActivity extends GateActivity {
 
     void showMessage(Ledger.Message message, BigDecimal displayedAmount) {
         if (rules.unread(message)) rules.read(message, true);
+        var transaction = message.transaction();
+        if (transaction != null) {
+            showTransaction(message, transaction, displayedAmount);
+            return;
+        }
         String name = sender(message);
         String details = name.equals(message.sender) || message.sender.isEmpty()
             ? message.body : message.sender + "\n\n" + message.body;
@@ -1719,32 +1718,9 @@ public final class MainActivity extends GateActivity {
         var messagePanel = column();
         messagePanel.setPadding(dp(20), dp(8), dp(20), dp(12));
         scroll.addView(messagePanel);
-        var financial = message.transaction();
-        if (financial != null) {
-            boolean credit = financial.kind == FinanceSms.Kind.CREDIT || financial.kind == FinanceSms.Kind.REFUND;
-            boolean expense = financial.kind == FinanceSms.Kind.EXPENSE;
-            var amount = displayedAmount == null ? financial.amount : displayedAmount;
-            if (credit || expense) {
-                var parties = TransactionParties.from(message, credit);
-                transactionField(messagePanel, "When", transactionWhen(message), INK);
-                transactionField(messagePanel, "From", parties.fromLabel(), INK);
-                transactionField(messagePanel, "To", parties.toLabel(), INK);
-                transactionField(messagePanel, "Amount", (credit ? "+" : "−") + money(amount), credit ? theme.income() : theme.expense());
-                transactionField(messagePanel, "Via", paymentMethod(message), INK);
-                if (amount.compareTo(financial.amount) != 0)
-                    transactionField(messagePanel, "SMS amount", money(financial.amount), INK);
-                text(messagePanel, "Original SMS", 13, MUTED, true);
-            } else text(messagePanel, money(amount), 18, INK, true);
-        }
         text(messagePanel, details, 16, INK, false).setTextIsSelectable(true);
-        String place = ExpenseLocation.read(this, message);
-        if (financial != null && financial.kind == FinanceSms.Kind.EXPENSE) text(messagePanel,
-            place == null ? "No recorded fix for this SMS. " + ExpenseLocation.status(this) : "Phone location at SMS receipt · " + place, 14, MUTED, false);
-        if (financial != null && financial.kind == FinanceSms.Kind.EXPENSE)
-            button(messagePanel, "View spend location on map", () -> ExpenseLocation.openMap(this, message));
         button(messagePanel, "Copy message", () -> copyMessageText(message.body, 1));
         numberChips(messagePanel, message, 6);
-        var noteAction = Ledger.expense(message) == null ? null : button(messagePanel, "Notes, tags and category", () -> {});
         boolean reminder = DueReminder.from(message, daily) != null || "Reminders".equals(Ledger.label(message));
         var reminderAction = reminder ? button(messagePanel, "Reminder details", () -> {}) : null;
         var readAction = message.type == 1 ? button(messagePanel, "Mark unread in Workbench", () -> {}) : null;
@@ -1753,43 +1729,137 @@ public final class MainActivity extends GateActivity {
             .setPositiveButton(message.starred ? "Unstar" : "Star", (view, choice) -> star(message));
         if (message.type == 1 && OtpCode.isOtp(message.body)) {
             dialog.setNeutralButton("Copy OTP", (view, choice) -> copyOtpFromMessage(message.body));
-        } else if (message.transaction() != null && message.transaction().kind == FinanceSms.Kind.EXPENSE) {
-            dialog.setNeutralButton("Category", (view, choice) -> editCategory(message));
         } else if (!message.sender.isEmpty() && threadSender == null) {
             dialog.setNeutralButton("Conversation", (view, choice) -> openConversation(message.sender));
         }
-        var split = Ledger.expense(message) == null ? null
-            : button(messagePanel, message.hasSplit() ? "Edit category split" : "Split expense", () -> {});
-        var people = Ledger.expense(message) == null ? null
-            : button(messagePanel, message.hasPeople() ? "People split and repayments" : "Split with people", () -> {});
         var opened = dialog.show();
-        if (noteAction != null) noteAction.setOnClickListener(view -> { opened.dismiss(); dailyScreen().edit(message); });
         if (reminderAction != null) reminderAction.setOnClickListener(view -> {
             opened.dismiss();
             dailyScreen().editReminder(message, DueReminder.from(message, daily));
         });
         if (readAction != null) readAction.setOnClickListener(view -> { rules.read(message, false); opened.dismiss(); render(); });
-        if (people != null) {
-            showSplitIcon(people);
-            people.setOnClickListener(view -> {
-                opened.dismiss();
-                openPeopleExpense(message, null);
-            });
-        }
-        if (split != null) {
-            showSplitIcon(split);
-            split.setOnClickListener(view -> {
-                opened.dismiss();
-                editCategorySplit(message, null);
-            });
-        }
     }
 
-    private void showSplitIcon(Button button) {
-        var icon = (android.graphics.drawable.AnimatedVectorDrawable) getDrawable(R.drawable.split_branch_animated);
-        button.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, null, null, null);
-        button.setCompoundDrawablePadding(dp(8));
-        button.post(icon::start);
+    private void showTransaction(Ledger.Message message, FinanceSms.Transaction transaction, BigDecimal displayedAmount) {
+        boolean credit = transaction.kind == FinanceSms.Kind.CREDIT || transaction.kind == FinanceSms.Kind.REFUND;
+        boolean expense = transaction.kind == FinanceSms.Kind.EXPENSE;
+        var amount = displayedAmount == null ? transaction.amount : displayedAmount;
+        var screen = new FinancePanel(this, "Transaction details");
+        screen.menu(anchor -> transactionActions(screen, anchor, message));
+        var body = screen.body();
+        screen.scroll().addView(body);
+        var palette = screen.theme;
+
+        var parties = TransactionParties.from(message, credit);
+        String party = credit ? parties.from() : expense ? parties.to() : "";
+        var summary = screen.card(body, palette.hero());
+        screen.text(summary, transaction.kind.label, 13, palette.onHero(), true);
+        screen.gap(summary, 4);
+        screen.text(summary, party.isEmpty() ? sender(message) : party, 20, palette.onHero(), true);
+        screen.gap(summary, 4);
+        int amountColor = credit ? palette.income() : expense ? palette.expense() : palette.onHero();
+        screen.text(summary, (credit ? "+" : expense ? "−" : "") + money(amount), 30,
+            ThemeTokens.accessible(amountColor, palette.hero(), 4.5), true);
+        screen.gap(summary, 6);
+        screen.text(summary, paymentMethod(message) + " · " + transactionWhen(message), 13, palette.onHero(), false);
+
+        var details = screen.card(body, palette.surface());
+        if (credit || expense) {
+            screen.text(details, (credit ? "To " + parties.toLabel() : "From " + parties.fromLabel()),
+                15, palette.ink(), true);
+            if (party.isEmpty()) {
+                screen.gap(details, 4);
+                screen.text(details, credit ? "From " + parties.fromLabel() : "To " + parties.toLabel(),
+                    14, palette.muted(), false);
+            }
+        }
+        if (expense) {
+            screen.gap(details, 6);
+            String category = daily.category(message);
+            screen.text(details, "Category · " + daily.displayName(category.isEmpty() ? Ledger.category(message) : category),
+                14, palette.muted(), false);
+        }
+        if (amount.compareTo(transaction.amount) != 0) {
+            screen.gap(details, 6);
+            screen.text(details, "Amount in original SMS · " + money(transaction.amount), 14, palette.muted(), false);
+        }
+
+        var original = screen.card(body, palette.surface());
+        var smsHeader = screen.row();
+        original.addView(smsHeader);
+        screen.text(smsHeader, "Original SMS", 17, palette.ink(), true)
+            .setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        screen.action(smsHeader, "Copy SMS", () -> copyMessageText(message.body, 1));
+        screen.gap(original, 8);
+        if (!message.sender.isEmpty()) {
+            screen.text(original, message.sender, 12, palette.muted(), true);
+            screen.gap(original, 6);
+        }
+        var sms = screen.text(original, message.body, 15, palette.ink(), false);
+        sms.setTextIsSelectable(true);
+        sms.setLineSpacing(dp(3), 1f);
+
+        if (expense) {
+            String place = ExpenseLocation.read(this, message);
+            var location = screen.card(body, palette.surface());
+            screen.text(location, "Location at SMS receipt", 15, palette.ink(), true);
+            screen.gap(location, 5);
+            if (place == null) {
+                screen.text(location, "No location saved for this SMS.", 13, palette.muted(), false);
+            } else {
+                screen.text(location, place, 13, palette.muted(), false);
+                screen.gap(location, 6);
+                screen.action(location, "Open map", () -> ExpenseLocation.openMap(this, message));
+            }
+        }
+        if (details.getChildCount() == 0) body.removeView(details);
+        screen.show();
+    }
+
+    private void transactionActions(FinancePanel screen, View anchor, Ledger.Message message) {
+        var menu = new PopupMenu(dialogContext(), anchor);
+        var actions = menu.getMenu();
+        actions.add(message.starred ? "Unstar message" : "Star message").setOnMenuItemClickListener(item -> {
+            screen.dismiss();
+            star(message);
+            return true;
+        });
+        if (Ledger.expense(message) != null) {
+            actions.add("Edit category").setOnMenuItemClickListener(item -> { screen.dismiss(); editCategory(message); return true; });
+            actions.add("Notes and tags").setOnMenuItemClickListener(item -> { screen.dismiss(); dailyScreen().edit(message); return true; });
+            actions.add(message.hasSplit() ? "Edit category split" : "Split expense by category").setOnMenuItemClickListener(item -> {
+                screen.dismiss(); editCategorySplit(message, null); return true;
+            });
+            actions.add(message.hasPeople() ? "People split and repayments" : "Split with people").setOnMenuItemClickListener(item -> {
+                screen.dismiss(); openPeopleExpense(message, null); return true;
+            });
+        }
+        var reminder = DueReminder.from(message, daily);
+        if (reminder != null || "Reminders".equals(Ledger.label(message))) {
+            actions.add("Reminder details").setOnMenuItemClickListener(item -> {
+                screen.dismiss(); dailyScreen().editReminder(message, reminder); return true;
+            });
+        }
+        var numbers = SmsNumbers.find(message.body);
+        if (!numbers.isEmpty()) {
+            actions.add("Copy a number").setOnMenuItemClickListener(item -> {
+                new AlertDialog.Builder(dialogContext()).setTitle("Choose a number to copy")
+                    .setItems(numbers.toArray(new String[0]), (dialog, index) -> copyNumber(numbers.get(index)))
+                    .setNegativeButton("Cancel", null).show();
+                return true;
+            });
+        }
+        if (message.type == 1) {
+            actions.add("Mark unread in Workbench").setOnMenuItemClickListener(item -> {
+                rules.read(message, false); screen.dismiss(); render(); return true;
+            });
+        }
+        if (!message.sender.isEmpty() && threadSender == null) {
+            actions.add("Open conversation").setOnMenuItemClickListener(item -> {
+                screen.dismiss(); openConversation(message.sender); return true;
+            });
+        }
+        menu.show();
     }
 
     private void numberChips(LinearLayout container, Ledger.Message item, int compactLimit) {
