@@ -14,14 +14,18 @@ record TransactionParties(String from, String to) {
 
     static boolean hasCardDetails(String body) { return CARD.matcher(body).find(); }
 
+    static String cardSuffix(String body) {
+        var card = CARD.matcher(body);
+        if (!card.find()) return "";
+        String digits = card.group(2);
+        return digits.substring(digits.length() - 4);
+    }
+
     static TransactionParties from(Ledger.Message message, boolean incoming) {
         String account = BankBalances.accountLabel(message);
         if (account.isEmpty()) {
-            var card = CARD.matcher(message.body);
-            if (card.find()) {
-                String digits = card.group(2);
-                account = "Card · •••• " + digits.substring(digits.length() - 4);
-            }
+            String suffix = cardSuffix(message.body);
+            if (!suffix.isEmpty()) account = "Card · •••• " + suffix;
         }
         return incoming ? new TransactionParties(namedPayer(message.body), account)
             : new TransactionParties(account, CategoryReview.merchant(message.body));

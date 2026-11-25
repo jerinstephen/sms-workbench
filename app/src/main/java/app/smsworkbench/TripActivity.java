@@ -126,7 +126,7 @@ public final class TripActivity extends GateActivity {
         if (inboxLoaded) return;
         var data = store.readForTrip();
         catalog = data.daily();
-        inbox = initialInbox(data.inbox());
+        inbox = data.inbox().messages();
         inboxLoaded = true;
     }
 
@@ -142,14 +142,6 @@ public final class TripActivity extends GateActivity {
             if (destination != Screen.REVIEW) move(destination);
             if (pendingReceipt != null) whenUnlocked(this::attachPendingReceipt);
         });
-    }
-
-    private List<Ledger.Message> initialInbox(Archive.State state) throws Exception {
-        try {
-            return readInbox(state);
-        } catch (java.io.IOException | SecurityException phoneUnavailable) {
-            return state.messages();
-        }
     }
 
     private List<Ledger.Message> readInbox(Archive.State state) throws Exception {
@@ -208,7 +200,10 @@ public final class TripActivity extends GateActivity {
         toast("Refreshing trip expenses…");
         Trip selected = trip;
         run(() -> {
-            var found = readInbox(store.readForTrip().inbox());
+            var data = store.readForTrip();
+            catalog = data.daily();
+            var found = readInbox(data.inbox());
+            inboxLoaded = true;
             return new SavedTrip(new Initial(trips, found), selected.scan(found));
         }, refreshed -> {
             if (trip != selected) return;
@@ -216,7 +211,7 @@ public final class TripActivity extends GateActivity {
             scan = refreshed.scan();
             if (expanded.isEmpty() && !scan.entries().isEmpty()) expanded.add(trip.day(scan.entries().get(0)));
             render(true);
-            toast("Trip expenses refreshed.");
+            toast(PhoneSmsConsent.canRead(this) ? "Trip expenses refreshed." : "Refreshed from saved messages.");
         });
     }
 

@@ -71,6 +71,22 @@ public final class CoreCheck {
         if (!scopedJournal.note(personalAlert).isEmpty() || !"Bank note".equals(scopedJournal.note(debit))
                 || scopedJournal.budget(YearMonth.of(2026,11), "Food") != 5000)
             throw new AssertionError("Filtering an imported journal must keep budgets and only retained message details.");
+        var oldCardLimit = new Ledger.Message("VM-HDFCBK", "Available credit limit on Credit Card XX7642: INR 12,000.", exampleReceipt - 1, 1, false);
+        var currentCardLimit = new Ledger.Message("VM-HDFCBN", "Available credit limit on Credit Card XX7642: INR 7,500.", exampleReceipt + 1, 1, false);
+        var statement = new Ledger.Message("VM-HDFCBK", "Statement for Credit Card XX7642. Total amount due INR 325.10.", exampleReceipt + 2, 1, false);
+        var debitCard = new Ledger.Message("VM-HDFCBK", "Spent Rs.20 on debit card 7642 at SAMPLE SHOP.", exampleReceipt + 3, 1, false);
+        var cardData = CardAccounts.index(List.of(oldCardLimit, statement, compactCard, debitCard, currentCardLimit, exampleCredit),
+            detailZone, FinanceAdjustments.EMPTY);
+        if (cardData.size() != 1 || !cardData.get(0).credit() || cardData.get(0).available().source() != currentCardLimit
+                || cardData.get(0).outstanding() != null || cardData.get(0).statement().amount().compareTo(new BigDecimal("325.10")) != 0
+                || cardData.get(0).spending().get(YearMonth.of(2026, 11)).compareTo(new BigDecimal("15.50")) != 0
+                || BankBalances.latest(List.of(statement, currentCardLimit), detailZone).size() != 0
+                || !BankSmsScope.includes(currentCardLimit))
+            throw new AssertionError("Credit card SMS totals and reported balances must stay separate from bank accounts.");
+        var links = SmsLinks.find("Pay at (https://example.com/pay?ref=3), or visit www.example.org/path! "
+            + "Avoid https://user@example.com and intent://example.com. Ignore id@www.example.net.");
+        if (!links.toString().equals("[https://example.com/pay?ref=3, https://www.example.org/path]"))
+            throw new AssertionError("SMS links must preserve HTTP(S) links and reject unsupported or misleading addresses: " + links);
         estimatedBalances();
         var balances = BankBalances.latest(java.util.Arrays.asList(
             new Ledger.Message("VM-HDFCBK-S", "A/c XX1234 Avl Bal: INR 1,000.50", 3, 1, false),

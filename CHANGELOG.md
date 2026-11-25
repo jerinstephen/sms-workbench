@@ -1,4 +1,10 @@
 # Changelog
+## 0.27.1
+
+- Added reported credit card limits, outstanding amounts, statements and recent card expenses to Accounts.
+- Opening a saved trip uses the local archive. Use Refresh expenses to scan the phone inbox on demand.
+- Added copy, number and link icons to SMS details with accessible tooltips.
+
 ## 0.27.0
 
 - Added Play and permission-free Play release variants alongside sideload. See the Google Play release notes for package and signing setup.

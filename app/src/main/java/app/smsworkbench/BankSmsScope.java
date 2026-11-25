@@ -15,7 +15,7 @@ final class BankSmsScope {
     static boolean includes(Ledger.Message message) {
         if (message.type != 1 || BankBalances.bankFor(message) == null || OtpCode.isOtp(message.body)
                 || MARKETING.matcher(message.body).find() || "Promotions".equals(Ledger.label(message))) return false;
-        return message.transaction() != null || BALANCE_NOTICE.matcher(message.body).find();
+        return message.transaction() != null || BALANCE_NOTICE.matcher(message.body).find() || CardAccounts.hasBalanceNotice(message.body);
     }
 
     static Archive.State filter(Archive.State state) {

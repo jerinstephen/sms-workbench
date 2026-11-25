@@ -31,7 +31,7 @@ final class BankBalances {
 
     private static String bankName(String sender) {
         return switch (sender) {
-            case "HDFCBK", "HDFCBANK" -> "HDFC Bank";
+            case "HDFCBK", "HDFCBANK", "HDFCBN" -> "HDFC Bank";
             case "KOTAKB", "KOTAK" -> "Kotak Mahindra Bank";
             case "SBIINB", "SBIPSG" -> "State Bank of India";
             case "ICICIB", "ICICIBANK" -> "ICICI Bank";
@@ -70,7 +70,7 @@ final class BankBalances {
         for (var item : messages) {
             if (item.type != 1 || item.toll) continue;
             String bank = bankFor(item);
-            if (bank == null || CARD_LIMIT.matcher(item.body).find() || OtpCode.isOtp(item.body)) continue;
+            if (bank == null || CARD_LIMIT.matcher(item.body).find() || CardAccounts.isCreditCard(item.body) || OtpCode.isOtp(item.body)) continue;
             var daily = HDFC_DAILY.matcher(item.body.trim());
             if ("HDFC Bank".equals(bank) && daily.find()) {
                 String date = daily.group(2);
@@ -133,7 +133,7 @@ final class BankBalances {
             var tx = message.transaction();
             if (tx == null || message.toll || tx.kind == FinanceSms.Kind.BILL) continue;
             String bank = bankFor(message);
-            if (bank == null || CARD_LIMIT.matcher(message.body).find()) continue;
+            if (bank == null || CARD_LIMIT.matcher(message.body).find() || CardAccounts.isCreditCard(message.body)) continue;
             var account = accountFor(message, bank, tx.kind);
             var reports = account == null ? null : snapshots.get(account);
             if (reports == null) continue;
