@@ -1,0 +1,354 @@
+diff -urN a/app/build.gradle b/app/build.gradle
+--- a/app/build.gradle	2026-11-25 06:42:58.000000000 +0000
++++ b/app/build.gradle	2026-11-25 11:53:09.432268296 +0000
+@@ -6,8 +6,8 @@
+         applicationId 'app.smsworkbench.reports'
+         minSdk 26
+         targetSdk 35
+-        versionCode 42
+-        versionName '0.24.6'
++        versionCode 43
++        versionName '0.24.7'
+     }
+     compileOptions {
+         sourceCompatibility JavaVersion.VERSION_17
+diff -urN a/app/src/main/java/app/smsworkbench/FinanceAlerts.java b/app/src/main/java/app/smsworkbench/FinanceAlerts.java
+--- a/app/src/main/java/app/smsworkbench/FinanceAlerts.java	2026-11-24 21:46:32.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/FinanceAlerts.java	2026-11-25 11:53:09.431971318 +0000
+@@ -107,7 +107,8 @@
+     private static boolean sendOtp(Context context, String code, int id, String sender, boolean test) {
+         var notice = new Notification.Builder(context, OTP_CHANNEL)
+             .setSmallIcon(android.R.drawable.ic_lock_lock)
+-            .setContentTitle(test ? "Test OTP notification" : "Verification SMS received")
++            .setCategory(Notification.CATEGORY_MESSAGE)
++            .setContentTitle(test ? "Test verification code" : "Verification code ready")
+             .setVisibility(Notification.VISIBILITY_SECRET)
+             .setLocalOnly(true)
+             .setTimeoutAfter(OtpCode.ACTION_LIFETIME_MS)
+@@ -132,7 +133,7 @@
+                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_ONE_SHOT);
+             var action = new Notification.Action.Builder(null, "Copy OTP", launch);
+             if (Build.VERSION.SDK_INT >= 31) action.setAuthenticationRequired(true);
+-            notice.setContentText(test ? "Tap or expand to copy a sample code." : "Tap or expand to copy the code.")
++            notice.setContentText(test ? "Copy a sample code to try this action." : "Tap to copy after unlocking.")
+                 .setContentIntent(launch).addAction(action.build());
+         }
+         return post(context, tag, id, notice.build());
+@@ -144,21 +145,18 @@
+         var launch = PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+         var details = new AlertDetails(parsed, message, sender);
+         var amount = AmountStyle.amount(context, parsed.kind, "₹" + parsed.amount.setScale(2).toPlainString());
+-        var small = new android.widget.RemoteViews(context.getPackageName(), R.layout.finance_notice);
+-        small.setTextViewText(R.id.notice_amount, amount);
+-        small.setTextViewText(R.id.notice_account, details.heading);
+-        small.setTextViewText(R.id.notice_details, details.compact);
+-        small.setInt(R.id.notice_details, "setMaxLines", 1);
+-        var large = small.clone();
+-        large.setInt(R.id.notice_details, "setMaxLines", 8);
+-        large.setTextViewText(R.id.notice_details, details.expanded);
++        var title = android.text.TextUtils.concat(amount, " · ", parsed.kind.label);
++        String preview = details.heading.equals(parsed.kind.label) ? details.compact
++            : details.heading + (details.compact.equals(parsed.kind.label) ? "" : " · " + details.compact);
++        String expanded = details.heading.equals(parsed.kind.label) ? details.expanded
++            : details.heading + "\n" + details.expanded;
+         var notice = new Notification.Builder(context, FINANCE_CHANNEL)
+             .setSmallIcon(R.drawable.nav_spending)
+             .setCategory(Notification.CATEGORY_STATUS)
+-            .setContentTitle(android.text.TextUtils.concat(amount, " · ", details.heading))
+-            .setLocalOnly(true).setContentText(details.compact)
+-            .setStyle(new Notification.DecoratedCustomViewStyle())
+-            .setCustomContentView(small).setCustomBigContentView(large)
++            .setContentTitle(title)
++            .setLocalOnly(true)
++            .setContentText(preview)
++            .setStyle(new Notification.BigTextStyle().bigText(expanded))
+             .addAction(new Notification.Action.Builder(null, "View spending", launch).build())
+             .setVisibility(Notification.VISIBILITY_SECRET)
+             .setOnlyAlertOnce(true)
+diff -urN a/app/src/main/java/app/smsworkbench/Ledger.java b/app/src/main/java/app/smsworkbench/Ledger.java
+--- a/app/src/main/java/app/smsworkbench/Ledger.java	2026-11-25 05:45:48.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/Ledger.java	2026-11-25 11:53:09.431853400 +0000
+@@ -15,7 +15,7 @@
+         "Housing", "Education", "Insurance", "Subscriptions", "Loans & EMIs", "Household", "Payments", "Other"};
+     static final String EXCLUDED = "Exclude from spending";
+     private static final Pattern REMINDER = Pattern.compile("\\b(due on|appointment|reservation|booking|departs on|check-in)\\b");
+-    private static final Pattern PROMOTION = Pattern.compile("\\b(promo|discount|offer|sale|coupon|unsubscribe)\\b");
++    private static final Pattern PROMOTION = Pattern.compile("\\b(promo(?:tion(?:al)?)?|discounts?|offers?|sales?|coupons?|unsubscribe|cashback)\\b");
+     private static final Pattern[] CATEGORY_RULES = {
+         Pattern.compile("\\b(swiggy(?! instamart)|zomato|restaurant|cafe|dominos)\\b"),
+         Pattern.compile("\\b(zepto|blinkit|bigbasket|instamart|dmart|supermarket|grocer(?:y|ies))\\b"),
+diff -urN a/app/src/main/java/app/smsworkbench/MainActivity.java b/app/src/main/java/app/smsworkbench/MainActivity.java
+--- a/app/src/main/java/app/smsworkbench/MainActivity.java	2026-11-25 06:42:58.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/MainActivity.java	2026-11-25 11:53:09.431177650 +0000
+@@ -39,8 +39,8 @@
+ 
+ public final class MainActivity extends GateActivity {
+     static final String TAB_EXTRA = "app.smsworkbench.tab";
+-    static final String[] TABS = {"Inbox", "Spending", "Trips", "Backup", "Settings"};
+-    static final int[] TAB_ICONS = {R.drawable.nav_inbox, R.drawable.nav_spending, R.drawable.nav_trips,
++    static final String[] TABS = {"Inbox", "Offers", "Spending", "Trips", "Backup", "Settings"};
++    static final int[] TAB_ICONS = {R.drawable.nav_inbox, R.drawable.nav_offers, R.drawable.nav_spending, R.drawable.nav_trips,
+         R.drawable.nav_backup, R.drawable.nav_settings};
+     private static final DateTimeFormatter MESSAGE_DATE = DateTimeFormatter.ofPattern("dd MMM");
+     private static final DateTimeFormatter MONTH_TITLE = DateTimeFormatter.ofPattern("MMMM yyyy");
+@@ -169,8 +169,12 @@
+         return true;
+     }
+ 
++    private boolean offersPage() { return "Offers".equals(page); }
++
++    private boolean messagePage() { return offersPage() || "Inbox".equals(page); }
++
+     private void render() {
+-        String destination = page + ("Inbox".equals(page) ? Objects.toString(threadSender, "")
++        String destination = page + (messagePage() ? Objects.toString(threadSender, "")
+             : "Spending".equals(page) ? month.toString() : "");
+         int previousY = currentScroll != null && destination.equals(renderedDestination) ? currentScroll.getScrollY() : 0;
+         renderedDestination = destination;
+@@ -199,10 +203,10 @@
+         var title = column();
+         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+         if (demo) text(title, "Sample data", 12, MINT_INK, true);
+-        String heading = "Inbox".equals(page) && threadSender != null ? "Conversation" : page;
++        String heading = !offersPage() && messagePage() && threadSender != null ? "Conversation" : page;
+         var screenTitle = text(title, heading, 29, INK, true);
+         if (android.os.Build.VERSION.SDK_INT >= 28) screenTitle.setAccessibilityHeading(true);
+-        if ("Inbox".equals(page) && archiveReady) {
++        if (messagePage() && archiveReady) {
+             var overflow = control(header, "⋮", false, "chip", () -> {});
+             overflow.setTextSize(23);
+             overflow.setContentDescription("More inbox actions");
+@@ -239,7 +243,7 @@
+         root.addView(divider, new LinearLayout.LayoutParams(-1, dp(1)));
+         var navigation = new LinearLayout(this);
+         navigation.setBackgroundColor(SURFACE);
+-        navigation.setPadding(dp(8), dp(4), dp(8), dp(5));
++        navigation.setPadding(dp(2), dp(4), dp(2), dp(5));
+         root.addView(navigation);
+         for (int i = 0; i < TABS.length; i++) navigationTab(navigation, TABS[i], TAB_ICONS[i]);
+     }
+@@ -252,14 +256,14 @@
+         tab.setPadding(dp(4), dp(3), dp(4), 0);
+         tab.setBackground(touchShape(selected ? PALE : SURFACE, 16));
+         var layout = new LinearLayout.LayoutParams(0, -1, 1);
+-        layout.setMargins(dp(3), 0, dp(3), 0);
++        layout.setMargins(dp(1), 0, dp(1), 0);
+         navigation.addView(tab, layout);
+         var icon = new ImageView(this);
+         icon.setImageResource(iconResource);
+         icon.setColorFilter(selected ? PINE : MUTED);
+         tab.addView(icon, new LinearLayout.LayoutParams(dp(21), dp(21)));
+         icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+-        var label = text(tab, destination, 12, selected ? PINE : MUTED, selected);
++        var label = text(tab, destination, 11, selected ? PINE : MUTED, selected);
+         label.setGravity(Gravity.CENTER);
+         label.setPadding(0, dp(4), 0, 0);
+         label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+@@ -283,10 +287,15 @@
+             }
+             if (!selected) {
+                 clearSelection();
++                if ("Offers".equals(destination) || offersPage()) {
++                    threadSender = null;
++                    filter = "All";
++                    query = "";
++                }
+                 page = destination;
+                 visible = RECENT_MESSAGES;
+                 render();
+-                if ("Inbox".equals(page)) scheduleRecentSms();
++                if (messagePage()) scheduleRecentSms();
+             }
+         });
+     }
+@@ -350,17 +359,18 @@
+                 inboxIcon(toolbar, R.drawable.trip_edit, "Reply in SMS app", false, () -> composeSms(threadSender));
+             }
+         } else {
+-            inboxCount = text(toolbar, inboxCountText(), 13, MUTED, false);
+-            inboxCount.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+-            inboxIcon(toolbar, grouped ? R.drawable.inbox_list : R.drawable.trip_people,
++            if (offersPage()) text(toolbar, "Promotions and offers", 15, INK, true);
++            else inboxCount = text(toolbar, inboxCountText(), 13, MUTED, false);
++            if (inboxCount != null) inboxCount.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
++            if (!offersPage()) inboxIcon(toolbar, grouped ? R.drawable.inbox_list : R.drawable.trip_people,
+                 grouped ? "Show messages" : "Show conversations", grouped, () -> changeInboxView(!grouped));
+-            inboxIcon(toolbar, R.drawable.trip_edit, "New SMS", false, () -> composeSms(""));
++            if (!offersPage()) inboxIcon(toolbar, R.drawable.trip_edit, "New SMS", false, () -> composeSms(""));
+         }
+         if (!selecting) {
+             int filters = inboxFilter.activeCount();
+             inboxIcon(toolbar, R.drawable.inbox_filter, filters == 0 ? "Advanced filters" : "Filters (" + filters + ")",
+                 filters > 0, this::showInboxFilters);
+-            if (!grouped || threadSender != null)
++            if (offersPage() || !grouped || threadSender != null)
+                 inboxIcon(toolbar, R.drawable.inbox_select, "Select messages", false, () -> { selecting = true; render(); });
+         }
+ 
+@@ -385,7 +395,7 @@
+         var search = new EditText(this);
+         search.setSingleLine();
+         search.setInputType(InputType.TYPE_CLASS_TEXT);
+-        search.setHint("Search inbox");
++        search.setHint(offersPage() ? "Search offers" : "Search inbox");
+         search.setText(query);
+         search.setTextSize(15);
+         search.setTextColor(INK);
+@@ -407,7 +417,9 @@
+         var chips = new LinearLayout(this);
+         chipScroll.addView(chips);
+         var options = new ArrayList<>(Arrays.asList("All", "Unread", "Starred", "Filtered senders"));
+-        options.addAll(Arrays.asList(Ledger.LABELS));
++        if (!offersPage()) {
++            for (String label : Ledger.LABELS) if (!"Promotions".equals(label)) options.add(label);
++        }
+         var rows = column();
+         var buttons = new ArrayList<Button>();
+         for (String option : options) {
+@@ -426,7 +438,9 @@
+             buttons.add(chip);
+         }
+         chipScroll.post(() -> {
+-            var selected = buttons.get(options.indexOf(filter));
++            int selectedIndex = options.indexOf(filter);
++            if (selectedIndex < 0) return;
++            var selected = buttons.get(selectedIndex);
+             if (selected.getRight() > chipScroll.getWidth()) chipScroll.scrollTo(selected.getLeft(), 0);
+         });
+         content.addView(rows);
+@@ -456,10 +470,11 @@
+         var matching = new ArrayList<Ledger.Message>();
+         String thread = threadSender == null ? null : conversationKey(threadSender);
+         Map<String, String> senderKeys = thread == null ? Collections.emptyMap() : new HashMap<>();
+-        boolean conversations = grouped && thread == null;
++        boolean conversations = !offersPage() && grouped && thread == null;
+         boolean labelFilter = Arrays.asList(Ledger.LABELS).contains(filter);
+         var hiddenSenders = new HashMap<String, Boolean>();
+         for (var item : messages) {
++            if (thread == null && offersPage() != "Promotions".equals(Ledger.label(item))) continue;
+             if (thread != null && !thread.equals(senderKeys.computeIfAbsent(item.sender, this::conversationKey))) continue;
+             if (!inboxFilter.matches(item, zone, inboxFilter.sender().isEmpty() ? "" : sender(item))) continue;
+             if (!term.isEmpty() && !item.sender.toLowerCase(Locale.ROOT).contains(term)
+@@ -473,12 +488,12 @@
+             matching.add(item);
+             if (!conversations && matching.size() > visible) break;
+         }
+-        if (grouped && threadSender == null) {
++        if (conversations) {
+             showConversations(rows, matching);
+             return;
+         }
+         if (threadSender == null && term.isEmpty() && "All".equals(filter) && inboxFilter.activeCount() == 0) {
+-            rowsHeading(rows, "Recent messages");
++            rowsHeading(rows, offersPage() ? "Recent offers" : "Recent messages");
+         }
+         shownMessages = matching.subList(0, Math.min(visible, matching.size()));
+         updateSelectionControls();
+@@ -895,10 +910,10 @@
+     }
+ 
+     @Override public void onBackPressed() {
+-        if ("Inbox".equals(page) && selecting) {
++        if (messagePage() && selecting) {
+             clearSelection();
+             render();
+-        } else if ("Inbox".equals(page) && threadSender != null) {
++        } else if (messagePage() && threadSender != null) {
+             closeConversation();
+         } else {
+             super.onBackPressed();
+@@ -931,7 +946,7 @@
+         if (!canReadContacts()) {
+             if (contactNames != null) {
+                 contactNames = null;
+-                if ("Inbox".equals(page)) render();
++                if (messagePage()) render();
+             }
+             return;
+         }
+@@ -951,7 +966,7 @@
+                 ContactNames next = canReadContacts() ? result : null;
+                 boolean changed = next == null ? contactNames != null : !next.sameAs(contactNames);
+                 contactNames = next;
+-                if (changed && "Inbox".equals(page)) render();
++                if (changed && messagePage()) render();
+             });
+         });
+     }
+@@ -2613,7 +2628,7 @@
+                 boolean inboxChanged = inboxBeforeTrips != WorkbenchStore.inboxRevision();
+                 run(() -> new InboxData(store.read()), result -> {
+                     setInbox(result);
+-                    if (!"Inbox".equals(page) || inboxChanged) render();
++                    if (!messagePage() || inboxChanged) render();
+                     scheduleRecentSms();
+                 });
+             }
+@@ -2646,13 +2661,13 @@
+ 
+     private void scheduleRecentSms() {
+         mainHandler.removeCallbacks(refreshRecent);
+-        if (inboxForeground && archiveReady && !demo && canReadSms() && "Inbox".equals(page)) {
++        if (inboxForeground && archiveReady && !demo && canReadSms() && messagePage()) {
+             mainHandler.postDelayed(refreshRecent, 350);
+         }
+     }
+ 
+     private void refreshRecentSms() {
+-        if (!inboxForeground || !archiveReady || demo || !canReadSms() || !"Inbox".equals(page)) return;
++        if (!inboxForeground || !archiveReady || demo || !canReadSms() || !messagePage()) return;
+         if (busy) {
+             scheduleRecentSms();
+             return;
+@@ -2678,7 +2693,7 @@
+         }, updated -> {
+             if (updated == null || demo) return;
+             setInbox(updated);
+-            if (!"Inbox".equals(page)) return;
++            if (!messagePage()) return;
+             if (inboxRows == null) render();
+             else {
+                 if (inboxCount != null) inboxCount.setText(inboxCountText());
+diff -urN a/app/src/main/res/drawable/nav_offers.xml b/app/src/main/res/drawable/nav_offers.xml
+--- a/app/src/main/res/drawable/nav_offers.xml	1970-01-01 00:00:00.000000000 +0000
++++ b/app/src/main/res/drawable/nav_offers.xml	2026-11-25 11:53:09.437119589 +0000
+@@ -0,0 +1,3 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
++    <path android:pathData="M3,4H11L21,14L14,21L4,11Z M7,8A1,1 0,1 0,9 8A1,1 0,1 0,7 8" android:strokeColor="#FF000000" android:strokeWidth="1.6" android:strokeLineJoin="round"/>
++</vector>
+diff -urN a/app/src/main/res/layout/finance_notice.xml b/app/src/main/res/layout/finance_notice.xml
+--- a/app/src/main/res/layout/finance_notice.xml	2026-11-24 14:58:33.000000000 +0000
++++ b/app/src/main/res/layout/finance_notice.xml	1970-01-01 00:00:00.000000000 +0000
+@@ -1,7 +0,0 @@
+-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+- <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+-  <TextView android:id="@+id/notice_amount" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textAppearance="@android:style/TextAppearance.Material.Notification.Title" android:textStyle="bold"/>
+-  <TextView android:id="@+id/notice_account" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:maxLines="1" android:ellipsize="end" android:textAppearance="@android:style/TextAppearance.Material.Notification.Title"/>
+- </LinearLayout>
+- <TextView android:id="@+id/notice_details" android:layout_width="match_parent" android:layout_height="wrap_content" android:textAppearance="@android:style/TextAppearance.Material.Notification.Line2"/>
+-</LinearLayout>
+diff -urN a/checks/CoreCheck.java b/checks/CoreCheck.java
+--- a/checks/CoreCheck.java	2026-11-25 05:48:37.000000000 +0000
++++ b/checks/CoreCheck.java	2026-11-25 11:53:29.454974144 +0000
+@@ -11,6 +11,9 @@
+ 
+ public final class CoreCheck {
+     public static void main(String[] args) throws Exception {
++        if (!"Promotions".equals(Ledger.label(new Ledger.Message("SHOP", "Weekend offers and coupons", 1, 1, false)))
++                || !"OTP".equals(Ledger.label(new Ledger.Message("SHOP", "Your OTP is 839214. See our offers.", 1, 1, false))))
++            throw new AssertionError("Offer classification must recognize plurals and preserve OTP precedence.");
+         if (!"002854".equals(OtpCode.fromSms("Your verification code is 002854. Do not share."))
+                 || !"0912".equals(OtpCode.fromSms("0912 is your OTP. Ref 12345678."))
+                 || !"123456".equals(OtpCode.fromSms("OTP: 123456 for card ending 4824."))
+diff -urN a/server/report_server.py b/server/report_server.py
+--- a/server/report_server.py	2026-11-24 04:55:11.000000000 +0000
++++ b/server/report_server.py	2026-11-25 11:53:09.432065930 +0000
+@@ -182,7 +182,7 @@
+                 self.reply(413, error="Invalid request size.")
+                 return
+             payload = validator(json.loads(self.rfile.read(length)))
+-        except (ValueError, TimeoutError):
++        except (ValueError, TimeoutError, RecursionError):
+             self.reply(400, error="Invalid report payload.")
+             return
+ 
