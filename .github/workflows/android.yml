@@ -1,0 +1,39 @@
+name: Build SMS Workbench
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Install Android 36 SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platforms;android-36 build-tools;36.0.0
+      - name: Verify and build
+        run: |
+          mkdir -p /tmp/workbench-check
+          javac -d /tmp/workbench-check -sourcepath app/src/main/java checks/CoreCheck.java
+          java -ea -cp /tmp/workbench-check app.smsworkbench.CoreCheck
+          PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. python3 -m unittest discover -s checks -p check_server.py
+          gradle --no-daemon :app:assembleSideloadRelease :app:bundlePlayRelease :app:bundlePlayManualRelease
+          python3 checks/check_play_manifests.py
+          mkdir -p release-artifacts
+          cp app/build/outputs/apk/sideload/release/*unsigned.apk release-artifacts/
+          cp app/build/outputs/bundle/playRelease/*.aab release-artifacts/
+          cp app/build/outputs/bundle/playManualRelease/*.aab release-artifacts/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SMS-Workbench-0.27.1-release-candidates
+          path: release-artifacts/
+          if-no-files-found: error
