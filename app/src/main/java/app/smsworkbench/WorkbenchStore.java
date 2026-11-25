@@ -144,7 +144,23 @@ final class WorkbenchStore {
     }
 
     WorkbenchData restore(WorkbenchData imported) throws Exception {
-        synchronized (LOCK) { var previous = readLocked(); return write(previous, previous.merge(imported)); }
+        synchronized (LOCK) {
+            var previous = readLocked();
+            if (BuildConfig.FINANCE_ONLY) {
+                var bank = BankSmsScope.filter(imported.inbox());
+                imported = new WorkbenchData(bank, imported.trips(), imported.daily().withMessageDetailsFor(bank.messages()));
+            }
+            return write(previous, previous.merge(imported));
+        }
+    }
+
+    WorkbenchData clearImportedSms() throws Exception {
+        synchronized (LOCK) {
+            var previous = readLocked();
+            return write(previous, new WorkbenchData(
+                new Archive.State(Collections.emptyList(), previous.inbox().deleted()),
+                previous.trips(), previous.daily().withMessageDetailsFor(Collections.emptyList())));
+        }
     }
 
     private List<Trip> readTrips() throws Exception {
@@ -287,10 +303,16 @@ final class WorkbenchStore {
     }
 
     private WorkbenchData write(WorkbenchData previous, WorkbenchData data) throws Exception {
+        if (BuildConfig.FINANCE_ONLY) {
+            var filtered = BankSmsScope.filter(data.inbox());
+            if (filtered.messages().size() != data.inbox().messages().size())
+                data = new WorkbenchData(filtered, data.trips(), data.daily());
+        }
         data.validate();
+        var next = data;
         db.runInTransaction(() -> {
-            writeSections(previous, data);
-            return data;
+            writeSections(previous, next);
+            return next;
         });
         if (previous.inbox() != data.inbox()) inboxGeneration++;
         generation++;

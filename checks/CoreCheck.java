@@ -57,6 +57,20 @@ public final class CoreCheck {
                 || compactCard.transaction() == null || Trip.time(compactCard, detailZone).received()
                 || !Trip.time(compactCard, detailZone).instant().equals(Instant.parse("2026-11-25T10:22:12Z")))
             throw new AssertionError("Bank-card details should recognize inline card numbers and timestamps.");
+        var bankNotice = new Ledger.Message("VM-HDFCBK", "Available Bal in HDFC Bank A/c XX7642 as on yesterday:24-NOV-26 is INR 304.25.", exampleReceipt, 1, false);
+        var promo = new Ledger.Message("VM-HDFCBK", "Exclusive offer. INR 100 credited to your A/c XX7642. Apply now.", exampleReceipt, 1, false);
+        var bankOtp = new Ledger.Message("VM-HDFCBK", "Your OTP is 728493 for a card transaction.", exampleReceipt, 1, false);
+        var personalAlert = new Ledger.Message("+919000000001", exampleCredit.body, exampleReceipt, 1, false);
+        var outgoing = new Ledger.Message(debit.sender, debit.body, exampleReceipt, 2, false);
+        var allowed = BankSmsScope.filter(new Archive.State(List.of(debit, exampleCredit, bankNotice, promo, bankOtp, personalAlert, outgoing), Set.of()));
+        if (!allowed.messages().equals(List.of(debit, exampleCredit, bankNotice)))
+            throw new AssertionError("Finance-only import must filter offers, OTPs, personalAlert and sent SMS.");
+        var journal = DailyLedger.EMPTY.budget(YearMonth.of(2026,11), "Food", 5000)
+            .annotate(personalAlert, "Personal note", "", "").annotate(debit, "Bank note", "", "");
+        var scopedJournal = journal.withMessageDetailsFor(allowed.messages());
+        if (!scopedJournal.note(personalAlert).isEmpty() || !"Bank note".equals(scopedJournal.note(debit))
+                || scopedJournal.budget(YearMonth.of(2026,11), "Food") != 5000)
+            throw new AssertionError("Filtering an imported journal must keep budgets and only retained message details.");
         estimatedBalances();
         var balances = BankBalances.latest(java.util.Arrays.asList(
             new Ledger.Message("VM-HDFCBK-S", "A/c XX1234 Avl Bal: INR 1,000.50", 3, 1, false),

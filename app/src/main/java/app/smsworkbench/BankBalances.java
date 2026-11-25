@@ -179,7 +179,7 @@ final class BankBalances {
         return account == null ? "" : account.bank() + " · •••• " + account.suffix();
     }
 
-    private static String bankFor(Ledger.Message message) {
+    static String bankFor(Ledger.Message message) {
         var sender = SENDER.matcher(message.sender.trim().toUpperCase(Locale.ROOT));
         return sender.matches() ? bankName(sender.group(1)) : null;
     }

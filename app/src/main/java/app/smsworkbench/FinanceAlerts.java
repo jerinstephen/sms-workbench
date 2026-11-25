@@ -42,7 +42,7 @@ public final class FinanceAlerts extends BroadcastReceiver {
     }
 
     static boolean canReceive(Context context) {
-        return context.checkSelfPermission(Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED;
+        return BuildConfig.PHONE_SMS && context.checkSelfPermission(Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED;
     }
 
     static boolean appNotificationsEnabled(Context context) {
@@ -73,9 +73,9 @@ public final class FinanceAlerts extends BroadcastReceiver {
 
     @Override public void onReceive(Context context, Intent intent) {
         if (!Telephony.Sms.Intents.SMS_RECEIVED_ACTION.equals(intent.getAction()) || !canReceive(context)) return;
-        boolean otpEnabled = optedIn(context, true) && canNotify(context, true);
+        boolean otpEnabled = !BuildConfig.FINANCE_ONLY && optedIn(context, true) && canNotify(context, true);
         boolean financeEnabled = optedIn(context, false) && canNotify(context, false);
-        boolean location = ExpenseLocation.enabled(context) && ExpenseLocation.allowed(context);
+        boolean location = !BuildConfig.FINANCE_ONLY && ExpenseLocation.enabled(context) && ExpenseLocation.allowed(context);
         if (!otpEnabled && !financeEnabled && !location) return;
         var parts = Telephony.Sms.Intents.getMessagesFromIntent(intent);
         if (parts == null || parts.length == 0 || parts[0] == null) return;
@@ -88,6 +88,8 @@ public final class FinanceAlerts extends BroadcastReceiver {
             body.append(part.getMessageBody());
         }
         String message = body.toString();
+        if (BuildConfig.FINANCE_ONLY && !BankSmsScope.includes(new Ledger.Message(
+                sender, message, parts[0].getTimestampMillis(), 1, false))) return;
         int id = Objects.hash(sender, parts[0].getTimestampMillis(), message);
         if (OtpCode.isOtp(message)) {
             if (otpEnabled) sendOtp(context, OtpCode.fromSms(message), id, senderId, false);

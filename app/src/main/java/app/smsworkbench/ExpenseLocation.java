@@ -25,6 +25,9 @@ final class ExpenseLocation {
     }
     static String read(Context c, Ledger.Message message) {
         if (message.type != 1 || message.transaction() == null || message.transaction().kind != FinanceSms.Kind.EXPENSE) return null;
+        String manual = manualPin(c, message);
+        if (manual != null) return manual;
+        if (BuildConfig.FINANCE_ONLY) return null;
         String prefix = prefix(message.sender, message.body);
         var places = c.getSharedPreferences("expense_places", 0);
         String exact = places.getString("sms/" + prefix + message.date, null);
@@ -42,6 +45,29 @@ final class ExpenseLocation {
         }
         return result;
     }
+    static String manualPin(Context context, Ledger.Message message) {
+        String pin = context.getSharedPreferences("expense_places", 0).getString("pin/" + message.fingerprint(), null);
+        if (pin == null) return null;
+        try { return decode(pin); } catch (Exception ignored) { return null; }
+    }
+
+    static void saveManualPin(Context context, Ledger.Message message, String coordinates) throws Exception {
+        var places = context.getSharedPreferences("expense_places", 0).edit();
+        String key = "pin/" + message.fingerprint();
+        if (coordinates.isEmpty()) places.remove(key);
+        else {
+            String[] parts = coordinates.split(",", -1);
+            if (parts.length != 2) throw new IllegalArgumentException();
+            double latitude = Double.parseDouble(parts[0].trim()), longitude = Double.parseDouble(parts[1].trim());
+            if (!Double.isFinite(latitude) || Math.abs(latitude) > 90 || !Double.isFinite(longitude) || Math.abs(longitude) > 180)
+                throw new IllegalArgumentException();
+            String point = latitude + ", " + longitude;
+            byte[] sealed = DeviceSecrets.encrypt("expense-place-v1", point.getBytes(StandardCharsets.UTF_8));
+            places.putString(key, Base64.encodeToString(sealed, Base64.NO_WRAP));
+        }
+        places.apply();
+    }
+
     private static String decode(String encoded) throws Exception {
         return new String(DeviceSecrets.decrypt("expense-place-v1", Base64.decode(encoded, Base64.DEFAULT)), StandardCharsets.UTF_8);
     }

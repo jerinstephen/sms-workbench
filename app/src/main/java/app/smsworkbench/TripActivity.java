@@ -153,7 +153,7 @@ public final class TripActivity extends GateActivity {
     }
 
     private List<Ledger.Message> readInbox(Archive.State state) throws Exception {
-        if (checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) {
+        if (!PhoneSmsConsent.canRead(this)) {
             return state.messages();
         }
         return Archive.merge(state.messages(), PhoneInbox.read(getContentResolver()), state.deleted());

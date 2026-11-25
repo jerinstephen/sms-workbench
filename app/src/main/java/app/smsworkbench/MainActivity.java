@@ -348,17 +348,17 @@ public final class MainActivity extends GateActivity {
         var row = new LinearLayout(this);
         content.addView(row);
         splitControl(row, "Daily", "Daily".equals(page) || "Transactions".equals(page), () -> navigate("Daily"));
-        splitControl(row, "SMS", "Inbox".equals(page), () -> navigate("Inbox"));
-        splitControl(row, "Offers", offersPage(), () -> navigate("Offers"));
+        splitControl(row, BuildConfig.FINANCE_ONLY ? "Bank SMS" : "SMS", "Inbox".equals(page), () -> navigate("Inbox"));
+        if (!BuildConfig.FINANCE_ONLY) splitControl(row, "Offers", offersPage(), () -> navigate("Offers"));
     }
 
     private void inboxActions(View anchor) {
         var menu = new PopupMenu(this, anchor);
         if (threadSender != null) menu.getMenu().add("Workbench sender options")
             .setOnMenuItemClickListener(item -> { senderOptions(threadSender); return true; });
-        menu.getMenu().add(canReadSms() ? "Refresh from phone" : "Connect phone SMS")
+        menu.getMenu().add(smsActionLabel())
             .setOnMenuItemClickListener(item -> { connectSms(); return true; });
-        if (!canReadContacts()) menu.getMenu().add("Show contact names")
+        if (!BuildConfig.FINANCE_ONLY && !canReadContacts()) menu.getMenu().add("Show contact names")
             .setOnMenuItemClickListener(item -> { connectContacts(); return true; });
         menu.getMenu().add("Import SMS XML")
             .setOnMenuItemClickListener(item -> { choose(IMPORT, false); return true; });
@@ -390,14 +390,15 @@ public final class MainActivity extends GateActivity {
         }
         if (messages.isEmpty()) {
             var welcome = card(content, DEEP);
-            text(welcome, "Organize your texts", 24, Color.WHITE, true);
-            text(welcome, "Import messages from your phone to sort, search and track them on this device.", 15, ON_DEEP, false);
-            control(welcome, canReadSms() ? "Refresh from phone" : "Connect phone SMS", true, "mint", this::connectSms);
+            text(welcome, BuildConfig.FINANCE_ONLY ? "Import bank alerts" : "Organize your texts", 24, Color.WHITE, true);
+            text(welcome, BuildConfig.FINANCE_ONLY ? "Import supported bank alerts for spending and balances." :
+                "Import messages from your phone to sort, search and track them on this device.", 15, ON_DEEP, false);
+            control(welcome, smsActionLabel(), true, "mint", this::connectSms);
             var shortcuts = new LinearLayout(this);
             content.addView(shortcuts);
             inboxIcon(shortcuts, R.drawable.nav_backup, "Import SMS XML", false, () -> choose(IMPORT, false));
-            inboxIcon(shortcuts, R.drawable.nav_spending, "Try sample data", false, this::openDemo);
-            inboxIcon(shortcuts, R.drawable.trip_edit, "New SMS", false, () -> composeSms(""));
+            if (!BuildConfig.FINANCE_ONLY) inboxIcon(shortcuts, R.drawable.nav_spending, "Try sample data", false, this::openDemo);
+            if (!BuildConfig.FINANCE_ONLY) inboxIcon(shortcuts, R.drawable.trip_edit, "New SMS", false, () -> composeSms(""));
             return;
         }
         var toolbar = new LinearLayout(this);
@@ -416,7 +417,7 @@ public final class MainActivity extends GateActivity {
             if (inboxCount != null) inboxCount.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
             if (!offersPage()) inboxIcon(toolbar, grouped ? R.drawable.inbox_list : R.drawable.trip_people,
                 grouped ? "Show messages" : "Show conversations", grouped, () -> changeInboxView(!grouped));
-            if (!offersPage()) inboxIcon(toolbar, R.drawable.trip_edit, "New SMS", false, () -> composeSms(""));
+            if (!BuildConfig.FINANCE_ONLY && !offersPage()) inboxIcon(toolbar, R.drawable.trip_edit, "New SMS", false, () -> composeSms(""));
         }
         if (!selecting) {
             int filters = inboxFilter.activeCount();
@@ -1217,7 +1218,7 @@ public final class MainActivity extends GateActivity {
             .setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         if (history == null) {
             text(hero, "No balance SMS detected", 20, ON_DEEP, true);
-            control(hero, canReadSms() ? "Refresh from phone" : "Connect phone SMS", true, "mint", this::connectSms);
+            control(hero, smsActionLabel(), true, "mint", this::connectSms);
         } else {
             inboxIcon(heading, showBalance ? R.drawable.balance_hide : R.drawable.balance_show,
                 showBalance ? "Hide balance" : "Show balance", false, () -> { showBalance = !showBalance; render(); });
@@ -1239,7 +1240,7 @@ public final class MainActivity extends GateActivity {
             text(period, "Previous month · Income " + money(previous.total.income)
                 + " · Expenses " + money(previous.total.expenses), 12, MUTED, false);
         }
-        if (messages.isEmpty() && !demo) button(content, "Try sample data", this::openDemo);
+        if (messages.isEmpty() && !demo && !BuildConfig.FINANCE_ONLY) button(content, "Try sample data", this::openDemo);
         var actions = new LinearLayout(this);
         content.addView(actions);
         splitControl(actions, "Trips", false, this::openTrips);
@@ -1347,7 +1348,7 @@ public final class MainActivity extends GateActivity {
         if (bankBalances.isEmpty()) {
             var empty = card(content, SURFACE);
             text(empty, "No supported balance SMS found", 18, INK, true);
-            button(empty, canReadSms() ? "Refresh from phone" : "Connect phone SMS", this::connectSms);
+            button(empty, smsActionLabel(), this::connectSms);
             return;
         }
         button(content, showBalance ? "Hide balances" : "Show balances", () -> { showBalance = !showBalance; render(); });
@@ -1577,8 +1578,10 @@ public final class MainActivity extends GateActivity {
             month = YearMonth.now(zone);
             render();
         });
-        if (!demo) control(actions, canReadSms() ? "Refresh" : "Connect SMS", false, "chip", this::connectSms)
-            .setContentDescription(canReadSms() ? "Refresh from phone" : "Connect phone SMS");
+        if (!demo && (!BuildConfig.FINANCE_ONLY || canReadSms()))
+            control(actions, canReadSms() ? "Refresh" : "Connect SMS", false, "chip", this::connectSms)
+                .setContentDescription(smsActionLabel());
+        if (BuildConfig.FINANCE_ONLY && !demo && !canReadSms()) button(content, smsActionLabel(), this::connectSms);
         if (archiveReady) {
             var finance = new LinearLayout(this);
             content.addView(finance);
@@ -1802,7 +1805,8 @@ public final class MainActivity extends GateActivity {
         if (expense) {
             String place = ExpenseLocation.read(this, message);
             var location = screen.card(body, palette.surface());
-            screen.text(location, "Location at SMS receipt", 15, palette.ink(), true);
+            screen.text(location, ExpenseLocation.manualPin(this, message) != null || BuildConfig.FINANCE_ONLY
+                ? "Saved expense pin" : "Expense location", 15, palette.ink(), true);
             screen.gap(location, 5);
             if (place == null) {
                 screen.text(location, "No location saved for this SMS.", 13, palette.muted(), false);
@@ -1811,9 +1815,32 @@ public final class MainActivity extends GateActivity {
                 screen.gap(location, 6);
                 screen.action(location, "Open map", () -> ExpenseLocation.openMap(this, message));
             }
+            screen.action(location, "Edit map pin", () -> editMapPin(screen, message, displayedAmount));
         }
         if (details.getChildCount() == 0) body.removeView(details);
         screen.show();
+    }
+
+    private void editMapPin(FinancePanel screen, Ledger.Message message, BigDecimal amount) {
+        var coordinates = new EditText(dialogContext());
+        coordinates.setSingleLine(true);
+        coordinates.setHint("Latitude, longitude");
+        coordinates.setText(ExpenseLocation.manualPin(this, message));
+        var dialog = new AlertDialog.Builder(dialogContext()).setTitle("Expense map pin")
+            .setMessage("Enter coordinates to save a pin. Leave blank to remove it.")
+            .setView(coordinates).setNegativeButton("Cancel", null).setPositiveButton("Save", null).show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            try {
+                ExpenseLocation.saveManualPin(this, message, coordinates.getText().toString().trim());
+                dialog.dismiss();
+                screen.dismiss();
+                showMessage(message, amount);
+            } catch (IllegalArgumentException invalid) {
+                coordinates.setError("Enter valid latitude and longitude.");
+            } catch (Exception failed) {
+                coordinates.setError("Could not save the pin.");
+            }
+        });
     }
 
     private void transactionActions(FinancePanel screen, View anchor, Ledger.Message message) {
@@ -2107,6 +2134,15 @@ public final class MainActivity extends GateActivity {
         privacy.addView(capture);
         text(privacy, "Allows screenshots and screen sharing of visible Workbench content.", 13, MUTED, false);
         capture.setOnCheckedChangeListener((view, enabled) -> setScreenshotsAllowed(enabled));
+        if (!BuildConfig.PRIVACY_POLICY_URL.isEmpty()) {
+            button(privacy, "Privacy policy", () -> {
+                try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.PRIVACY_POLICY_URL))); }
+                catch (android.content.ActivityNotFoundException missing) { toast("No browser is available."); }
+            });
+        }
+        if (BuildConfig.FINANCE_ONLY) button(privacy, "Clear imported bank SMS", this::clearBankSms);
+        text(privacy, "Encrypted backups go to a destination you choose. Optional AI reports share a reviewed spending summary.",
+            13, MUTED, false);
         var ai = card(content, SURFACE);
         text(ai, "ChatGPT and model server", 21, INK, true);
         text(ai, models.preferServer() ? "Default: Model server" : "Default: ChatGPT app", 14, MINT_INK, true);
@@ -2129,8 +2165,16 @@ public final class MainActivity extends GateActivity {
                     render();
                 }).show());
         }
-        notificationControls(true);
-        notificationControls(false);
+        if (!BuildConfig.FINANCE_ONLY) notificationControls(true);
+        if (BuildConfig.PHONE_SMS) notificationControls(false);
+        if (!BuildConfig.FINANCE_ONLY) locationSettings();
+        var about = card(content, SURFACE);
+        text(about, "About", 19, INK, true);
+        text(about, getString(R.string.app_name), 15, INK, true);
+        text(about, installedVersion(), 14, MUTED, false);
+    }
+
+    private void locationSettings() {
         var location = card(content, SURFACE);
         text(location, "Expense location", 19, INK, true);
         text(location, "Save an approximate phone location when a new expense SMS arrives. View it in the message details.", 14, MUTED, false);
@@ -2147,10 +2191,6 @@ public final class MainActivity extends GateActivity {
             button(location, "Open app permissions", () -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                 Uri.fromParts("package", getPackageName(), null))));
         }
-        var about = card(content, SURFACE);
-        text(about, "About", 19, INK, true);
-        text(about, getString(R.string.app_name), 15, INK, true);
-        text(about, installedVersion(), 14, MUTED, false);
     }
 
     private String installedVersion() {
@@ -2249,8 +2289,6 @@ public final class MainActivity extends GateActivity {
             .setMessage("Allow Workbench to recognize these alerts in new texts. SMS analysis stays on this device.")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Continue", (dialog, choice) -> {
-                FinanceAlerts.setOptIn(this, otp, true);
-                FinanceAlerts.createChannel(this, otp);
                 requestPermissions(new String[]{Manifest.permission.RECEIVE_SMS}, otp ? OTP_SMS : ALERT_SMS);
             }).show();
     }
@@ -2444,10 +2482,10 @@ public final class MainActivity extends GateActivity {
             SpendingReport.percent(report.total.subtract(unresolved), report.total),
             ratio(report.total.subtract(unresolved), report.total), PINE);
         if (unresolved.signum() > 0) text(chart, money(unresolved) + " in Other and Payments to review.", 13, MUTED, false);
-        if (!demo && (report.totals.containsKey("Other") || report.totals.containsKey("Payments"))) {
+        if (!BuildConfig.FINANCE_ONLY && !demo && (report.totals.containsKey("Other") || report.totals.containsKey("Payments"))) {
             button(chart, "Categorize with ChatGPT", this::prepareCategoryReview);
         }
-        if (!demo && !categoryReviewState().getString("batch", "").isEmpty()) {
+        if (!BuildConfig.FINANCE_ONLY && !demo && !categoryReviewState().getString("batch", "").isEmpty()) {
             button(chart, "Paste GPT categories", this::pasteCategoryReview);
         }
         button(chart, donutView ? "Show category bars" : "Show category donut", () -> { donutView = !donutView; render(); });
@@ -3407,16 +3445,39 @@ public final class MainActivity extends GateActivity {
         button(recovery, "Restore encrypted backup", () -> choose(RESTORE, false));
         button(recovery, "Import SMS XML", () -> choose(IMPORT, false));
         if (demo) button(content, "Exit sample inbox", this::exitDemo);
-        else if (messages.isEmpty()) button(content, "Try sample data", this::openDemo);
+        else if (messages.isEmpty() && !BuildConfig.FINANCE_ONLY) button(content, "Try sample data", this::openDemo);
     }
 
-    private boolean canReadSms() {
-        return checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED;
+    private boolean canReadSms() { return PhoneSmsConsent.canRead(this); }
+
+    private String smsActionLabel() {
+        if (!BuildConfig.PHONE_SMS) return "Import bank SMS file";
+        if (canReadSms()) return "Refresh from phone";
+        return BuildConfig.FINANCE_ONLY ? "Connect bank SMS" : "Connect phone SMS";
+    }
+
+    private void clearBankSms() {
+        if (busy || !archiveReady || demo) return;
+        new AlertDialog.Builder(dialogContext()).setTitle("Clear imported bank SMS?")
+            .setMessage("This removes imported SMS from Workbench and stops phone sync and bank SMS alerts. Manual trip expenses, budgets, and external backup files are kept.")
+            .setNegativeButton("Cancel", null).setPositiveButton("Clear", (dialog, choice) -> {
+                PhoneSmsConsent.setConnected(this, false);
+                if (BuildConfig.PHONE_SMS) FinanceAlerts.setOptIn(this, false, false);
+                run(() -> new InboxData(store.clearImportedSms()), result -> {
+                    getSharedPreferences("expense_places", MODE_PRIVATE).edit().clear().apply();
+                    setInbox(result);
+                    clearSelection();
+                    threadSender = null;
+                    render();
+                    toast("Imported bank SMS cleared.");
+                });
+            }).show();
     }
 
     private void connectSms() {
         if (!archiveReady) return;
         if (busy) { toast("Another operation is in progress."); return; }
+        if (!BuildConfig.PHONE_SMS) { choose(IMPORT, false); return; }
         if (!getPackageManager().hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) {
             toast("This device does not provide a phone SMS inbox.");
             return;
@@ -3425,11 +3486,18 @@ public final class MainActivity extends GateActivity {
             syncSms();
             return;
         }
-        new AlertDialog.Builder(dialogContext()).setTitle("Read SMS on this phone")
-            .setMessage("Allow access to copy received and sent texts into Workbench. Copies stay on this device unless you export a backup. Expense reports use aggregated amounts and counts.")
+        new AlertDialog.Builder(dialogContext()).setTitle(BuildConfig.FINANCE_ONLY ? "Connect bank SMS" : "Read SMS on this phone")
+            .setMessage(BuildConfig.FINANCE_ONLY
+                ? "Android lets Workbench read received SMS so it can find supported bank alerts. Only those alerts are saved. Personal messages, offers and OTPs are skipped. You can decline and import a file or add trip expenses manually."
+                : "Allow access to copy received and sent texts into Workbench. Copies stay on this device unless you export a backup. Expense reports use aggregated amounts and counts.")
             .setNegativeButton("Cancel", null)
-            .setPositiveButton("Continue", (dialog, choice) ->
-                requestPermissions(new String[]{Manifest.permission.READ_SMS}, PHONE_SMS)).show();
+            .setPositiveButton("Continue", (dialog, choice) -> {
+                if (checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED) {
+                    PhoneSmsConsent.setConnected(this, true);
+                    watchRecentSms();
+                    syncSms();
+                } else requestPermissions(new String[]{Manifest.permission.READ_SMS}, PHONE_SMS);
+            }).show();
     }
 
     @Override protected void onStart() {
@@ -3555,12 +3623,14 @@ public final class MainActivity extends GateActivity {
             finishEnablingAlerts(request == OTP_NOTIFICATIONS);
             return;
         }
-        if (request != PHONE_SMS) return;
-        if (canReadSms()) {
+        if (request != PHONE_SMS || !BuildConfig.PHONE_SMS) return;
+        if (checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED) {
+            PhoneSmsConsent.setConnected(this, true);
             watchRecentSms();
             syncSms();
             return;
         }
+        PhoneSmsConsent.setConnected(this, false);
         if (shouldShowRequestPermissionRationale(Manifest.permission.READ_SMS)) {
             toast("SMS access was declined. You can also import an SMS backup XML.");
             return;
@@ -3774,6 +3844,7 @@ public final class MainActivity extends GateActivity {
         var source = new Archive.State(demo ? Collections.emptyList() : messages, deletedMessages);
         run(() -> {
             var incoming = reader.run();
+            if (BuildConfig.FINANCE_ONLY) incoming = BankSmsScope.filter(incoming);
             if (incoming.messages().isEmpty() && incoming.deleted().isEmpty()) throw new IOException(empty);
             var merged = Archive.merge(source, incoming);
             var data = new InboxData(merged);
@@ -3819,7 +3890,8 @@ public final class MainActivity extends GateActivity {
             if (body.length() > 256 * 1024 || result.size() >= Archive.MAX_MESSAGES) {
                 throw new IOException("SMS XML exceeds the archive limits.");
             }
-            result.add(new Ledger.Message(sender, body, date, type, false));
+            var message = new Ledger.Message(sender, body, date, type, false);
+            if (!BuildConfig.FINANCE_ONLY || BankSmsScope.includes(message)) result.add(message);
         }
         if (!rootFound) throw new IOException("Expected an SMS backup XML file.");
         return result;
@@ -3886,17 +3958,21 @@ public final class MainActivity extends GateActivity {
             modelConfiguration(() -> configureReport(report));
             return;
         }
-        new AlertDialog.Builder(dialogContext()).setTitle("Send spending statistics?")
-            .setMessage("Send category amounts, counts and the previous month's detected total to " + models.baseUrl() + ".")
+        JSONObject payload;
+        try { payload = reportPayload(report); }
+        catch (org.json.JSONException invalid) { toast("Could not prepare the report."); return; }
+        String address = models.baseUrl() + "/report";
+        new AlertDialog.Builder(dialogContext()).setTitle("Review spending report data")
+            .setMessage("Destination: " + address + "\n\n" + payload)
             .setNegativeButton("Cancel", null).setPositiveButton("Generate", (dialog, which) -> {
                 toast("Generating report…");
-                run(() -> requestReport(models.baseUrl() + "/report", models.token(), report), result ->
+                run(() -> postModelJson(address, models.token(), payload).getString("report"), result ->
                     new AlertDialog.Builder(dialogContext()).setTitle("Spending report · " + report.month)
                         .setMessage(report.stats() + "\n\n" + result).setPositiveButton("Done", null).show());
             }).show();
     }
 
-    private String requestReport(String address, String token, SpendingReport report) throws Exception {
+    private JSONObject reportPayload(SpendingReport report) throws org.json.JSONException {
         var amounts = new JSONObject();
         for (var entry : report.totals.entrySet()) amounts.put(entry.getKey(), entry.getValue().toPlainString());
         var payload = new JSONObject().put("month", report.month.toString()).put("categories", amounts)
@@ -3906,7 +3982,7 @@ public final class MainActivity extends GateActivity {
         }
         if (report.personalShares) payload.put("spending_basis", "personal_share");
         if (report.previousTotal != null) payload.put("previous_total", report.previousTotal.toPlainString());
-        return postModelJson(address, token, payload).getString("report");
+        return payload;
     }
 
     private JSONObject postModelJson(String address, String token, JSONObject payload) throws Exception {

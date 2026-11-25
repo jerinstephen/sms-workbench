@@ -1,6 +1,7 @@
 # SMS Workbench
 
 SMS Workbench is an Android app for organizing SMS, tracking spending from Indian bank and UPI alerts, and splitting trip expenses. Inbox search, categorization, charts, and trip calculations run on the phone.
+[Google Play release notes](docs/google-play.md)
 
 ## Downloads
 

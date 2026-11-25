@@ -2,12 +2,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
-    <uses-permission android:name="android.permission.READ_SMS" />
-    <uses-permission android:name="android.permission.READ_CONTACTS" />
-    <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <queries>
         <package android:name="com.openai.chatgpt" />
     </queries>
@@ -18,14 +13,6 @@
         <service android:name="app.smsworkbench.ScheduledBackups" android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
         <receiver android:name="app.smsworkbench.BillNotifier" android:exported="false" />
-        <receiver android:name="app.smsworkbench.FinanceAlerts" android:exported="true"
-            android:permission="android.permission.BROADCAST_SMS">
-            <intent-filter>
-                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
-            </intent-filter>
-        </receiver>
-        <activity android:name="app.smsworkbench.OtpCopyActivity" android:exported="false"
-            android:excludeFromRecents="true" android:noHistory="true" android:theme="@style/OtpActionTheme" />
         <activity android:name="app.smsworkbench.TripActivity" android:exported="false"
             android:theme="@style/TripTheme" android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|keyboardHidden" />

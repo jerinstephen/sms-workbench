@@ -37,6 +37,20 @@ final class DailyLedger {
         return new DailyLedger(updated);
     }
 
+    DailyLedger withMessageDetailsFor(List<Ledger.Message> messages) {
+        var ids = new HashSet<String>();
+        for (var message : messages) ids.add(message.fingerprint());
+        var clean = new Properties();
+        values.stringPropertyNames().forEach(key -> {
+            int separator = key.indexOf(':');
+            String field = separator < 0 ? key : key.substring(0, separator);
+            if ("budget".equals(field) || "label".equals(field) || "name".equals(field)
+                    || separator >= 0 && ids.contains(key.substring(separator + 1))
+                        && (!"billmatch".equals(field) || ids.contains(get(key)))) clean.setProperty(key, get(key));
+        });
+        return new DailyLedger(clean);
+    }
+
     DailyLedger merge(DailyLedger incoming) {
         var updated = new Properties();
         updated.putAll(incoming.values);

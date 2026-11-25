@@ -1,4 +1,8 @@
 # Changelog
+## 0.27.0
+
+- Added Play and permission-free Play release variants alongside sideload. See the Google Play release notes for package and signing setup.
+
 
 ## 0.26.6
 
