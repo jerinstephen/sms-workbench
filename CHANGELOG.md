@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.26.4
+
+- Updated the Reminder calendar with a responsive month grid, open and completed indicators, and a selected-day agenda.
+- Added a monthly budget overview and category cards with spending progress, remaining or over-budget amounts, and direct edit and expense actions.
+- Replaced the original-expense picker with a searchable, month-by-month SMS list. Opening a message keeps the list and its search in place.
+
 ## 0.26.3
 
 - Home and Accounts estimate the current bank balance using later credits and debits matched to the same bank and account.

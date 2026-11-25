@@ -4,21 +4,21 @@ SMS Workbench is an Android app for organizing SMS, tracking spending from India
 
 ## Downloads
 
-**Latest signed preview · 0.26.3 (build 51) · Android 8.0+ · 25 November 2026**
+**Latest signed preview · 0.26.4 (build 52) · Android 8.0+ · 25 November 2026**
 
 | File | Download |
 | --- | --- |
-| Android installer | [SMS-Workbench-0.26.3.apk](https://chatgpt.com/library?file_id=libfile_6017872ef94c8191ae4fd15b08cae745&account_id=personal) |
-| Matching release source | [SMS-Workbench-0.26.3-Source.zip](https://chatgpt.com/library?file_id=libfile_03ec7321f44c8191a57c06a312ff9a65&account_id=personal) |
+| Android installer | [SMS-Workbench-0.26.4.apk](https://chatgpt.com/library?file_id=libfile_6017872ef94c8191ae4fd15b08cae745&account_id=personal) |
+| Matching release source | [SMS-Workbench-0.26.4-Source.zip](https://chatgpt.com/library?file_id=libfile_03ec7321f44c8191a57c06a312ff9a65&account_id=personal) |
 | Previous release security review | [SMS-Workbench-0.24.7-Security-Report.md](https://chatgpt.com/library?file_id=libfile_31a5f3e2783c81918af855e459ae83cb&account_id=personal) |
 
 Open each file in ChatGPT Library and select **Download**. The links follow the files’ Library permissions.
 
-Build this release from the matching source archive or the `release/0.26.3` branch.
+Build this release from the matching source archive or the `release/0.26.4` branch.
 
 ## Get started
 
-1. Install the APK. On a developer-managed device, use `adb install -r SMS-Workbench-0.26.3.apk`.
+1. Install the APK. On a developer-managed device, use `adb install -r SMS-Workbench-0.26.4.apk`.
 2. In **Inbox**, select **Connect phone SMS** and grant access if your Android device and installer allow it. Workbench imports received and sent SMS into its private archive and can refresh recently received messages.
 3. Explore with **Try sample data** or use **Settings → Backup and restore → Import SMS XML**. The XML importer accepts SMS Backup & Restore-style files with an `smses` root and `sms` entries containing `address`, `body`, `type` (1 for received or 2 for sent), and `date` (epoch milliseconds). Import is limited to 32 MiB and the archive to 100,000 messages. Microsoft SMS Organizer backups are compatible if exported in the supported XML format.
 
@@ -36,7 +36,9 @@ Workbench runs alongside your default SMS app. **New SMS** and **Reply in SMS ap
 - **Spending** shows weekly and six-month cash flow, monthly totals, an interactive category pie chart, and a breakdown by credit source. Tap a slice or category to open the underlying expenses with merchant, date, and amount.
 - Review the original SMS, correct or exclude an expense, and add notes or tags. Use **Settings → Manage categories** to create or rename categories. **Analyze and apply categories** reviews available SMS locally and keeps manual choices.
 - Split a debit across categories or people. People splits support equal shares, rupee amounts, and percentages. **Owed to me** tracks outstanding balances and partial or full repayments, with confirmation for suggested SMS matches.
-- Search expenses, set monthly category budgets, and use **Reminder calendar** to review upcoming bills and recognized appointments. Reminders can be snoozed, edited, or marked done.
+- Open **Budgets** from spending analytics to set monthly category limits and see how much is spent, remaining, or over budget.
+- Open **Original expense SMS** to browse a month, search by merchant or sender, and open the original message.
+- The **Reminder calendar** shows an agenda for the selected day. Open its reminder cards to snooze, edit, or mark a reminder done.
 - In **Settings**, enable financial and OTP alerts and grant the required Android permissions. Financial notifications lead with the signed amount and transaction type. Expand a notification for available bank, masked account, payment method, balance, and reference details. **Copy OTP** requires unlocking and hides the code from the notification preview.
 - Enable **Expense location** in Settings to record approximate device location for eligible new expenses. **View spend location on map** opens the saved coordinates when available.
 

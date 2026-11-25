@@ -64,12 +64,10 @@ final class DailyScreen {
     }
 
     void originalMessages() {
-        results(new DailyLedger.Query("", month.atDay(1), month.atEndOfMonth(), null, null, null, "", ""), 0, true);
+        new OriginalExpenses(host, zone, messages, reconciled, data).open(month);
     }
 
-    void results(DailyLedger.Query query, int page) { results(query, page, false); }
-
-    private void results(DailyLedger.Query query, int page, boolean original) {
+    void results(DailyLedger.Query query, int page) {
         var matched = new ArrayList<Ledger.Message>();
         for (var item : messages) if (query.matches(data, reconciled, item, zone)) matched.add(item);
         if (matched.isEmpty()) { notice("SMS-detected transactions", "No matching expenses."); return; }
@@ -79,9 +77,9 @@ final class DailyScreen {
             + Trip.money(CategorySplit.paise(Ledger.total(data.allocations(reconciled, item)))) + " · "
             + day(item) + " · " + reconciled.method(item).label).toArray(String[]::new);
         var dialog = new AlertDialog.Builder(host.dialogContext()).setTitle("SMS-detected · " + matched.size() + " expenses")
-            .setItems(rows, (opened, index) -> { if (original) host.showMessage(matched.get(start + index)); else edit(matched.get(start + index)); }).setNeutralButton("Close", null);
-        if (page > 0) dialog.setNegativeButton("Previous", (opened, index) -> results(query, page - 1, original));
-        if (end < matched.size()) dialog.setPositiveButton("Next", (opened, index) -> results(query, page + 1, original));
+            .setItems(rows, (opened, index) -> { edit(matched.get(start + index)); }).setNeutralButton("Close", null);
+        if (page > 0) dialog.setNegativeButton("Previous", (opened, index) -> results(query, page - 1));
+        if (end < matched.size()) dialog.setPositiveButton("Next", (opened, index) -> results(query, page + 1));
         dialog.show();
     }
 
@@ -104,38 +102,119 @@ final class DailyScreen {
     }
 
     void budgets() {
-        var categories = data.categories();
-        var totals = new TreeMap<String, BigDecimal>();
-        for (var message : messages) {
-            if (YearMonth.from(day(message)).equals(month)) data.allocations(reconciled, message)
-                .forEach((category, part) -> totals.merge(category, part, BigDecimal::add));
-        }
-        String[] rows = categories.stream().map(category -> {
-            var spent = totals.getOrDefault(category, BigDecimal.ZERO);
-            long budget = data.budget(month, category);
-            return data.displayName(category) + " · Spent " + Trip.money(CategorySplit.paise(spent)) + (budget == 0 ? ""
-                : " · Remaining " + Trip.money(CategorySplit.paise(CategorySplit.rupees(budget).subtract(spent))));
-        }).toArray(String[]::new);
-        new AlertDialog.Builder(host.dialogContext()).setTitle("SMS-detected budgets · " + month).setItems(rows, (view, index) -> {
-            String category = categories.get(index);
-            new AlertDialog.Builder(host.dialogContext()).setTitle(data.displayName(category))
-                .setItems(new String[]{"Set monthly budget", "View transactions"}, (menu, action) -> {
-                    if (action == 0) editBudget(category);
-                    else results(new DailyLedger.Query("", month.atDay(1), month.atEndOfMonth(), null, null, null, category, ""), 0);
-                }).setNegativeButton("Close", null).show();
-        }).setNeutralButton("Close", null).setPositiveButton("Add category", (view, index) -> addCategory()).show();
+        var screen = new FinancePanel(host, "Monthly budgets");
+        var scroll = screen.scroll();
+        renderBudgets(screen, scroll, month);
+        screen.show();
     }
 
-    private void editBudget(String category) {
+    private void renderBudgets(FinancePanel screen, ScrollView scroll, YearMonth period) {
+        var body = screen.body();
+        scroll.removeAllViews();
+        scroll.addView(body);
+        screen.month(body, period, next -> renderBudgets(screen, scroll, next));
+        var totals = new HashMap<String, BigDecimal>();
+        for (var message : messages) {
+            if (YearMonth.from(day(message)).equals(period)) data.allocations(reconciled, message)
+                .forEach((category, part) -> totals.merge(category, part, BigDecimal::add));
+        }
+        var configured = new ArrayList<String>();
+        var unconfigured = new ArrayList<String>();
+        BigDecimal planned = BigDecimal.ZERO;
+        BigDecimal used = BigDecimal.ZERO;
+        for (var category : data.categories()) {
+            long budget = data.budget(period, category);
+            if (budget > 0) {
+                configured.add(category);
+                planned = planned.add(CategorySplit.rupees(budget));
+                used = used.add(totals.getOrDefault(category, BigDecimal.ZERO));
+            } else unconfigured.add(category);
+        }
+
+        var overview = screen.card(body, screen.theme.hero());
+        screen.text(overview, "Budget overview", 14, screen.theme.onHero(), true);
+        screen.gap(overview, 4);
+        if (configured.isEmpty()) {
+            screen.text(overview, "Set your first budget", 22, screen.theme.onHero(), true);
+            screen.text(overview, "Choose a category below to set its monthly limit.", 14, screen.theme.onHero(), false);
+        } else {
+            screen.text(overview, funds(used), 26, screen.theme.onHero(), true);
+            screen.text(overview, "Spent of " + funds(planned) + " across budgeted categories", 14, screen.theme.onHero(), false);
+            screen.text(overview, budgetStatus(used, planned), 15, screen.theme.onHero(), true);
+        }
+        var actions = screen.row();
+        screen.gap(body, 8);
+        body.addView(actions);
+        screen.text(actions, "SMS-detected spending", 13, screen.theme.muted(), true)
+            .setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        Runnable refresh = () -> {
+            int position = scroll.getScrollY();
+            host.dailyScreen().renderBudgets(screen, scroll, period);
+            scroll.post(() -> scroll.scrollTo(0, position));
+        };
+        screen.action(actions, "Add category", () -> editCategory(null, refresh));
+
+        for (var category : configured) {
+            budgetCard(screen, body, period, category, totals.getOrDefault(category, BigDecimal.ZERO), refresh);
+        }
+        if (!unconfigured.isEmpty()) {
+            screen.gap(body, 14);
+            screen.text(body, "Categories without budgets", 16, screen.theme.ink(), true);
+            for (var category : unconfigured) {
+                budgetCard(screen, body, period, category, totals.getOrDefault(category, BigDecimal.ZERO), refresh);
+            }
+        }
+    }
+
+    private void budgetCard(FinancePanel screen, LinearLayout body, YearMonth period, String category,
+            BigDecimal spent, Runnable refresh) {
+        var card = screen.card(body, screen.theme.surface());
+        screen.text(card, data.displayName(category), 17, screen.theme.ink(), true);
+        var limit = CategorySplit.rupees(data.budget(period, category));
+        boolean configured = limit.signum() > 0;
+        screen.gap(card, 4);
+        screen.text(card, funds(spent) + (configured ? " spent of " + funds(limit) : " spent"), 14, screen.theme.muted(), false);
+        if (configured) {
+            int color = spent.compareTo(limit) > 0 ? screen.theme.expense() : screen.theme.accent();
+            int percent = spent.min(limit).multiply(BigDecimal.valueOf(100))
+                .divide(limit, 0, java.math.RoundingMode.DOWN).intValue();
+            var gauge = new ProgressBar(host.dialogContext(), null, android.R.attr.progressBarStyleHorizontal);
+            gauge.setMax(100);
+            gauge.setProgress(percent);
+            gauge.setProgressTintList(android.content.res.ColorStateList.valueOf(color));
+            gauge.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(screen.theme.tint()));
+            gauge.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            card.addView(gauge, new LinearLayout.LayoutParams(-1, screen.dp(14)));
+            screen.text(card, budgetStatus(spent, limit), 14, color, true);
+        }
+        screen.gap(card, 6);
+        var controls = screen.row();
+        card.addView(controls);
+        var edit = screen.action(controls, configured ? "Edit budget" : "Set budget", () -> editBudget(period, category, refresh));
+        var placement = new LinearLayout.LayoutParams(0, -2, 1);
+        placement.setMarginEnd(screen.dp(6));
+        edit.setLayoutParams(placement);
+        screen.action(controls, "View expenses", () -> results(new DailyLedger.Query("", period.atDay(1), period.atEndOfMonth(),
+            null, null, null, category, ""), 0)).setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+    }
+
+    private String budgetStatus(BigDecimal used, BigDecimal limit) {
+        var remaining = limit.subtract(used);
+        return remaining.signum() < 0 ? funds(remaining.abs()) + " over budget" : funds(remaining) + " remaining";
+    }
+
+    private String funds(BigDecimal amount) { return Trip.money(amount.movePointRight(2).toBigIntegerExact()); }
+
+    private void editBudget(YearMonth period, String category, Runnable refresh) {
         var panel = form();
-        var field = field(panel, "Monthly budget ₹ (0 to clear)", CategorySplit.rupees(data.budget(month, category)).toPlainString(), true);
-        var dialog = dialog(data.displayName(category) + " · " + month, panel, "Save");
+        var field = field(panel, "Monthly budget ₹ (0 to clear)", CategorySplit.rupees(data.budget(period, category)).toPlainString(), true);
+        var dialog = dialog(data.displayName(category) + " · " + period.format(FinancePanel.MONTH), panel, "Save");
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             try {
                 var typed = amount(field);
                 if (typed == null) throw new IllegalArgumentException();
                 long paise = CategorySplit.paise(typed);
-                host.saveDaily(state -> state.budget(month, category, paise), dialog::dismiss);
+                host.saveDaily(state -> state.budget(period, category, paise), () -> { dialog.dismiss(); refresh.run(); });
             } catch (RuntimeException invalid) { field.setError("Enter a valid amount."); }
         });
     }
@@ -149,9 +228,9 @@ final class DailyScreen {
             .setNegativeButton("Close", null).show();
     }
 
-    private void addCategory() { editCategory(null); }
+    private void editCategory(String id) { editCategory(id, () -> {}); }
 
-    private void editCategory(String id) {
+    private void editCategory(String id, Runnable refresh) {
         var panel = form();
         var name = field(panel, "Category name", id == null ? "" : data.displayName(id), false);
         var dialog = dialog(id == null ? "Create category" : "Rename category", panel, "Save");
@@ -159,7 +238,8 @@ final class DailyScreen {
             try {
                 String entered = value(name);
                 if (id == null) data.addCategory(entered); else data.renameCategory(id, entered);
-                host.saveDaily(state -> id == null ? state.addCategory(entered) : state.renameCategory(id, entered), dialog::dismiss);
+                host.saveDaily(state -> id == null ? state.addCategory(entered) : state.renameCategory(id, entered),
+                    () -> { dialog.dismiss(); refresh.run(); });
             } catch (IllegalArgumentException invalid) { name.setError(invalid.getMessage()); }
         });
     }

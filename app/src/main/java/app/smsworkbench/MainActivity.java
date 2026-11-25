@@ -1047,7 +1047,7 @@ public final class MainActivity extends GateActivity {
     private static final java.util.regex.Pattern DEBIT_CARD = java.util.regex.Pattern.compile("(?i)\\bdebit card\\b");
     private static final java.util.regex.Pattern TRANSFER_METHOD = java.util.regex.Pattern.compile("(?i)\\b(?:NEFT|RTGS|IMPS|bank transfer)\\b");
 
-    private String paymentMethod(Ledger.Message message) {
+    String paymentMethod(Ledger.Message message) {
         var method = adjustments.method(message);
         if (method != Trip.Method.UNKNOWN) return method.label;
         if (DEBIT_CARD.matcher(message.body).find()) return "Debit card";
@@ -1574,7 +1574,6 @@ public final class MainActivity extends GateActivity {
             text(summary, "Confirmed SMS repayments  " + money(selected.total.repayments), 13, ON_DEEP, false);
         }
         text(summary, "Based on SMS detected for this month.", 13, ON_DEEP, false);
-        button(content, "Original expense SMS", () -> dailyScreen().originalMessages());
         var actions = new LinearLayout(this);
         actions.setGravity(Gravity.CENTER_VERTICAL);
         content.addView(actions);
@@ -1591,7 +1590,10 @@ public final class MainActivity extends GateActivity {
             content.addView(finance);
             splitControl(finance, "Search expenses", false, () -> dailyScreen().search());
             splitControl(finance, "Budgets", false, () -> dailyScreen().budgets());
-            button(content, "Reminder calendar", () -> dailyScreen().reminders());
+            var tools = new LinearLayout(this);
+            content.addView(tools);
+            splitControl(tools, "Original expense SMS", false, () -> dailyScreen().originalMessages());
+            splitControl(tools, "Reminder calendar", false, () -> dailyScreen().reminders());
             button(content, "Owed to me", this::showOwed);
         }
         if (archiveReady && (!messages.isEmpty() || canReadSms())) {
@@ -1708,7 +1710,7 @@ public final class MainActivity extends GateActivity {
         showMessage(message, null);
     }
 
-    private void showMessage(Ledger.Message message, BigDecimal displayedAmount) {
+    void showMessage(Ledger.Message message, BigDecimal displayedAmount) {
         if (rules.unread(message)) rules.read(message, true);
         String name = sender(message);
         String details = name.equals(message.sender) || message.sender.isEmpty()
