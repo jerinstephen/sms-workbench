@@ -1,0 +1,96 @@
+diff -urN '--exclude=README.md' a/app/build.gradle b/app/build.gradle
+--- a/app/build.gradle	2026-11-25 12:42:53.000000000 +0000
++++ b/app/build.gradle	2026-11-25 12:46:52.192655428 +0000
+@@ -6,8 +6,8 @@
+         applicationId 'app.smsworkbench.reports'
+         minSdk 26
+         targetSdk 35
+-        versionCode 45
+-        versionName '0.24.9'
++        versionCode 46
++        versionName '0.25.0'
+     }
+     compileOptions {
+         sourceCompatibility JavaVersion.VERSION_17
+diff -urN '--exclude=README.md' a/app/src/main/java/app/smsworkbench/GateActivity.java b/app/src/main/java/app/smsworkbench/GateActivity.java
+--- a/app/src/main/java/app/smsworkbench/GateActivity.java	2026-11-24 07:41:47.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/GateActivity.java	2026-11-25 12:46:52.185099100 +0000
+@@ -25,6 +25,30 @@
+     private boolean resumed;
+     private final java.util.ArrayDeque<Runnable> afterUnlock = new java.util.ArrayDeque<>();
+ 
++    private static final String APPEARANCE = "appearance";
++    private static final String MODE = "mode";
++
++    @Override protected void attachBaseContext(Context base) {
++        String mode = base.getSharedPreferences(APPEARANCE, Context.MODE_PRIVATE).getString(MODE, "system");
++        if ("light".equals(mode) || "dark".equals(mode)) {
++            var override = new android.content.res.Configuration(base.getResources().getConfiguration());
++            int night = "dark".equals(mode) ? android.content.res.Configuration.UI_MODE_NIGHT_YES
++                : android.content.res.Configuration.UI_MODE_NIGHT_NO;
++            override.uiMode = (override.uiMode & ~android.content.res.Configuration.UI_MODE_NIGHT_MASK) | night;
++            base = base.createConfigurationContext(override);
++        }
++        super.attachBaseContext(base);
++    }
++
++    final String appearanceMode() {
++        return getSharedPreferences(APPEARANCE, Context.MODE_PRIVATE).getString(MODE, "system");
++    }
++
++    final void applyAppearance(String mode) {
++        getSharedPreferences(APPEARANCE, Context.MODE_PRIVATE).edit().putString(MODE, mode).apply();
++        recreate();
++    }
++
+     @Override protected void onStart() {
+         super.onStart();
+         visible++;
+diff -urN '--exclude=README.md' a/app/src/main/java/app/smsworkbench/MainActivity.java b/app/src/main/java/app/smsworkbench/MainActivity.java
+--- a/app/src/main/java/app/smsworkbench/MainActivity.java	2026-11-25 12:42:53.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/MainActivity.java	2026-11-25 12:46:52.192110286 +0000
+@@ -127,6 +127,7 @@
+     @Override public void onCreate(Bundle state) {
+         super.onCreate(state);
+         selectIntentTab(getIntent());
++        if (state != null && state.getBoolean("changing_appearance")) page = "Settings";
+         rules = new InboxRules(this);
+         boolean dark = (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+             == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+@@ -1431,7 +1432,36 @@
+         if (android.os.Build.VERSION.SDK_INT < 33) toast("OTP copied");
+     }
+ 
++    private boolean changingAppearance;
++
++    @Override protected void onSaveInstanceState(Bundle state) {
++        state.putBoolean("changing_appearance", changingAppearance);
++        super.onSaveInstanceState(state);
++    }
++
++    private void chooseAppearance() {
++        String current = appearanceMode();
++        String[] modes = {"system", "light", "dark"};
++        String[] labels = {"Follow device", "Light", "Dark"};
++        int selected = Math.max(0, Arrays.asList(modes).indexOf(current));
++        new AlertDialog.Builder(this).setTitle("App theme")
++            .setSingleChoiceItems(labels, selected, (dialog, which) -> {
++                dialog.dismiss();
++                if (which == selected) return;
++                changingAppearance = true;
++                applyAppearance(modes[which]);
++            }).setNegativeButton("Cancel", null).show();
++    }
++
+     private void workbenchSettings() {
++        var appearance = card(content, SURFACE);
++        text(appearance, "Appearance", 19, INK, true);
++        String label = switch (appearanceMode()) {
++            case "light" -> "Light";
++            case "dark" -> "Dark";
++            default -> "Follow device";
++        };
++        button(appearance, "App theme · " + label, this::chooseAppearance);
+         button(content, "Backup and restore", () -> { page = "Backup"; render(); });
+         button(content, "Manage categories", () -> dailyScreen().manageCategories());
+         button(content, "Workbench PIN lock", this::configureLock);
