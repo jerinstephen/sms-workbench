@@ -7,10 +7,25 @@ import java.util.*;
 
 final class WorkbenchStore {
     private static final Object LOCK = new Object();
+    // All store instances serialize writes under LOCK. A successful write invalidates other snapshots.
+    private static volatile long generation;
+    private static volatile long inboxGeneration;
+
+    static long revision() { return generation; }
+    static long inboxRevision() { return inboxGeneration; }
+    private List<Ledger.Message> indexedSource;
+    private Map<String, Ledger.Message> indexedMessages;
+    private Archive.State indexedState;
+    private Set<Ledger.Message> archivedObjects;
+    boolean tripHadCurrentSnapshot;
+    private long savedGeneration = -1;
+    private WorkbenchData savedTripData;
+    private final WorkbenchDatabase db;
     private final AtomicFile inbox;
     private final AtomicFile legacyTrips;
 
     WorkbenchStore(Context context) {
+        db = WorkbenchDatabase.open(context);
         inbox = new AtomicFile(new File(context.getFilesDir(), "inbox.bin"));
         legacyTrips = new AtomicFile(new File(context.getFilesDir(), "trips.bin"));
     }
@@ -19,7 +34,35 @@ final class WorkbenchStore {
         synchronized (LOCK) { return readLocked(); }
     }
 
+    WorkbenchData readForTrip() throws Exception {
+        synchronized (LOCK) {
+            savedTripData = readLocked();
+            savedGeneration = generation;
+            return savedTripData;
+        }
+    }
+
+    List<Trip> tripDirectory() throws Exception {
+        synchronized (LOCK) {
+            return db.parts().exists("order") ? readTrips() : readLocked().trips();
+        }
+    }
+
     private WorkbenchData readLocked() throws Exception {
+        if (!db.parts().exists("order")) {
+            var legacy = readLegacy();
+            db.runInTransaction(() -> {
+                writeSections(null, legacy);
+                var recovered = readDatabase();
+                if (!equivalent(legacy, recovered))
+                    throw new IOException("Database migration verification failed.");
+                return recovered;
+            });
+        }
+        return readDatabase();
+    }
+
+    private WorkbenchData readLegacy() throws Exception {
         byte[] payload = readOptional(inbox);
         if (payload != null && DeviceSecrets.encrypted(payload)) payload = DeviceSecrets.decrypt(DeviceSecrets.INBOX_KEY, payload);
         var old = payload == null ? new WorkbenchData(new Archive.State(Collections.emptyList(), Collections.emptySet()),
@@ -41,39 +84,216 @@ final class WorkbenchStore {
     WorkbenchData putInbox(Archive.State state) throws Exception {
         synchronized (LOCK) {
             var previous = readLocked();
-            return write(new WorkbenchData(state, previous.trips(), previous.daily()));
+            return write(previous, new WorkbenchData(state, previous.trips(), previous.daily()));
         }
     }
 
-    WorkbenchData putTrips(List<Trip> trips, List<Ledger.Message> discovered) throws Exception {
+    WorkbenchData putTrip(Trip trip, List<Ledger.Message> discovered) throws Exception {
         synchronized (LOCK) {
-            var previous = readLocked();
-            var merged = Archive.merge(previous.inbox(), new Archive.State(discovered, Collections.emptySet()));
-            return write(new WorkbenchData(merged, trips, previous.daily()));
+            tripHadCurrentSnapshot = savedGeneration == generation;
+            var previous = tripHadCurrentSnapshot ? savedTripData : readLocked();
+            var trips = new ArrayList<>(previous.trips());
+            int index = -1;
+            for (int i = 0; i < trips.size(); i++) if (trips.get(i).id().equals(trip.id())) { index = i; break; }
+            if (index < 0) trips.add(0, trip);
+            else trips.set(index, trip);
+
+            var referenced = new HashSet<>(trip.choices().keySet());
+            var links = trip.reconciliation();
+            referenced.addAll(links.duplicates().keySet());
+            referenced.addAll(links.duplicates().values());
+            referenced.addAll(links.refunds().keySet());
+            links.refunds().values().forEach(refund -> referenced.add(refund.purchase()));
+            links.payments().values().forEach(payment -> { if (payment.sms() != null) referenced.add(payment.sms()); });
+            referenced.addAll(trip.extras().receipts().keySet());
+            referenced.addAll(trip.extras().equal());
+            referenced.addAll(trip.extras().categories().keySet());
+            var state = previous.inbox();
+            if (!referenced.isEmpty()) {
+                var selected = new ArrayList<Ledger.Message>();
+                if (indexedSource != discovered) {
+                    indexedMessages = new HashMap<>();
+                    for (var message : discovered) indexedMessages.put(message.fingerprint(), message);
+                    indexedSource = discovered;
+                }
+                if (indexedState != state) {
+                    archivedObjects = new HashSet<>(state.messages());
+                    indexedState = state;
+                }
+                for (String id : referenced) {
+                    var message = indexedMessages.get(id);
+                    if (message != null && !archivedObjects.contains(message) && !state.deleted().contains(id))
+                        selected.add(message);
+                }
+                if (!selected.isEmpty()) {
+                    var merged = Archive.merge(state, new Archive.State(selected, Collections.emptySet()));
+                    if (!merged.messages().equals(state.messages())) state = merged;
+                }
+            }
+            savedTripData = write(previous, new WorkbenchData(state, trips, previous.daily()));
+            savedGeneration = generation;
+            return savedTripData;
         }
     }
 
     WorkbenchData putDaily(java.util.function.UnaryOperator<DailyLedger> update) throws Exception {
         synchronized (LOCK) {
             var previous = readLocked();
-            return write(new WorkbenchData(previous.inbox(), previous.trips(), update.apply(previous.daily())));
+            return write(previous, new WorkbenchData(previous.inbox(), previous.trips(), update.apply(previous.daily())));
         }
     }
 
     WorkbenchData restore(WorkbenchData imported) throws Exception {
-        synchronized (LOCK) { return write(readLocked().merge(imported)); }
+        synchronized (LOCK) { var previous = readLocked(); return write(previous, previous.merge(imported)); }
     }
 
-    private WorkbenchData write(WorkbenchData data) throws Exception {
-        byte[] bytes = DeviceSecrets.encrypt(DeviceSecrets.INBOX_KEY, data.encode());
-        var output = inbox.startWrite();
-        try {
-            output.write(bytes);
-            inbox.finishWrite(output);
-        } catch (IOException error) {
-            inbox.failWrite(output);
-            throw error;
+    private List<Trip> readTrips() throws Exception {
+        var trips = new ArrayList<Trip>();
+        try (var input = new DataInputStream(new ByteArrayInputStream(db.get("order")))) {
+            int count = input.readInt();
+            if (count < 0 || count > Trip.MAX_TRIPS) throw new IOException("Invalid trip count.");
+            for (int i = 0; i < count; i++) {
+                String id = input.readUTF();
+                var trip = TripBook.decode(db.get("trip/" + id)).get(0);
+                if (!trip.id().equals(id)) throw new IOException("Trip index mismatch.");
+                trips.add(readOverrides(trip));
+            }
         }
+        return trips;
+    }
+
+    private WorkbenchData readDatabase() throws Exception {
+        return new WorkbenchData(Archive.decodeState(db.get("inbox")), readTrips(), DailyLedger.decode(db.get("daily")));
+    }
+
+    private static Trip compose(Trip trip, Map<String, Trip.Choice> choices, Map<String, String> categories) {
+        var e = trip.extras();
+        var extras = new TripExtras(e.mode(), e.weights(), e.equal(), e.receipts(), e.exchanges(), categories);
+        return new Trip(trip.id(), trip.name(), trip.from(), trip.through(), trip.zone(), trip.travelers(),
+            choices, trip.manual(), trip.reconciliation(), extras);
+    }
+
+    private static Trip base(Trip trip) { return compose(trip, Collections.emptyMap(), Collections.emptyMap()); }
+
+    private static boolean equivalent(WorkbenchData a, WorkbenchData b) throws IOException {
+        if (!Arrays.equals(Archive.encode(a.inbox()), Archive.encode(b.inbox())) ||
+            !Arrays.equals(a.daily().encode(), b.daily().encode()) || a.trips().size() != b.trips().size()) return false;
+        for (int i = 0; i < a.trips().size(); i++) {
+            Trip x = a.trips().get(i), y = b.trips().get(i);
+            if (!x.choices().equals(y.choices()) || !x.extras().categories().equals(y.extras().categories()) ||
+                !Arrays.equals(TripBook.encode(Collections.singletonList(base(x))),
+                    TripBook.encode(Collections.singletonList(base(y))))) return false;
+        }
+        return true;
+    }
+
+    private Trip readOverrides(Trip trip) throws Exception {
+        var choices = new LinkedHashMap<String, Trip.Choice>();
+        var categories = new LinkedHashMap<String, String>();
+        for (var row : db.parts().overrides(trip.id())) {
+            try (var in = new DataInputStream(new ByteArrayInputStream(DeviceSecrets.decrypt(DeviceSecrets.INBOX_KEY, row.payload)))) {
+                String category = in.readUTF();
+                if (!category.isEmpty()) categories.put(row.expenseId, category);
+                if (in.readBoolean()) {
+                    boolean excluded = in.readBoolean();
+                    String method = in.readUTF(), payer = in.readUTF();
+                    var participants = new ArrayList<String>();
+                    var custom = new LinkedHashMap<String, Long>();
+                    int count = in.readUnsignedByte();
+                    for (int i = 0; i < count; i++) {
+                        String person = in.readUTF();
+                        participants.add(person);
+                        if (in.readBoolean()) custom.put(person, in.readLong());
+                    }
+                    choices.put(row.expenseId, new Trip.Choice(excluded, method.isEmpty() ? null : Trip.Method.valueOf(method),
+                        payer, participants, custom, in.available() > 0 && in.readBoolean()));
+                }
+            }
+        }
+        return compose(trip, choices, categories);
+    }
+
+    private void saveTrip(Trip old, Trip next) throws Exception {
+        var core = base(next);
+        if (old == null || !core.equals(base(old)))
+            db.put("trip/" + next.id(), TripBook.encode(Collections.singletonList(core)));
+        var ids = new HashSet<>(next.choices().keySet());
+        ids.addAll(next.extras().categories().keySet());
+        if (old != null) {
+            ids.addAll(old.choices().keySet());
+            ids.addAll(old.extras().categories().keySet());
+        }
+        for (String id : ids) {
+            var choice = next.choices().get(id);
+            String category = next.extras().categories().get(id);
+            if (old != null && Objects.equals(choice, old.choices().get(id)) &&
+                Objects.equals(category, old.extras().categories().get(id))) continue;
+            if (choice == null && category == null) {
+                db.parts().clear(next.id(), id);
+                continue;
+            }
+            var bytes = new ByteArrayOutputStream();
+            try (var out = new DataOutputStream(bytes)) {
+                out.writeUTF(category == null ? "" : category);
+                out.writeBoolean(choice != null);
+                if (choice != null) {
+                    out.writeBoolean(choice.excluded());
+                    out.writeUTF(choice.method() == null ? "" : choice.method().name());
+                    out.writeUTF(choice.payer());
+                    out.writeByte(choice.participants().size());
+                    for (String person : choice.participants()) {
+                        out.writeUTF(person);
+                        boolean custom = choice.custom().containsKey(person);
+                        out.writeBoolean(custom);
+                        if (custom) out.writeLong(choice.custom().get(person));
+                    }
+                    out.writeBoolean(choice.percentage());
+                }
+            }
+            var row = new WorkbenchDatabase.OverrideRow();
+            row.tripId = next.id();
+            row.expenseId = id;
+            row.payload = DeviceSecrets.encrypt(DeviceSecrets.INBOX_KEY, bytes.toByteArray());
+            db.parts().save(row);
+        }
+    }
+
+    private void writeSections(WorkbenchData previous, WorkbenchData data) throws Exception {
+        if (previous == null || previous.inbox() != data.inbox())
+            db.put("inbox", Archive.encode(data.inbox()));
+        if (previous == null || previous.daily() != data.daily())
+            db.put("daily", data.daily().encode());
+        var old = new LinkedHashMap<String, Trip>();
+        if (previous != null) previous.trips().forEach(trip -> old.put(trip.id(), trip));
+        var oldOrder = new ArrayList<>(old.keySet());
+        var order = new ArrayList<String>();
+        for (var trip : data.trips()) {
+            order.add(trip.id());
+            var prior = old.remove(trip.id());
+            if (prior != trip) saveTrip(prior, trip);
+        }
+        for (String removed : old.keySet()) {
+            db.parts().clearTrip(removed);
+            db.parts().remove("trip/" + removed);
+        }
+        if (previous == null || !order.equals(oldOrder)) {
+            var bytes = new ByteArrayOutputStream();
+            try (var output = new DataOutputStream(bytes)) {
+                output.writeInt(order.size());
+                for (String id : order) output.writeUTF(id);
+            }
+            db.put("order", bytes.toByteArray());
+        }
+    }
+
+    private WorkbenchData write(WorkbenchData previous, WorkbenchData data) throws Exception {
+        data.validate();
+        db.runInTransaction(() -> {
+            writeSections(previous, data);
+            return data;
+        });
+        if (previous.inbox() != data.inbox()) inboxGeneration++;
+        generation++;
         return data;
     }
 }
