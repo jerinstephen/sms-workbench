@@ -1,0 +1,87 @@
+diff -urN a/app/build.gradle b/app/build.gradle
+--- a/app/build.gradle	2026-11-25 05:45:16.000000000 +0000
++++ b/app/build.gradle	2026-11-25 05:48:37.413009239 +0000
+@@ -6,8 +6,8 @@
+         applicationId 'app.smsworkbench.reports'
+         minSdk 26
+         targetSdk 35
+-        versionCode 39
+-        versionName '0.24.3'
++        versionCode 40
++        versionName '0.24.4'
+     }
+     compileOptions {
+         sourceCompatibility JavaVersion.VERSION_17
+diff -urN a/app/src/main/java/app/smsworkbench/Trip.java b/app/src/main/java/app/smsworkbench/Trip.java
+--- a/app/src/main/java/app/smsworkbench/Trip.java	2026-11-25 05:45:16.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/Trip.java	2026-11-25 05:48:37.412341652 +0000
+@@ -387,16 +387,36 @@
+         return result;
+     }
+ 
++    List<String> reportShares(Entry item) {
++        var selection = choice(item);
++        var participants = selection.participants().isEmpty() ? travelers : selection.participants();
++        long[] weights = selection.custom().isEmpty() ? extras.weights(item.id(), participants)
++            : participants.stream().mapToLong(selection.custom()::get).toArray();
++        boolean equal = Arrays.stream(weights).allMatch(weight -> weight == weights[0]);
++        if (equal && participants.size() == travelers.size()) return Collections.emptyList();
++        var percentages = PeopleSplit.apportioned(10000, weights);
++        var labels = new ArrayList<String>();
++        for (int i = 0; i < participants.size(); i++) {
++            String percent = BigDecimal.valueOf(percentages[i], 2).stripTrailingZeros().toPlainString();
++            labels.add(reportTraveler(participants.get(i)) + " " + percent + "%");
++        }
++        return labels;
++    }
++
+     String report(Summary summary) { return report(summary, DailyLedger.EMPTY); }
+ 
+     String report(Summary summary, DailyLedger catalog) {
+         var text = new StringBuilder(name).append("\n").append(dateRange()).append(" (").append(zone).append(")\n")
+             .append("SMS-detected expenses and manual entries · Unrecorded payments may be missing.\n\n")
+             .append(summary.included().size()).append(" included expenses · ").append(money(summary.total())).append("\n");
+-        summary.included().forEach(item -> text.append("\n").append(timestamp(item)).append(" | ").append(item.reportName())
++        summary.included().forEach(item -> {
++            text.append("\n").append(timestamp(item)).append(" | ").append(item.reportName())
+             .append(" | ").append(catalog.displayName(category(item))).append(" | ").append(method(item).label).append(" | ").append(money(netAmount(item)))
+             .append(item.isManual() ? " | Manual" : "")
+-            .append(extras.exchanges().containsKey(item.id()) ? " | " + extras.exchanges().get(item.id()).label() : ""));
++            .append(extras.exchanges().containsKey(item.id()) ? " | " + extras.exchanges().get(item.id()).label() : "");
++            var shares = reportShares(item);
++            if (!shares.isEmpty()) text.append("\n  Split: ").append(String.join(" · ", shares));
++        });
+         text.append("\n\nPurchases ").append(money(summary.purchases())).append(" · Refunds ")
+             .append(money(summary.refunded())).append(" · Net spending ").append(money(summary.total()));
+         text.append("\nSettlement currency INR");
+diff -urN a/app/src/main/java/app/smsworkbench/TripPdf.java b/app/src/main/java/app/smsworkbench/TripPdf.java
+--- a/app/src/main/java/app/smsworkbench/TripPdf.java	2026-11-25 05:45:16.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/TripPdf.java	2026-11-25 05:48:37.412482014 +0000
+@@ -43,7 +43,12 @@
+                     long net = trip.netAmount(item);
+                     String amount = Trip.money(net);
+                     if (net != item.amount()) amount += "\nRefund " + Trip.money(item.amount() - net);
++                    var shares = trip.reportShares(item);
+                     layout.row(trip.timestamp(item), name, catalog.displayName(trip.category(item)), trip.method(item).label, amount);
++                    if (!shares.isEmpty()) {
++                        layout.line("Split · " + item.reportName(), 10, INK, true);
++                        for (String share : shares) layout.line(share, 10, MUTED, false);
++                    }
+                 }
+                 if (summary.included().isEmpty()) layout.row("", "No included expenses", "", "", "");
+ 
+diff -urN a/checks/CoreCheck.java b/checks/CoreCheck.java
+--- a/checks/CoreCheck.java	2026-11-25 05:34:41.000000000 +0000
++++ b/checks/CoreCheck.java	2026-11-25 05:48:37.412667204 +0000
+@@ -407,6 +407,11 @@
+         if (!percentTrip.choice(upiItem).equals(percent) ||
+             percentTrip.shares(upiItem, percent).values().stream().mapToLong(Long::longValue).sum() != upiItem.amount())
+             throw new AssertionError("Percentage split must survive restore and reconcile to the paise.");
++        if (!percentTrip.reportShares(upiItem).get(2).endsWith("33.34%"))
++            throw new AssertionError("Export must display the saved percentage.");
++        var equalTrip = percentTrip.choose(upiItem, Trip.Choice.DEFAULT);
++        if (!equalTrip.reportShares(upiItem).isEmpty())
++            throw new AssertionError("Equal shares must omit export detail, including paise rounding.");
+         byte[] currentBook = TripBook.encode(List.of(trip));
+         byte[] versionFour = java.util.Arrays.copyOf(currentBook, currentBook.length - 4);
+         java.nio.ByteBuffer.wrap(versionFour).putInt(4);
