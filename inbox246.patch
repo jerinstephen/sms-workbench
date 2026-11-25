@@ -1,0 +1,215 @@
+diff -urN a/app/build.gradle b/app/build.gradle
+--- a/app/build.gradle	2026-11-25 06:03:51.000000000 +0000
++++ b/app/build.gradle	2026-11-25 06:42:58.972059320 +0000
+@@ -6,8 +6,8 @@
+         applicationId 'app.smsworkbench.reports'
+         minSdk 26
+         targetSdk 35
+-        versionCode 41
+-        versionName '0.24.5'
++        versionCode 42
++        versionName '0.24.6'
+     }
+     compileOptions {
+         sourceCompatibility JavaVersion.VERSION_17
+diff -urN a/app/src/main/java/app/smsworkbench/MainActivity.java b/app/src/main/java/app/smsworkbench/MainActivity.java
+--- a/app/src/main/java/app/smsworkbench/MainActivity.java	2026-11-25 06:11:43.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/MainActivity.java	2026-11-25 06:42:58.933598368 +0000
+@@ -79,6 +79,8 @@
+     private DailyLedger daily = DailyLedger.EMPTY;
+     private int SURFACE = Color.WHITE;
+     private boolean reloadAfterTrips;
++    private long beforeTrips;
++    private long inboxBeforeTrips;
+     private ModelSettings models;
+     private String threadSender;
+     private String phoneRegion;
+@@ -273,6 +275,8 @@
+         tab.setOnClickListener(view -> {
+             if ("Trips".equals(destination)) {
+                 if (busy) { toast("Please wait for the current change to finish."); return; }
++                beforeTrips = WorkbenchStore.revision();
++                inboxBeforeTrips = WorkbenchStore.inboxRevision();
+                 reloadAfterTrips = true;
+                 startActivity(new Intent(this, TripActivity.class));
+                 return;
+@@ -302,6 +306,21 @@
+         menu.show();
+     }
+ 
++    private void inboxIcon(LinearLayout host, int drawable, String label, boolean selected, Runnable action) {
++        var icon = new ImageButton(this);
++        icon.setImageResource(drawable);
++        icon.setColorFilter(selected ? PINE : INK);
++        icon.setBackground(touchShape(selected ? PALE : SURFACE, 12));
++        icon.setScaleType(ImageView.ScaleType.CENTER);
++        icon.setContentDescription(label);
++        icon.setTooltipText(label);
++        icon.setSelected(selected);
++        icon.setOnClickListener(view -> action.run());
++        var placed = new LinearLayout.LayoutParams(dp(48), dp(48));
++        placed.setMarginStart(dp(2));
++        host.addView(icon, placed);
++    }
++
+     private void inbox() {
+         if (!archiveReady) {
+             var loading = card(content, SURFACE);
+@@ -313,31 +332,36 @@
+             text(welcome, "Organize your texts", 24, Color.WHITE, true);
+             text(welcome, "Import messages from your phone to sort, search and track them on this device.", 15, ON_DEEP, false);
+             control(welcome, canReadSms() ? "Refresh from phone" : "Connect phone SMS", true, "mint", this::connectSms);
+-            button(content, "Import SMS XML", () -> choose(IMPORT, false));
+-            button(content, "Try sample data", this::openDemo);
+-            button(content, "New SMS", () -> composeSms(""));
++            var shortcuts = new LinearLayout(this);
++            content.addView(shortcuts);
++            inboxIcon(shortcuts, R.drawable.nav_backup, "Import SMS XML", false, () -> choose(IMPORT, false));
++            inboxIcon(shortcuts, R.drawable.nav_spending, "Try sample data", false, this::openDemo);
++            inboxIcon(shortcuts, R.drawable.trip_edit, "New SMS", false, () -> composeSms(""));
+             return;
+         }
++        var toolbar = new LinearLayout(this);
++        toolbar.setGravity(Gravity.CENTER_VERTICAL);
++        content.addView(toolbar);
+         if (threadSender != null) {
+-            var thread = card(content, SURFACE);
+-            text(thread, senderName(threadSender), 21, INK, true);
++            inboxIcon(toolbar, R.drawable.trip_back, "Back to inbox", false, this::closeConversation);
++            var name = text(toolbar, senderName(threadSender), 17, INK, true);
++            name.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+             if (android.telephony.PhoneNumberUtils.isGlobalPhoneNumber(threadSender)) {
+-                control(thread, "Reply in SMS app", true, "normal", () -> composeSms(threadSender));
++                inboxIcon(toolbar, R.drawable.trip_edit, "Reply in SMS app", false, () -> composeSms(threadSender));
+             }
+-            button(thread, grouped ? "Back to conversations" : "Back to all messages", this::closeConversation);
+         } else {
+-            var actions = new LinearLayout(this);
+-            actions.setGravity(Gravity.CENTER_VERTICAL);
+-            content.addView(actions);
+-            inboxCount = text(actions, inboxCountText(), 14, MUTED, false);
++            inboxCount = text(toolbar, inboxCountText(), 13, MUTED, false);
+             inboxCount.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+-            control(actions, "+ New SMS", true, "chip", () -> composeSms(""));
+-            var modes = new LinearLayout(this);
+-            content.addView(modes);
+-            var list = splitControl(modes, "Messages", !grouped, () -> changeInboxView(false));
+-            var conversations = splitControl(modes, "Conversations", grouped, () -> changeInboxView(true));
+-            list.setSelected(!grouped);
+-            conversations.setSelected(grouped);
++            inboxIcon(toolbar, grouped ? R.drawable.inbox_list : R.drawable.trip_people,
++                grouped ? "Show messages" : "Show conversations", grouped, () -> changeInboxView(!grouped));
++            inboxIcon(toolbar, R.drawable.trip_edit, "New SMS", false, () -> composeSms(""));
++        }
++        if (!selecting) {
++            int filters = inboxFilter.activeCount();
++            inboxIcon(toolbar, R.drawable.inbox_filter, filters == 0 ? "Advanced filters" : "Filters (" + filters + ")",
++                filters > 0, this::showInboxFilters);
++            if (!grouped || threadSender != null)
++                inboxIcon(toolbar, R.drawable.inbox_select, "Select messages", false, () -> { selecting = true; render(); });
+         }
+ 
+         if (selecting) {
+@@ -352,15 +376,6 @@
+             selection.addView(selectedActions);
+             copySelected = splitControl(selectedActions, "Copy selected", true, this::copySelectedMessages);
+             deleteSelected = splitControl(selectedActions, "Delete selected", false, this::confirmDelete);
+-        } else {
+-            var actions = new LinearLayout(this);
+-            content.addView(actions);
+-            int filters = inboxFilter.activeCount();
+-            splitControl(actions, filters == 0 ? "Advanced filters" : "Filters (" + filters + ")",
+-                filters > 0, this::showInboxFilters);
+-            if (!grouped || threadSender != null) {
+-                splitControl(actions, "Select messages", false, () -> { selecting = true; render(); });
+-            }
+         }
+ 
+         var searchRow = new LinearLayout(this);
+@@ -370,14 +385,14 @@
+         var search = new EditText(this);
+         search.setSingleLine();
+         search.setInputType(InputType.TYPE_CLASS_TEXT);
+-        search.setHint("Search messages, names or numbers");
++        search.setHint("Search inbox");
+         search.setText(query);
+         search.setTextSize(15);
+         search.setTextColor(INK);
+         search.setHintTextColor(MUTED);
+         search.setBackgroundColor(Color.TRANSPARENT);
+         search.setPadding(dp(14), 0, dp(10), 0);
+-        search.setMinHeight(dp(52));
++        search.setMinHeight(dp(48));
+         searchRow.addView(search, new LinearLayout.LayoutParams(0, -2, 1));
+         var clear = control(searchRow, "×", false, "chip", () -> search.setText(""));
+         clear.setContentDescription("Clear search");
+@@ -2594,7 +2609,14 @@
+         super.onStart();
+         if (reloadAfterTrips && !busy && !demo) {
+             reloadAfterTrips = false;
+-            run(() -> new InboxData(store.read()), result -> { setInbox(result); render(); scheduleRecentSms(); });
++            if (beforeTrips != WorkbenchStore.revision()) {
++                boolean inboxChanged = inboxBeforeTrips != WorkbenchStore.inboxRevision();
++                run(() -> new InboxData(store.read()), result -> {
++                    setInbox(result);
++                    if (!"Inbox".equals(page) || inboxChanged) render();
++                    scheduleRecentSms();
++                });
++            }
+         }
+         inboxForeground = true;
+         refreshContacts();
+@@ -2672,7 +2694,7 @@
+ 
+     @Override protected void onRestart() {
+         super.onRestart();
+-        if (archiveReady) render();
++        if (archiveReady && !reloadAfterTrips) render();
+     }
+ 
+     @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] grants) {
+diff -urN a/app/src/main/java/app/smsworkbench/WorkbenchStore.java b/app/src/main/java/app/smsworkbench/WorkbenchStore.java
+--- a/app/src/main/java/app/smsworkbench/WorkbenchStore.java	2026-11-25 06:03:51.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/WorkbenchStore.java	2026-11-25 06:42:58.928597804 +0000
+@@ -8,7 +8,11 @@
+ final class WorkbenchStore {
+     private static final Object LOCK = new Object();
+     // All store instances serialize writes under LOCK. A successful write invalidates other snapshots.
+-    private static long generation;
++    private static volatile long generation;
++    private static volatile long inboxGeneration;
++
++    static long revision() { return generation; }
++    static long inboxRevision() { return inboxGeneration; }
+     private List<Ledger.Message> indexedSource;
+     private Map<String, Ledger.Message> indexedMessages;
+     private Archive.State indexedState;
+@@ -288,6 +292,7 @@
+             writeSections(previous, data);
+             return data;
+         });
++        if (previous.inbox() != data.inbox()) inboxGeneration++;
+         generation++;
+         return data;
+     }
+diff -urN a/app/src/main/res/drawable/inbox_filter.xml b/app/src/main/res/drawable/inbox_filter.xml
+--- a/app/src/main/res/drawable/inbox_filter.xml	1970-01-01 00:00:00.000000000 +0000
++++ b/app/src/main/res/drawable/inbox_filter.xml	2026-11-25 06:42:58.966399633 +0000
+@@ -0,0 +1,3 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
++    <path android:pathData="M3,5H21L14,13V19L10,21V13Z" android:strokeColor="#FF000000" android:strokeWidth="1.6" android:strokeLineCap="round" android:strokeLineJoin="round" />
++</vector>
+diff -urN a/app/src/main/res/drawable/inbox_list.xml b/app/src/main/res/drawable/inbox_list.xml
+--- a/app/src/main/res/drawable/inbox_list.xml	1970-01-01 00:00:00.000000000 +0000
++++ b/app/src/main/res/drawable/inbox_list.xml	2026-11-25 06:42:58.966242266 +0000
+@@ -0,0 +1,3 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
++    <path android:pathData="M4,6H20M4,12H20M4,18H20" android:strokeColor="#FF000000" android:strokeWidth="1.6" android:strokeLineCap="round" android:strokeLineJoin="round" />
++</vector>
+diff -urN a/app/src/main/res/drawable/inbox_select.xml b/app/src/main/res/drawable/inbox_select.xml
+--- a/app/src/main/res/drawable/inbox_select.xml	1970-01-01 00:00:00.000000000 +0000
++++ b/app/src/main/res/drawable/inbox_select.xml	2026-11-25 06:42:58.966438802 +0000
+@@ -0,0 +1,3 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
++    <path android:pathData="M5,4H19Q20,4 20,5V19Q20,20 19,20H5Q4,20 4,19V5Q4,4 5,4ZM8,12L11,15L16,9" android:strokeColor="#FF000000" android:strokeWidth="1.6" android:strokeLineCap="round" android:strokeLineJoin="round" />
++</vector>
