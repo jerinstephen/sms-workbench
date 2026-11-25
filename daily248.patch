@@ -1,0 +1,394 @@
+diff -urN '--exclude=README.md' a/app/build.gradle b/app/build.gradle
+--- a/app/build.gradle	2026-11-25 11:53:09.000000000 +0000
++++ b/app/build.gradle	2026-11-25 12:25:50.305247667 +0000
+@@ -6,8 +6,8 @@
+         applicationId 'app.smsworkbench.reports'
+         minSdk 26
+         targetSdk 35
+-        versionCode 43
+-        versionName '0.24.7'
++        versionCode 44
++        versionName '0.24.8'
+     }
+     compileOptions {
+         sourceCompatibility JavaVersion.VERSION_17
+diff -urN '--exclude=README.md' a/app/src/main/java/app/smsworkbench/BankBalances.java b/app/src/main/java/app/smsworkbench/BankBalances.java
+--- a/app/src/main/java/app/smsworkbench/BankBalances.java	1970-01-01 00:00:00.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/BankBalances.java	2026-11-25 12:26:20.072620241 +0000
+@@ -0,0 +1,55 @@
++package app.smsworkbench;
++
++import java.math.BigDecimal;
++import java.util.*;
++import java.util.regex.Pattern;
++
++final class BankBalances {
++    record Snapshot(String bank, String account, BigDecimal amount, long received) {}
++    private static final Pattern SENDER = Pattern.compile("^(?:[A-Z]{2}-)?([A-Z]{3,9})(?:-[A-Z])?$");
++    private record Account(String bank, String suffix) {}
++
++    private static String bankName(String sender) {
++        return switch (sender) {
++            case "HDFCBK", "HDFCBANK" -> "HDFC Bank";
++            case "KOTAKB", "KOTAK" -> "Kotak Mahindra Bank";
++            case "SBIINB", "SBIPSG" -> "State Bank of India";
++            case "ICICIB", "ICICIBANK" -> "ICICI Bank";
++            case "AXISBK", "AXISBANK" -> "Axis Bank";
++            default -> null;
++        };
++    }
++
++    private static final Pattern ACCOUNT = Pattern.compile(
++        "(?i)\\b(?:a/c|acct|account)(?:\\s+(?:no\\.?|number|ending(?: in)?))?\\s*[:#-]?\\s*[x* -]*(\\d{3,19})(?!\\d)");
++    private static final Pattern CARD_LIMIT = Pattern.compile("(?i)\\b(?:credit (?:card|limit)|available credit|cc ending)\\b");
++    private static final Pattern BALANCE = Pattern.compile(
++        "(?i)\\b(?:avl|avail(?:able)?)\\.?\\s*(?:a/c\\s*|account\\s*)?bal(?:ance)?\\.?\\s*(?:is\\s+)?[:=]?\\s*(?:₹|INR|Rs\\.?)\\s*(-?\\d[\\d,]*(?:\\.\\d{1,2})?)(?![\\d.])");
++
++    static List<Snapshot> latest(Iterable<Ledger.Message> messages) {
++        var snapshots = new HashMap<Account, Snapshot>();
++        for (var item : messages) {
++            if (item.type != 1 || item.toll) continue;
++            var sender = SENDER.matcher(item.sender.trim().toUpperCase(Locale.ROOT));
++            if (!sender.matches()) continue;
++            String bank = bankName(sender.group(1));
++            if (bank == null || CARD_LIMIT.matcher(item.body).find() || OtpCode.isOtp(item.body)) continue;
++            var amount = BALANCE.matcher(item.body);
++            if (!amount.find()) continue;
++            var value = new BigDecimal(amount.group(1).replace(",", ""));
++            var account = ACCOUNT.matcher(item.body);
++            String suffix = "";
++            if (account.find()) {
++                String digits = account.group(1);
++                suffix = digits.substring(Math.max(0, digits.length() - 4));
++            }
++            var key = new Account(bank, suffix);
++            var known = snapshots.get(key);
++            if (known == null || item.date > known.received())
++                snapshots.put(key, new Snapshot(bank, suffix, value, item.date));
++        }
++        var result = new ArrayList<>(snapshots.values());
++        result.sort(Comparator.comparing(Snapshot::bank).thenComparing(Snapshot::account));
++        return result;
++    }
++}
+diff -urN '--exclude=README.md' a/app/src/main/java/app/smsworkbench/MainActivity.java b/app/src/main/java/app/smsworkbench/MainActivity.java
+--- a/app/src/main/java/app/smsworkbench/MainActivity.java	2026-11-25 11:53:09.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/MainActivity.java	2026-11-25 12:26:20.077553652 +0000
+@@ -39,9 +39,9 @@
+ 
+ public final class MainActivity extends GateActivity {
+     static final String TAB_EXTRA = "app.smsworkbench.tab";
+-    static final String[] TABS = {"Inbox", "Offers", "Spending", "Trips", "Backup", "Settings"};
+-    static final int[] TAB_ICONS = {R.drawable.nav_inbox, R.drawable.nav_offers, R.drawable.nav_spending, R.drawable.nav_trips,
+-        R.drawable.nav_backup, R.drawable.nav_settings};
++    static final String[] TABS = {"Inbox", "Offers", "Spending", "Daily", "Trips", "Settings"};
++    static final int[] TAB_ICONS = {R.drawable.nav_inbox, R.drawable.nav_offers, R.drawable.nav_spending, R.drawable.trip_date,
++        R.drawable.nav_trips, R.drawable.nav_settings};
+     private static final DateTimeFormatter MESSAGE_DATE = DateTimeFormatter.ofPattern("dd MMM");
+     private static final DateTimeFormatter MONTH_TITLE = DateTimeFormatter.ofPattern("MMMM yyyy");
+     private static final DateTimeFormatter MONTH_SHORT = DateTimeFormatter.ofPattern("MMM");
+@@ -72,6 +72,7 @@
+     private final ZoneId zone = ZoneId.systemDefault();
+     private List<Ledger.Message> messages = new ArrayList<>();
+     private Map<YearMonth, Map<String, BigDecimal>> spendingByMonth = Collections.emptyMap();
++    private List<BankBalances.Snapshot> bankBalances = Collections.emptyList();
+     private Map<YearMonth, MonthAnalytics> analytics = Collections.emptyMap();
+     private WorkbenchStore store;
+     private FinanceAdjustments adjustments = FinanceAdjustments.EMPTY;
+@@ -164,6 +165,7 @@
+             return true;
+         }
+         String tab = intent.getStringExtra(TAB_EXTRA);
++        if ("Backup".equals(tab)) { page = "Backup"; return true; }
+         if (tab == null || "Trips".equals(tab) || !Arrays.asList(TABS).contains(tab)) return false;
+         page = tab;
+         return true;
+@@ -175,7 +177,7 @@
+ 
+     private void render() {
+         String destination = page + (messagePage() ? Objects.toString(threadSender, "")
+-            : "Spending".equals(page) ? month.toString() : "");
++            : ("Spending".equals(page) || "Daily".equals(page)) ? month.toString() : "");
+         int previousY = currentScroll != null && destination.equals(renderedDestination) ? currentScroll.getScrollY() : 0;
+         renderedDestination = destination;
+         inboxRows = null;
+@@ -232,6 +234,7 @@
+         wrapper.addView(content, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+         switch (page) {
+             case "Spending": spending(); break;
++            case "Daily": dailyMonitor(); break;
+             case "Settings": workbenchSettings(); break;
+             case "Backup": backup(); break;
+             default: inbox();
+@@ -249,7 +252,7 @@
+     }
+ 
+     private void navigationTab(LinearLayout navigation, String destination, int iconResource) {
+-        boolean selected = page.equals(destination);
++        boolean selected = page.equals(destination) || ("Backup".equals(page) && "Settings".equals(destination));
+         var tab = column();
+         tab.setGravity(Gravity.CENTER);
+         tab.setMinimumHeight(dp(60));
+@@ -295,7 +298,7 @@
+                 page = destination;
+                 visible = RECENT_MESSAGES;
+                 render();
+-                if (messagePage()) scheduleRecentSms();
++                if (messagePage() || "Daily".equals(page)) scheduleRecentSms();
+             }
+         });
+     }
+@@ -910,7 +913,8 @@
+     }
+ 
+     @Override public void onBackPressed() {
+-        if (messagePage() && selecting) {
++        if ("Backup".equals(page)) { page = "Settings"; render(); }
++        else if (messagePage() && selecting) {
+             clearSelection();
+             render();
+         } else if (messagePage() && threadSender != null) {
+@@ -971,18 +975,96 @@
+         });
+     }
+ 
+-    private void spending() {
+-        var totals = spendingByMonth.getOrDefault(month, Collections.emptyMap());
+-        var selected = analytics.getOrDefault(month, new MonthAnalytics());
+-        var summary = card(content, DEEP);
++    private void monthNavigation(LinearLayout panel) {
+         var controls = new LinearLayout(this);
+         controls.setGravity(Gravity.CENTER_VERTICAL);
+-        summary.addView(controls);
++        panel.addView(controls);
+         monthButton(controls, "‹", "Previous month", -1);
+-        TextView monthTitle = text(controls, month.format(MONTH_TITLE), 16, ON_DEEP, true);
+-        monthTitle.setGravity(Gravity.CENTER);
+-        monthTitle.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
++        var title = text(controls, month.format(MONTH_TITLE), 17, ON_DEEP, true);
++        title.setGravity(Gravity.CENTER);
++        title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+         monthButton(controls, "›", "Next month", 1).setEnabled(month.isBefore(YearMonth.now(zone)));
++    }
++
++    private void dailyMonitor() {
++        var summary = card(content, DEEP);
++        monthNavigation(summary);
++        var data = analytics.getOrDefault(month, new MonthAnalytics());
++        text(summary, money(data.total.expenses), 32, Color.WHITE, true);
++        text(summary, "SMS-detected spending · " + data.expenseByDay.size() + " days with spending", 13, ON_DEEP, false);
++
++        var bank = card(content, SURFACE);
++        text(bank, "Bank balances", 20, INK, true);
++        text(bank, "Latest available balances reported by SMS. Check your bank for live balances.", 13, MUTED, false);
++        if (bankBalances.isEmpty()) text(bank, "No supported balance SMS found.", 14, MUTED, false);
++        for (var balance : bankBalances) {
++            var account = card(bank, PALE);
++            String suffix = balance.account().isEmpty() ? " · Account unspecified" : " · •••• " + balance.account();
++            text(account, balance.bank() + suffix, 14, INK, true);
++            text(account, money(balance.amount()), 23, INK, true);
++            text(account, "SMS received " + DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm")
++                .format(Instant.ofEpochMilli(balance.received()).atZone(zone)), 12, MUTED, false);
++        }
++
++        var days = card(content, SURFACE);
++        text(days, "Day by day", 20, INK, true);
++        var today = LocalDate.now(zone);
++        int latest = month.equals(YearMonth.from(today)) ? today.getDayOfMonth() : month.lengthOfMonth();
++        for (int number = latest; number >= 1; number--) {
++            var day = month.atDay(number);
++            var amount = data.expenseByDay.getOrDefault(number, BigDecimal.ZERO);
++            var row = financeRow(days, day.format(DateTimeFormatter.ofPattern("EEE, d MMM")),
++                amount.signum() == 0 ? "No detected spending" : "View expenses", money(amount));
++            if (amount.signum() > 0) row.setOnClickListener(view -> dailyScreen().results(
++                new DailyLedger.Query("", day, day, null, null, null, "", ""), 0));
++        }
++    }
++
++    private LinearLayout financeRow(LinearLayout host, String title, String detail, String amount) {
++        var row = new LinearLayout(this);
++        row.setGravity(Gravity.CENTER_VERTICAL);
++        row.setPadding(dp(8), dp(6), dp(8), dp(6));
++        row.setMinimumHeight(dp(52));
++        row.setBackground(touchShape(SURFACE, 10));
++        host.addView(row);
++        var labels = column();
++        row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
++        text(labels, title, 15, INK, true);
++        text(labels, detail, 12, MUTED, false);
++        var value = text(row, amount, 15, INK, true);
++        value.setPadding(dp(8), 0, 0, 0);
++        return row;
++    }
++
++    private void monthlyStatistics(SpendingReport report) {
++        var panel = column();
++        panel.setPadding(dp(16), dp(8), dp(16), dp(12));
++        var scroll = new ScrollView(this);
++        scroll.addView(panel);
++        text(panel, money(report.total), 27, INK, true);
++        text(panel, "Personal spending · " + month.format(MONTH_TITLE), 14, MUTED, false);
++        int totalCount = report.count();
++        if (totalCount > 0) financeRow(panel, "Average expense", totalCount + " detected expenses",
++            money(report.total.divide(BigDecimal.valueOf(totalCount), 2, java.math.RoundingMode.HALF_UP)));
++        if (report.previousTotal != null) {
++            var change = report.total.subtract(report.previousTotal);
++            financeRow(panel, "Change from " + month.minusMonths(1).format(MONTH_TITLE),
++                "SMS coverage may differ", (change.signum() < 0 ? "−" : "+") + money(change.abs()));
++        }
++        for (var entry : report.ranked) {
++            int count = report.counts.getOrDefault(entry.getKey(), 0);
++            financeRow(panel, daily.displayName(entry.getKey()), count + " expenses · "
++                + SpendingReport.percent(entry.getValue(), report.total), money(entry.getValue()));
++        }
++        new AlertDialog.Builder(this).setTitle("Monthly spending").setView(scroll)
++            .setPositiveButton("Done", null).show();
++    }
++
++    private void spending() {
++        var totals = spendingByMonth.getOrDefault(month, Collections.emptyMap());
++        var selected = analytics.getOrDefault(month, new MonthAnalytics());
++        var summary = card(content, DEEP);
++        monthNavigation(summary);
+         text(summary, "Personal spending", 14, ON_DEEP, false);
+         text(summary, money(Ledger.total(totals)), 36, Color.WHITE, true);
+         var metrics = new LinearLayout(this);
+@@ -990,8 +1072,11 @@
+         summary.addView(metrics);
+         cashFlowMetric(metrics, "Identified income", selected.total.income);
+         cashFlowMetric(metrics, "Net flow", selected.total.incoming.subtract(selected.total.expenses));
+-        text(summary, "Cash outflow  " + money(selected.total.expenses), 13, ON_DEEP, false);
+-        text(summary, "Other incoming credits  " + money(selected.total.otherCredits()), 13, ON_DEEP, false);
++        var movement = new LinearLayout(this);
++        movement.setBaselineAligned(false);
++        summary.addView(movement);
++        cashFlowMetric(movement, "Cash outflow", selected.total.expenses);
++        cashFlowMetric(movement, "Other credits", selected.total.otherCredits());
+         if (selected.total.repayments.signum() > 0) {
+             text(summary, "Confirmed SMS repayments  " + money(selected.total.repayments), 13, ON_DEEP, false);
+         }
+@@ -1033,8 +1118,7 @@
+         text(report, "Expense report", 19, INK, true);
+         text(report, "View the numbers on your phone or share totals and counts with ChatGPT.", 14, MUTED, false);
+         String prompt = snapshot.prompt();
+-        button(report, "View monthly statistics", () -> new AlertDialog.Builder(this)
+-            .setTitle("Monthly spending statistics").setMessage(snapshot.stats()).setPositiveButton("Done", null).show());
++        button(report, "View monthly statistics", () -> monthlyStatistics(snapshot));
+         control(report, "Open in ChatGPT", !models.preferServer(), "normal", () -> new AlertDialog.Builder(this)
+             .setTitle("Review spending summary").setMessage(prompt).setNegativeButton("Cancel", null)
+             .setNeutralButton("Copy", (dialog, which) -> { copySummary(prompt); toast("Summary copied."); })
+@@ -1300,6 +1384,7 @@
+     }
+ 
+     private void workbenchSettings() {
++        button(content, "Backup and restore", () -> { page = "Backup"; render(); });
+         button(content, "Manage categories", () -> dailyScreen().manageCategories());
+         button(content, "Workbench PIN lock", this::configureLock);
+         var ai = card(content, SURFACE);
+@@ -2564,6 +2649,7 @@
+     }
+ 
+     private void backup() {
++        button(content, "Back to Settings", () -> { page = "Settings"; render(); });
+         var vault = card(content, DEEP);
+         text(vault, "Encrypted backup", 23, Color.WHITE, true);
+         text(vault, "Save a passphrase-protected file to Google Drive or local storage.", 15, ON_DEEP, false);
+@@ -2661,13 +2747,13 @@
+ 
+     private void scheduleRecentSms() {
+         mainHandler.removeCallbacks(refreshRecent);
+-        if (inboxForeground && archiveReady && !demo && canReadSms() && messagePage()) {
++        if (inboxForeground && archiveReady && !demo && canReadSms() && (messagePage() || "Daily".equals(page))) {
+             mainHandler.postDelayed(refreshRecent, 350);
+         }
+     }
+ 
+     private void refreshRecentSms() {
+-        if (!inboxForeground || !archiveReady || demo || !canReadSms() || !messagePage()) return;
++        if (!inboxForeground || !archiveReady || demo || !canReadSms() || (!messagePage() && !"Daily".equals(page))) return;
+         if (busy) {
+             scheduleRecentSms();
+             return;
+@@ -2693,6 +2779,7 @@
+         }, updated -> {
+             if (updated == null || demo) return;
+             setInbox(updated);
++            if ("Daily".equals(page)) { render(); return; }
+             if (!messagePage()) return;
+             if (inboxRows == null) render();
+             else {
+@@ -2773,6 +2860,7 @@
+         final Set<String> deleted;
+         final Map<YearMonth, Map<String, BigDecimal>> totals;
+         final Map<YearMonth, MonthAnalytics> analytics;
++        final List<BankBalances.Snapshot> balances;
+         final FinanceAdjustments adjusted;
+         final DailyLedger finance;
+ 
+@@ -2795,6 +2883,7 @@
+             this.finance = finance;
+             this.totals = Ledger.monthlyTotals(items, zone, adjusted);
+             this.analytics = MonthAnalytics.index(items, zone, adjusted);
++            this.balances = BankBalances.latest(items);
+         }
+     }
+ 
+@@ -2823,6 +2912,7 @@
+         deletedMessages = data.deleted;
+         spendingByMonth = data.totals;
+         analytics = data.analytics;
++        bankBalances = data.balances;
+         adjustments = data.adjusted;
+         daily = data.finance;
+         if (!demo) {
+diff -urN '--exclude=README.md' a/app/src/main/java/app/smsworkbench/MonthAnalytics.java b/app/src/main/java/app/smsworkbench/MonthAnalytics.java
+--- a/app/src/main/java/app/smsworkbench/MonthAnalytics.java	2026-11-24 07:06:41.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/MonthAnalytics.java	2026-11-25 12:25:50.297505249 +0000
+@@ -27,6 +27,7 @@
+     final Flow[] weeks = {new Flow(), new Flow(), new Flow(), new Flow(), new Flow()};
+     final Map<String, Integer> inboxCounts = new TreeMap<>();
+     final Map<String, BigDecimal> incomingSources = new TreeMap<>();
++    final Map<Integer, BigDecimal> expenseByDay = new TreeMap<>();
+     int messages;
+ 
+     static Map<YearMonth, MonthAnalytics> index(Iterable<Ledger.Message> messages, ZoneId zone) {
+@@ -44,15 +45,17 @@
+                 && item.transaction().kind == FinanceSms.Kind.CREDIT && matched.contains(CategoryReview.fingerprint(item));
+             boolean includeCredit = !repayment || counted.add(CategoryReview.fingerprint(item));
+             result.computeIfAbsent(YearMonth.from(date), key -> new MonthAnalytics())
+-                .add(item, (date.getDayOfMonth() - 1) / 7, repayment, includeCredit, adjustments.expense(item));
++                .add(item, date.getDayOfMonth(), repayment, includeCredit, adjustments.expense(item));
+         }
+         return result;
+     }
+ 
+-    private void add(Ledger.Message item, int week, boolean repayment, boolean includeCredit, BigDecimal expense) {
++    private void add(Ledger.Message item, int day, boolean repayment, boolean includeCredit, BigDecimal expense) {
++        int week = (day - 1) / 7;
+         messages++;
+         inboxCounts.merge(Ledger.label(item), 1, Integer::sum);
+         if (expense != null) {
++            expenseByDay.merge(day, expense, BigDecimal::add);
+             total.expenses = total.expenses.add(expense);
+             weeks[week].expenses = weeks[week].expenses.add(expense);
+         }
+diff -urN '--exclude=README.md' a/checks/CoreCheck.java b/checks/CoreCheck.java
+--- a/checks/CoreCheck.java	2026-11-25 11:53:29.000000000 +0000
++++ b/checks/CoreCheck.java	2026-11-25 12:26:35.740760960 +0000
+@@ -11,6 +11,16 @@
+ 
+ public final class CoreCheck {
+     public static void main(String[] args) throws Exception {
++        var balances = BankBalances.latest(java.util.Arrays.asList(
++            new Ledger.Message("VM-HDFCBK-S", "A/c XX1234 Avl Bal: INR 1,000.50", 3, 1, false),
++            new Ledger.Message("AX-HDFCBK", "A/c XX1234 Avl Bal INR 500", 1, 1, false),
++            new Ledger.Message("VM-KOTAKB", "Account XX9876 Available balance is Rs. 2,500", 4, 1, false),
++            new Ledger.Message("VM-HDFCBK", "Credit card X1234 Avl Bal INR 90000", 5, 1, false),
++            new Ledger.Message("1234567890", "HDFC account XX1234 Avl Bal INR 99999", 6, 1, false)));
++        if (balances.size() != 2 || balances.get(0).received() != 3 || !balances.get(0).account().equals("1234")
++                || !balances.get(0).amount().toPlainString().equals("1000.50")
++                || !balances.get(1).amount().toPlainString().equals("2500"))
++            throw new AssertionError("Latest bank balance, sender filtering or card exclusion failed.");
+         if (!"Promotions".equals(Ledger.label(new Ledger.Message("SHOP", "Weekend offers and coupons", 1, 1, false)))
+                 || !"OTP".equals(Ledger.label(new Ledger.Message("SHOP", "Your OTP is 839214. See our offers.", 1, 1, false))))
+             throw new AssertionError("Offer classification must recognize plurals and preserve OTP precedence.");
