@@ -2,16 +2,29 @@
 
 Android 8.0+ preview of an SMS organizer and spending dashboard for Indian bank and UPI alerts. Version 0.16.0 updates the 0.4.x through 0.15.0 builds in place. These builds install alongside previews older than 0.4.0. Export an encrypted backup in the previous preview and restore it in 0.4.0 to migrate messages and stars. Re-enable any SMS, contacts or notification permissions you want in the new app. To move messages and stars from the original preview, export an encrypted backup there and restore it here.
 
+## Downloads
+
+**Latest Android preview: 0.24.5 (build 41)** · November 25, 2026 · Android 8.0+
+
+| Download | File |
+| --- | --- |
+| Android APK | [SMS-Workbench-0.24.5.apk](https://chatgpt.com/library?file_id=libfile_6017872ef94c8191ae4fd15b08cae745&account_id=personal) |
+| Matching source archive | [SMS-Workbench-0.24.5-Source.zip](https://chatgpt.com/library?file_id=libfile_03ec7321f44c8191a57c06a312ff9a65&account_id=personal) |
+
+Open the file in ChatGPT Library and select **Download**. Access follows the file's Library permissions.
+
+The checked-in source on `main` is 0.16.0. Use the source archive above for the code that matches the 0.24.5 APK.
+
 ## Try the preview
 
-1. Install the preview APK on an Android device.
+1. Download the APK from [Downloads](#downloads) and install it on an Android device.
 2. In **Inbox**, tap **Connect phone SMS**, review the explanation, and allow Android's SMS permission. Workbench copies received and sent SMS into its private inbox. Use **Refresh from phone** to pick up more texts. Repeated syncs merge duplicates and preserve stars. Copies you already imported stay in the Workbench archive if you later revoke the permission or delete the originals.
 3. Tap **Try sample data** to explore the charts without connecting your phone inbox. If Android blocks SMS permission, use **Backup → Import SMS XML** and select a compatible XML export. The importer accepts SMS Backup & Restore-style files with an `smses` root and `sms` entries containing `address`, `body`, `type` (received 1 or sent 2), and `date` (epoch milliseconds). The file limit is 32 MiB and the inbox limit is 100,000 messages.
 4. Open **Spending** for a six-month chart and category bars with INR amounts and shares. Tap a month in the chart or use the arrows to change periods. **Open in ChatGPT** shows the exact text first. Workbench hands it to the official Android app if it accepts shared text. Otherwise it copies the summary and opens the app or ChatGPT in your browser so you can paste it. This uses the ChatGPT session you already have. Workbench does not request ChatGPT credentials.
 
 The preview works alongside your existing SMS app. The phone connection is read-only and covers SMS, contents of the same Android profile, and user-initiated refreshes. Android 10+ treats READ_SMS as hard restricted, so the device and installer must permit the user to grant it. This APK is a personal sideload preview. A Play Store release would need an eligible SMS permission use case and review.
 
-For a developer-managed device, a standard Android SDK install is `adb install -r SMS-Workbench-Preview.apk`. Open Workbench and grant SMS access through the in-app flow after installation. Device or work-profile policy can still block it. A Microsoft SMS Organizer backup is compatible only if it contains the supported XML format. No migration from Microsoft's private Drive backup format is included.
+For a developer-managed device, a standard Android SDK install is `adb install -r SMS-Workbench-0.24.5.apk`. Open Workbench and grant SMS access through the in-app flow after installation. Device or work-profile policy can still block it. A Microsoft SMS Organizer backup is compatible only if it contains the supported XML format. No migration from Microsoft's private Drive backup format is included.
 
 ## Contacts and spending reports
 
