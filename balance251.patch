@@ -1,0 +1,434 @@
+diff -urN '--exclude=README.md' a/app/build.gradle b/app/build.gradle
+--- a/app/build.gradle	2026-11-25 12:46:52.000000000 +0000
++++ b/app/build.gradle	2026-11-25 12:59:42.373407577 +0000
+@@ -6,8 +6,8 @@
+         applicationId 'app.smsworkbench.reports'
+         minSdk 26
+         targetSdk 35
+-        versionCode 46
+-        versionName '0.25.0'
++        versionCode 47
++        versionName '0.25.1'
+     }
+     compileOptions {
+         sourceCompatibility JavaVersion.VERSION_17
+diff -urN '--exclude=README.md' a/app/src/main/java/app/smsworkbench/BalanceChart.java b/app/src/main/java/app/smsworkbench/BalanceChart.java
+--- a/app/src/main/java/app/smsworkbench/BalanceChart.java	1970-01-01 00:00:00.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/BalanceChart.java	2026-11-25 12:58:52.835949337 +0000
+@@ -0,0 +1,63 @@
++package app.smsworkbench;
++
++import android.content.Context;
++import android.graphics.Canvas;
++import android.graphics.Paint;
++import android.view.View;
++import java.time.YearMonth;
++import java.util.List;
++
++final class BalanceChart extends View {
++    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
++    private final List<BankBalances.Point> points;
++    private final int days;
++    private final int accent;
++    private final int grid;
++    private final float density;
++
++    BalanceChart(Context context, List<BankBalances.Point> points, YearMonth month, int accent, int grid) {
++        super(context);
++        this.points = points;
++        this.days = month.lengthOfMonth();
++        this.accent = accent;
++        this.grid = grid;
++        density = getResources().getDisplayMetrics().density;
++        setContentDescription("Daily balance line chart. Exact balances and changes are available below.");
++    }
++
++    @Override protected void onDraw(Canvas canvas) {
++        super.onDraw(canvas);
++        float padding = 12 * density;
++        float width = getWidth() - 2 * padding;
++        float height = getHeight() - 2 * padding;
++        if (width <= 0 || height <= 0 || points.isEmpty()) return;
++        double min = Double.POSITIVE_INFINITY;
++        double max = Double.NEGATIVE_INFINITY;
++        for (var point : points) {
++            double value = point.snapshot().amount().doubleValue();
++            min = Math.min(min, value);
++            max = Math.max(max, value);
++        }
++        paint.setStrokeWidth(density);
++        paint.setColor(grid);
++        for (int i = 0; i < 3; i++) {
++            float y = padding + height * i / 2;
++            canvas.drawLine(padding, y, padding + width, y, paint);
++        }
++        paint.setStrokeWidth(2 * density);
++        paint.setColor(accent);
++        float lastX = 0;
++        float lastY = 0;
++        boolean first = true;
++        for (var point : points) {
++            float x = padding + width * (point.day().getDayOfMonth() - 1) / (days - 1);
++            double ratio = max == min ? 0.5 : (max - point.snapshot().amount().doubleValue()) / (max - min);
++            float y = padding + height * (float) ratio;
++            if (!first) canvas.drawLine(lastX, lastY, x, y, paint);
++            canvas.drawCircle(x, y, 3 * density, paint);
++            lastX = x;
++            lastY = y;
++            first = false;
++        }
++    }
++}
+diff -urN '--exclude=README.md' a/app/src/main/java/app/smsworkbench/BankBalances.java b/app/src/main/java/app/smsworkbench/BankBalances.java
+--- a/app/src/main/java/app/smsworkbench/BankBalances.java	2026-11-25 12:42:53.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/BankBalances.java	2026-11-25 12:58:52.831331380 +0000
+@@ -8,6 +8,9 @@
+ 
+ final class BankBalances {
+     record Snapshot(String bank, String account, BigDecimal amount, long received, LocalDate asOf) {}
++    record Point(LocalDate day, Snapshot snapshot) {}
++    record History(Snapshot latest, List<Point> points) {}
++
+     private static final Pattern SENDER = Pattern.compile("^(?:[A-Z]{2}-)?([A-Z]{3,9})(?:-[A-Z])?$");
+     private record Account(String bank, String suffix) {}
+ 
+@@ -24,6 +27,8 @@
+ 
+     private static final Pattern ACCOUNT = Pattern.compile(
+         "(?i)\\b(?:a/c|acct|account)(?:\\s+(?:no\\.?|number|ending(?: in)?))?\\s*[:#-]?\\s*[x* -]*(\\d{3,19})(?!\\d)");
++    private static final Pattern HDFC_DEBIT_ACCOUNT = Pattern.compile(
++        "(?i)\\bHDFC Bank\\s+[X*]+(\\d{3,19})\\s+on\\s+(\\d{1,2}-[A-Z]{3}-\\d{2}(?:\\d{2})?)\\b");
+     private static final Pattern CARD_LIMIT = Pattern.compile("(?i)\\b(?:credit (?:card|limit)|available credit|cc ending)\\b");
+     private static final Pattern BALANCE = Pattern.compile(
+         "(?i)\\b(?:avl|avail(?:able)?)\\.?\\s*(?:a/c\\s*|account\\s*)?bal(?:ance)?\\.?\\s*(?:is\\s+)?[:=]?\\s*(?:₹|INR|Rs\\.?)\\s*(-?\\d[\\d,]*(?:\\.\\d{1,2})?)(?![\\d.])");
+@@ -38,7 +43,13 @@
+         .appendPattern("d-MMM-uuuu").toFormatter(Locale.ENGLISH).withResolverStyle(ResolverStyle.STRICT);
+ 
+     static List<Snapshot> latest(Iterable<Ledger.Message> messages, ZoneId zone) {
+-        var snapshots = new HashMap<Account, Snapshot>();
++        var result = new ArrayList<Snapshot>();
++        for (var account : history(messages, zone)) result.add(account.latest());
++        return result;
++    }
++
++    static List<History> history(Iterable<Ledger.Message> messages, ZoneId zone) {
++        var snapshots = new HashMap<Account, TreeMap<LocalDate, Snapshot>>();
+         for (var item : messages) {
+             if (item.type != 1 || item.toll) continue;
+             var sender = SENDER.matcher(item.sender.trim().toUpperCase(Locale.ROOT));
+@@ -49,7 +60,7 @@
+             if ("HDFC Bank".equals(bank) && daily.find()) {
+                 String date = daily.group(2);
+                 try {
+-                    LocalDate asOf = LocalDate.parse(date, date.length() > 9 ? LONG_DATE : SHORT_DATE);
++                    LocalDate asOf = parseDate(date);
+                     if (!asOf.isAfter(Instant.ofEpochMilli(item.date).atZone(zone).toLocalDate()))
+                         save(snapshots, new Snapshot(bank, suffix(daily.group(1)),
+                             new BigDecimal(daily.group(3).replace(",", "")), item.date, asOf), zone);
+@@ -62,30 +73,52 @@
+             if (!amount.find()) continue;
+             var value = new BigDecimal(amount.group(1).replace(",", ""));
+             var account = ACCOUNT.matcher(item.body);
+-            save(snapshots, new Snapshot(bank, account.find() ? suffix(account.group(1)) : "",
+-                value, item.date, null), zone);
++            String digits = account.find() ? account.group(1) : "";
++            LocalDate asOf = null;
++            if ("HDFC Bank".equals(bank)) {
++                var debit = HDFC_DEBIT_ACCOUNT.matcher(item.body);
++                if (debit.find()) {
++                    digits = debit.group(1);
++                    try {
++                        asOf = parseDate(debit.group(2));
++                        if (asOf.isAfter(Instant.ofEpochMilli(item.date).atZone(zone).toLocalDate())) continue;
++                    } catch (DateTimeParseException ignored) {
++                        continue;
++                    }
++                }
++            }
++            save(snapshots, new Snapshot(bank, suffix(digits), value, item.date, asOf), zone);
+         }
+-        var result = new ArrayList<>(snapshots.values());
+-        result.sort(Comparator.comparing(Snapshot::bank).thenComparing(Snapshot::account));
++        var identifiedBanks = new HashSet<String>();
++        for (var account : snapshots.keySet()) if (!account.suffix().isEmpty()) identifiedBanks.add(account.bank());
++        var result = new ArrayList<History>();
++        snapshots.forEach((account, days) -> {
++            if (account.suffix().isEmpty() && identifiedBanks.contains(account.bank())) return;
++            var points = new ArrayList<Point>();
++            days.forEach((day, balance) -> points.add(new Point(day, balance)));
++            result.add(new History(days.lastEntry().getValue(), Collections.unmodifiableList(points)));
++        });
++        result.sort(Comparator.comparing((History account) -> account.latest().bank()).thenComparing(account -> account.latest().account()));
+         return result;
+     }
+ 
++    private static LocalDate parseDate(String date) {
++        return LocalDate.parse(date, date.length() > 9 ? LONG_DATE : SHORT_DATE);
++    }
++
+     private static String suffix(String account) { return account.substring(Math.max(0, account.length() - 4)); }
+ 
+     private static LocalDate effectiveDay(Snapshot snapshot, ZoneId zone) {
+         return snapshot.asOf() != null ? snapshot.asOf() : Instant.ofEpochMilli(snapshot.received()).atZone(zone).toLocalDate();
+     }
+ 
+-    private static void save(Map<Account, Snapshot> balances, Snapshot next, ZoneId zone) {
++    private static void save(Map<Account, TreeMap<LocalDate, Snapshot>> balances, Snapshot next, ZoneId zone) {
+         var account = new Account(next.bank(), next.account());
+-        var existing = balances.get(account);
+-        if (existing == null) {
+-            balances.put(account, next);
+-            return;
+-        }
+-        int days = effectiveDay(next, zone).compareTo(effectiveDay(existing, zone));
+-        if (days > 0 || days == 0 && (existing.asOf() != null && next.asOf() == null
+-                || (existing.asOf() == null) == (next.asOf() == null) && next.received() > existing.received()))
+-            balances.put(account, next);
++        var day = effectiveDay(next, zone);
++        var days = balances.computeIfAbsent(account, key -> new TreeMap<>());
++        var existing = days.get(day);
++        if (existing == null || existing.asOf() != null && next.asOf() == null
++                || (existing.asOf() == null) == (next.asOf() == null) && next.received() > existing.received())
++            days.put(day, next);
+     }
+ }
+diff -urN '--exclude=README.md' a/app/src/main/java/app/smsworkbench/GateActivity.java b/app/src/main/java/app/smsworkbench/GateActivity.java
+--- a/app/src/main/java/app/smsworkbench/GateActivity.java	2026-11-25 12:46:52.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/GateActivity.java	2026-11-25 12:59:42.367480106 +0000
+@@ -44,6 +44,17 @@
+         return getSharedPreferences(APPEARANCE, Context.MODE_PRIVATE).getString(MODE, "system");
+     }
+ 
++    final ThemePalette colorPalette() {
++        String name = getSharedPreferences(APPEARANCE, Context.MODE_PRIVATE).getString("palette", "PINE");
++        try { return ThemePalette.valueOf(name); }
++        catch (IllegalArgumentException ignored) { return ThemePalette.PINE; }
++    }
++
++    final void applyPalette(ThemePalette palette) {
++        getSharedPreferences(APPEARANCE, Context.MODE_PRIVATE).edit().putString("palette", palette.name()).apply();
++        recreate();
++    }
++
+     final void applyAppearance(String mode) {
+         getSharedPreferences(APPEARANCE, Context.MODE_PRIVATE).edit().putString(MODE, mode).apply();
+         recreate();
+diff -urN '--exclude=README.md' a/app/src/main/java/app/smsworkbench/MainActivity.java b/app/src/main/java/app/smsworkbench/MainActivity.java
+--- a/app/src/main/java/app/smsworkbench/MainActivity.java	2026-11-25 12:46:52.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/MainActivity.java	2026-11-25 12:59:42.372935925 +0000
+@@ -72,7 +72,7 @@
+     private final ZoneId zone = ZoneId.systemDefault();
+     private List<Ledger.Message> messages = new ArrayList<>();
+     private Map<YearMonth, Map<String, BigDecimal>> spendingByMonth = Collections.emptyMap();
+-    private List<BankBalances.Snapshot> bankBalances = Collections.emptyList();
++    private List<BankBalances.History> bankBalances = Collections.emptyList();
+     private Map<YearMonth, MonthAnalytics> analytics = Collections.emptyMap();
+     private WorkbenchStore store;
+     private FinanceAdjustments adjustments = FinanceAdjustments.EMPTY;
+@@ -136,6 +136,14 @@
+             DEEP = 0xFF17382E; PINE = 0xFF9BE4C0; PALE = 0xFF22362E; MINT = 0xFF254638;
+             MINT_INK = 0xFF9BE4C0; EXPENSE_BAR = 0xFFFF9C7F; SURFACE = 0xFF192924;
+         }
++        var palette = colorPalette();
++        if (palette != ThemePalette.PINE) {
++            PINE = palette.accent(dark);
++            MINT_INK = PINE;
++            MINT = palette.tint(dark);
++            PALE = MINT;
++            DEEP = palette.deep;
++        }
+         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+         models = new ModelSettings(this);
+         phoneRegion = ContactNames.region(this);
+@@ -988,6 +996,7 @@
+     }
+ 
+     private LocalDate expandedSpendingDay;
++    private String selectedBalanceAccount;
+ 
+     private void dailyMonitor() {
+         var summary = card(content, DEEP);
+@@ -1000,7 +1009,8 @@
+         text(bank, "Bank balances", 20, INK, true);
+         text(bank, "Latest available balances reported by SMS. Check your bank for live balances.", 13, MUTED, false);
+         if (bankBalances.isEmpty()) text(bank, "No supported balance SMS found.", 14, MUTED, false);
+-        for (var balance : bankBalances) {
++        for (var history : bankBalances) {
++            var balance = history.latest();
+             var account = card(bank, PALE);
+             String suffix = balance.account().isEmpty() ? " · Account unspecified" : " · •••• " + balance.account();
+             text(account, balance.bank() + suffix, 14, INK, true);
+@@ -1011,6 +1021,8 @@
+                 .format(Instant.ofEpochMilli(balance.received()).atZone(zone)), 12, MUTED, false);
+         }
+ 
++        if (!bankBalances.isEmpty()) balanceTrend();
++
+         var days = card(content, SURFACE);
+         text(days, "Day by day", 20, INK, true);
+         var today = LocalDate.now(zone);
+@@ -1031,6 +1043,58 @@
+         }
+     }
+ 
++    private String balanceAccountLabel(BankBalances.History history) {
++        var balance = history.latest();
++        return balance.bank() + (balance.account().isEmpty() ? "" : " · •••• " + balance.account());
++    }
++
++    private void balanceTrend() {
++        var panel = card(content, SURFACE);
++        text(panel, "Daily balance trend", 20, INK, true);
++        var labels = new String[bankBalances.size()];
++        for (int i = 0; i < labels.length; i++) labels[i] = balanceAccountLabel(bankBalances.get(i));
++        int index = Math.max(0, Arrays.asList(labels).indexOf(selectedBalanceAccount));
++        if (labels.length > 1) button(panel, labels[index] + "  ▾", () ->
++            new AlertDialog.Builder(this).setTitle("Choose bank account").setSingleChoiceItems(labels, index, (dialog, which) -> {
++                selectedBalanceAccount = labels[which];
++                dialog.dismiss();
++                render();
++            }).setNegativeButton("Cancel", null).show());
++        else text(panel, labels[index], 14, MUTED, false);
++
++        var points = new ArrayList<BankBalances.Point>();
++        BankBalances.Point beforeMonth = null;
++        for (var point : bankBalances.get(index).points()) {
++            if (point.day().isBefore(month.atDay(1))) beforeMonth = point;
++            else if (YearMonth.from(point.day()).equals(month)) points.add(point);
++        }
++        if (points.isEmpty()) {
++            text(panel, "No reported balances this month", 14, MUTED, false);
++            return;
++        }
++        var chart = new BalanceChart(this, points, month, PINE, OUTLINE);
++        panel.addView(chart, new LinearLayout.LayoutParams(-1, dp(146)));
++        var axis = new LinearLayout(this);
++        panel.addView(axis);
++        text(axis, month.atDay(1).format(MESSAGE_DATE), 12, MUTED, false)
++            .setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
++        text(axis, month.atEndOfMonth().format(MESSAGE_DATE), 12, MUTED, false);
++        text(panel, "Dots mark SMS-reported balances. Changes are since the previous report.", 12, MUTED, false);
++        BankBalances.Point prior = beforeMonth;
++        for (var point : points) {
++            String detail = "First reported balance";
++            if (prior != null) {
++                var change = point.snapshot().amount().subtract(prior.snapshot().amount());
++                String period = prior.day().equals(point.day().minusDays(1)) ? "since yesterday"
++                    : "since " + prior.day().format(MESSAGE_DATE);
++                detail = (change.signum() < 0 ? "Down " + money(change.abs()) : change.signum() > 0
++                    ? "Up " + money(change) : "No change") + " " + period;
++            }
++            financeRow(panel, point.day().format(MESSAGE_DATE), detail, money(point.snapshot().amount()));
++            prior = point;
++        }
++    }
++
+     private void dailyTransactions(LinearLayout parent, List<MonthAnalytics.Movement> movements) {
+         var table = card(parent, PALE);
+         if (movements.isEmpty()) {
+@@ -1453,6 +1517,19 @@
+             }).setNegativeButton("Cancel", null).show();
+     }
+ 
++    private void choosePalette() {
++        var palettes = ThemePalette.values();
++        String[] labels = Arrays.stream(palettes).map(palette -> palette.label).toArray(String[]::new);
++        int selected = colorPalette().ordinal();
++        new AlertDialog.Builder(this).setTitle("Color theme")
++            .setSingleChoiceItems(labels, selected, (dialog, which) -> {
++                dialog.dismiss();
++                if (which == selected) return;
++                changingAppearance = true;
++                applyPalette(palettes[which]);
++            }).setNegativeButton("Cancel", null).show();
++    }
++
+     private void workbenchSettings() {
+         var appearance = card(content, SURFACE);
+         text(appearance, "Appearance", 19, INK, true);
+@@ -1462,6 +1539,7 @@
+             default -> "Follow device";
+         };
+         button(appearance, "App theme · " + label, this::chooseAppearance);
++        button(appearance, "Color theme · " + colorPalette().label, this::choosePalette);
+         button(content, "Backup and restore", () -> { page = "Backup"; render(); });
+         button(content, "Manage categories", () -> dailyScreen().manageCategories());
+         button(content, "Workbench PIN lock", this::configureLock);
+@@ -2938,7 +3016,7 @@
+         final Set<String> deleted;
+         final Map<YearMonth, Map<String, BigDecimal>> totals;
+         final Map<YearMonth, MonthAnalytics> analytics;
+-        final List<BankBalances.Snapshot> balances;
++        final List<BankBalances.History> balances;
+         final FinanceAdjustments adjusted;
+         final DailyLedger finance;
+ 
+@@ -2961,7 +3039,7 @@
+             this.finance = finance;
+             this.totals = Ledger.monthlyTotals(items, zone, adjusted);
+             this.analytics = MonthAnalytics.index(items, zone, adjusted);
+-            this.balances = BankBalances.latest(items, zone);
++            this.balances = BankBalances.history(items, zone);
+         }
+     }
+ 
+diff -urN '--exclude=README.md' a/app/src/main/java/app/smsworkbench/ThemePalette.java b/app/src/main/java/app/smsworkbench/ThemePalette.java
+--- a/app/src/main/java/app/smsworkbench/ThemePalette.java	1970-01-01 00:00:00.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/ThemePalette.java	2026-11-25 12:58:52.837905087 +0000
+@@ -0,0 +1,22 @@
++package app.smsworkbench;
++
++enum ThemePalette {
++    PINE("Pine", 0xFF146454, 0xFF9BE4C0, 0xFF133D35, 0xFFD6F1DF, 0xFF254638),
++    OCEAN("Ocean", 0xFF2354A0, 0xFFA9C8FF, 0xFF163463, 0xFFDFEBFF, 0xFF233E66),
++    LAVENDER("Lavender", 0xFF65449A, 0xFFD8BCFF, 0xFF3F275D, 0xFFEEE2FF, 0xFF49345F),
++    AMBER("Amber", 0xFF86511A, 0xFFFFC98B, 0xFF533717, 0xFFFFEBD1, 0xFF543B22);
++
++    final String label;
++    final int light, dark, deep, lightTint, darkTint;
++    ThemePalette(String label, int light, int dark, int deep, int lightTint, int darkTint) {
++        this.label = label;
++        this.light = light;
++        this.dark = dark;
++        this.deep = deep;
++        this.lightTint = lightTint;
++        this.darkTint = darkTint;
++    }
++
++    int accent(boolean night) { return night ? dark : light; }
++    int tint(boolean night) { return night ? darkTint : lightTint; }
++}
+diff -urN '--exclude=README.md' a/app/src/main/java/app/smsworkbench/TripActivity.java b/app/src/main/java/app/smsworkbench/TripActivity.java
+--- a/app/src/main/java/app/smsworkbench/TripActivity.java	2026-11-25 06:03:51.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/TripActivity.java	2026-11-25 12:59:42.369155123 +0000
+@@ -78,9 +78,10 @@
+         surface = dark ? 0xFF192924 : 0xFFFFFFFF;
+         ink = dark ? 0xFFF0F7F4 : 0xFF142B26;
+         muted = dark ? 0xFFB0C7BE : 0xFF526660;
+-        accent = dark ? 0xFF9BE4C0 : 0xFF146454;
++        var palette = colorPalette();
++        accent = palette.accent(dark);
+         outline = dark ? 0xFF3C574C : 0xFFDDE7E1;
+-        tint = dark ? 0xFF254638 : 0xFFE4F1E8;
++        tint = palette.tint(dark);
+         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+         store = new WorkbenchStore(this);
+         attachingExpense = state == null ? null : state.getString("receipt");
+diff -urN '--exclude=README.md' a/checks/CoreCheck.java b/checks/CoreCheck.java
+--- a/checks/CoreCheck.java	2026-11-25 12:43:13.000000000 +0000
++++ b/checks/CoreCheck.java	2026-11-25 12:59:42.373525274 +0000
+@@ -20,6 +20,14 @@
+         var hdfcDaily = BankBalances.latest(java.util.Arrays.asList(
+             new Ledger.Message("VM-HDFCBK-S", "Available Bal in HDFC Bank A/c XX7642 as on yesterday:24-NOV-26 is INR 12,345.67. Cheques are subject to clearing.For updated A/C Bal dial 18000000000.",
+                 java.time.Instant.parse("2026-11-25T05:00:00Z").toEpochMilli(), 1, false)), java.time.ZoneOffset.UTC);
++        var trend = BankBalances.history(java.util.Arrays.asList(
++            new Ledger.Message("VM-HDFCBK", "UPDATE: INR 123.00 debited from HDFC Bank XX7642 on 07-AUG-26. Info: EMI. Avl bal:INR 879.31",
++                java.time.Instant.parse("2026-11-25T06:00:00Z").toEpochMilli(), 1, false),
++            new Ledger.Message("VM-HDFCBK-S", "Available Bal in HDFC Bank A/c XX7642 as on yesterday:24-NOV-26 is INR 12,345.67.",
++                java.time.Instant.parse("2026-11-25T05:00:00Z").toEpochMilli(), 1, false)), java.time.ZoneOffset.UTC);
++        if (trend.size() != 1 || trend.get(0).points().size() != 2 || !trend.get(0).latest().amount().toPlainString().equals("12345.67")
++                || !trend.get(0).points().get(0).day().equals(java.time.LocalDate.of(2026, 8, 7)))
++            throw new AssertionError("HDFC debit and daily SMS must share one account and respect their balance dates.");
+         if (hdfcDaily.size() != 1 || !hdfcDaily.get(0).amount().toPlainString().equals("12345.67")
+                 || !hdfcDaily.get(0).account().equals("7642") || !hdfcDaily.get(0).asOf().equals(java.time.LocalDate.of(2026, 11, 24)))
+             throw new AssertionError("HDFC daily balance format failed.");
