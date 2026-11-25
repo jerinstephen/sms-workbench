@@ -1,0 +1,428 @@
+diff -urN a/app/build.gradle b/app/build.gradle
+--- a/app/build.gradle	2026-11-25 05:48:37.000000000 +0000
++++ b/app/build.gradle	2026-11-25 06:03:51.344865318 +0000
+@@ -6,8 +6,8 @@
+         applicationId 'app.smsworkbench.reports'
+         minSdk 26
+         targetSdk 35
+-        versionCode 40
+-        versionName '0.24.4'
++        versionCode 41
++        versionName '0.24.5'
+     }
+     compileOptions {
+         sourceCompatibility JavaVersion.VERSION_17
+diff -urN a/app/src/main/java/app/smsworkbench/ExpenseLocation.java b/app/src/main/java/app/smsworkbench/ExpenseLocation.java
+--- a/app/src/main/java/app/smsworkbench/ExpenseLocation.java	2026-11-24 15:26:48.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/ExpenseLocation.java	2026-11-25 06:03:12.260888339 +0000
+@@ -46,6 +46,29 @@
+         return new String(DeviceSecrets.decrypt("expense-place-v1", Base64.decode(encoded, Base64.DEFAULT)), StandardCharsets.UTF_8);
+     }
+ 
++    static void openMap(android.app.Activity activity, Ledger.Message message) {
++        String place = message == null ? null : read(activity, message);
++        String point = place == null ? "" : place.split("\\s*\\(", 2)[0].trim();
++        String[] coords = point.split(",");
++        if (coords.length == 2) {
++            try {
++                double lat = Double.parseDouble(coords[0].trim()), lon = Double.parseDouble(coords[1].trim());
++                if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) {
++                    var url = android.net.Uri.parse("https://www.google.com/maps/search/").buildUpon()
++                        .appendQueryParameter("api", "1").appendQueryParameter("query", lat + "," + lon).build();
++                    activity.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, url));
++                    return;
++                }
++            } catch (NumberFormatException ignored) {
++            } catch (android.content.ActivityNotFoundException missing) {
++                android.widget.Toast.makeText(activity, "No app available to open the map link.", 0).show();
++                return;
++            }
++        }
++        new android.app.AlertDialog.Builder(activity).setTitle("Expense location")
++            .setMessage("No coordinates were saved for this SMS. " + status(activity)).setPositiveButton("Close", null).show();
++    }
++
+     static String status(Context c) {
+         if (!enabled(c)) return "Expense location is off in Workbench Settings.";
+         if (!FinanceAlerts.canReceive(c)) return "Allow incoming SMS in Android app permissions.";
+diff -urN a/app/src/main/java/app/smsworkbench/MainActivity.java b/app/src/main/java/app/smsworkbench/MainActivity.java
+--- a/app/src/main/java/app/smsworkbench/MainActivity.java	2026-11-25 05:45:48.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/MainActivity.java	2026-11-25 06:03:12.265481556 +0000
+@@ -1112,18 +1112,8 @@
+         String place = ExpenseLocation.read(this, message);
+         if (financial != null && financial.kind == FinanceSms.Kind.EXPENSE) text(messagePanel,
+             place == null ? "No recorded fix for this SMS. " + ExpenseLocation.status(this) : "Phone location at SMS receipt · " + place, 14, MUTED, false);
+-        if (place != null) {
+-            var coordinates = java.util.regex.Pattern.compile("^(-?[0-9]{1,2}[.][0-9]+), (-?[0-9]{1,3}[.][0-9]+) ").matcher(place);
+-            if (coordinates.find()) {
+-                String point = coordinates.group(1) + "," + coordinates.group(2);
+-                var url = Uri.parse("https://www.google.com/maps/search/").buildUpon()
+-                    .appendQueryParameter("api", "1").appendQueryParameter("query", point).build();
+-                button(messagePanel, "Open map link", () -> {
+-                    try { startActivity(new Intent(Intent.ACTION_VIEW, url)); }
+-                    catch (android.content.ActivityNotFoundException missing) { toast("No app available to open this link."); }
+-                });
+-            }
+-        }
++        if (financial != null && financial.kind == FinanceSms.Kind.EXPENSE)
++            button(messagePanel, "View spend location on map", () -> ExpenseLocation.openMap(this, message));
+         button(messagePanel, "Copy message", () -> copyMessageText(message.body, 1));
+         numberChips(messagePanel, message, 6);
+         var noteAction = Ledger.expense(message) == null ? null : button(messagePanel, "Notes, tags and category", () -> {});
+@@ -1619,6 +1609,9 @@
+         if (!demo && !categoryReviewState().getString("batch", "").isEmpty()) {
+             button(chart, "Paste GPT categories", this::pasteCategoryReview);
+         }
++        int slice = 0;
++        if (report.total.signum() > 0 && !report.ranked.isEmpty())
++            chart.addView(new SpendingPie(this, report, name -> categoryExpenses(name, 0)), new LinearLayout.LayoutParams(-1, dp(190)));
+         for (var entry : report.ranked) {
+             String name = entry.getKey();
+             var line = new LinearLayout(this);
+@@ -1628,6 +1621,11 @@
+             line.setOnClickListener(view -> categoryExpenses(name, 0));
+             line.setFocusable(true);
+             chart.addView(line);
++            var swatch = new View(this);
++            swatch.setBackground(shape(SpendingPie.color(slice++), 5));
++            var dot = new LinearLayout.LayoutParams(dp(10), dp(10));
++            dot.setMarginEnd(dp(8));
++            line.addView(swatch, dot);
+             TextView category = text(line, daily.displayName(name), 14, INK, true);
+             category.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+             double share = ratio(entry.getValue(), report.total);
+@@ -1875,20 +1873,34 @@
+         if (matches.isEmpty()) return;
+         final int start = Math.min(offset, ((matches.size() - 1) / 40) * 40);
+         int end = Math.min(matches.size(), start + 40);
+-        String[] rows = new String[end - start];
+-        for (int i = start; i < end; i++) {
+-            var item = matches.get(i);
+-            String hint = CategoryReview.hint(item.body);
+-            rows[i - start] = money(adjustments.allocations(item).get(category)) + " · " + sender(item) + " · "
+-                + MESSAGE_DATE.format(Instant.ofEpochMilli(item.date).atZone(zone))
+-                + (hint.isEmpty() ? "" : "\n" + hint);
+-        }
+-        var dialog = new AlertDialog.Builder(this).setTitle(category + " · " + matches.size() + " expenses")
+-            .setItems(rows, (view, index) -> editCategory(matches.get(start + index), () -> categoryExpenses(category, start)))
+-            .setNeutralButton("Close", null);
++        var list = new ListView(this);
++        list.setAdapter(new BaseAdapter() {
++            public int getCount() { return end - start; }
++            public Object getItem(int pos) { return matches.get(start + pos); }
++            public long getItemId(int pos) { return start + pos; }
++            public View getView(int pos, View recycled, android.view.ViewGroup parent) {
++                var item = matches.get(start + pos);
++                var row = new LinearLayout(MainActivity.this);
++                row.setPadding(dp(18), dp(10), dp(18), dp(10));
++                row.setGravity(Gravity.CENTER_VERTICAL);
++                var labels = column();
++                row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
++                String merchant = CategoryReview.merchant(item.body);
++                text(labels, merchant.isEmpty() ? sender(item) : merchant, 15, INK, true);
++                text(labels, MESSAGE_DATE.format(Instant.ofEpochMilli(item.date).atZone(zone)), 13, MUTED, false);
++                text(row, money(adjustments.allocations(item).get(category)), 15, INK, true);
++                return row;
++            }
++        });
++        var dialog = new AlertDialog.Builder(this).setTitle(daily.displayName(category) + " · " + matches.size() + " expenses")
++            .setView(list).setNeutralButton("Close", null);
+         if (start > 0) dialog.setNegativeButton("Previous", (view, index) -> categoryExpenses(category, start - 40));
+         if (end < matches.size()) dialog.setPositiveButton("More", (view, index) -> categoryExpenses(category, end));
+-        dialog.show();
++        var opened = dialog.show();
++        list.setOnItemClickListener((parent, row, pos, id) -> {
++            opened.dismiss();
++            editCategory(matches.get(start + pos), () -> categoryExpenses(category, start));
++        });
+     }
+ 
+     private void editCategory(Ledger.Message message) {
+@@ -1898,9 +1910,10 @@
+     private void editCategory(Ledger.Message message, Runnable returnToList) {
+         if (message.hasSplit()) {
+             new AlertDialog.Builder(this).setTitle("Edit split expense")
+-                .setItems(new String[]{"Category split", "People split and repayments"}, (view, which) -> {
++                .setItems(new String[]{"Category split", "People split and repayments", "View spend location on map"}, (view, which) -> {
+                     if (which == 0) editCategorySplit(message, returnToList);
+-                    else openPeopleExpense(message, returnToList);
++                    else if (which == 1) openPeopleExpense(message, returnToList);
++                    else ExpenseLocation.openMap(this, message);
+                 })
+                 .setNegativeButton("Back", (view, choice) -> { if (returnToList != null) returnToList.run(); }).show();
+             return;
+@@ -1915,6 +1928,7 @@
+         var transaction = message.transaction();
+         if (transaction != null) text(view, android.text.TextUtils.concat(AmountStyle.amount(this, transaction.kind, money(transaction.amount)), "  ·  "
+             + MESSAGE_DATE.format(Instant.ofEpochMilli(message.date).atZone(zone))), 15, MUTED, false);
++        button(view, "View spend location on map", () -> ExpenseLocation.openMap(this, message));
+         String currentCategory = Ledger.category(message);
+         text(view, "Current category  ·  " + daily.displayName(currentCategory), 14, MINT_INK, true);
+         var sms = text(view, message.body, 14, MUTED, false);
+diff -urN a/app/src/main/java/app/smsworkbench/SpendingPie.java b/app/src/main/java/app/smsworkbench/SpendingPie.java
+--- a/app/src/main/java/app/smsworkbench/SpendingPie.java	1970-01-01 00:00:00.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/SpendingPie.java	2026-11-25 06:03:12.232115179 +0000
+@@ -0,0 +1,58 @@
++package app.smsworkbench;
++
++import android.content.Context;
++import android.graphics.*;
++import android.view.*;
++import java.math.BigDecimal;
++import java.util.*;
++import java.util.function.Consumer;
++
++final class SpendingPie extends View {
++    private final List<Map.Entry<String, BigDecimal>> rows;
++    private final float[] ends;
++    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
++    private final Consumer<String> open;
++    private int selected;
++    static int color(int i) { return Color.HSVToColor(new float[]{(162 + i * 137.5f) % 360, .64f, .72f}); }
++
++    SpendingPie(Context context, SpendingReport report, Consumer<String> open) {
++        super(context);
++        this.rows = report.ranked;
++        this.open = open;
++        ends = new float[rows.size()];
++        BigDecimal running = BigDecimal.ZERO;
++        for (int i = 0; i < ends.length; i++) {
++            running = running.add(rows.get(i).getValue());
++            ends[i] = (float)(360 * running.doubleValue() / report.total.doubleValue());
++        }
++        ends[ends.length - 1] = 360;
++        setClickable(true);
++        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO); // Accessible category rows follow the chart.
++    }
++    private float radius() { return Math.min(getWidth(), getHeight()) * .46f; }
++    @Override protected void onDraw(Canvas canvas) {
++        float x = getWidth()/2f, y = getHeight()/2f, r = radius(), start = 0;
++        for (int i = 0; i < ends.length; i++) {
++            paint.setColor(color(i));
++            canvas.drawArc(x-r,y-r,x+r,y+r,start-90,ends[i]-start,true,paint);
++            start = ends[i];
++        }
++    }
++    @Override public boolean onTouchEvent(MotionEvent e) {
++        if (e.getActionMasked() == MotionEvent.ACTION_UP) {
++            float x=e.getX()-getWidth()/2f, y=e.getY()-getHeight()/2f;
++            if (Math.hypot(x,y) <= radius()) {
++                double angle=(Math.toDegrees(Math.atan2(y,x))+450)%360;
++                selected=0;
++                while (selected+1<ends.length && angle>=ends[selected]) selected++;
++                performClick();
++            }
++        }
++        return true;
++    }
++    @Override public boolean performClick() {
++        super.performClick();
++        open.accept(rows.get(selected).getKey());
++        return true;
++    }
++}
+diff -urN a/app/src/main/java/app/smsworkbench/TripActivity.java b/app/src/main/java/app/smsworkbench/TripActivity.java
+--- a/app/src/main/java/app/smsworkbench/TripActivity.java	2026-11-25 05:45:16.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/TripActivity.java	2026-11-25 06:03:51.339965863 +0000
+@@ -36,6 +36,7 @@
+ public final class TripActivity extends GateActivity {
+     private static final int PAGE_SIZE = 40;
+     private static final int RECEIPT_IMAGE = 408;
++    private boolean inboxLoaded;
+     private DailyLedger catalog = DailyLedger.EMPTY;
+     private String attachingExpense;
+     private android.net.Uri pendingReceipt;
+@@ -92,20 +93,14 @@
+             endDate = LocalDate.ofEpochDay(state.getLong("tripEnd"));
+         }
+         render(false);
+-        run(() -> {
+-            var data = store.read();
+-            catalog = data.daily();
+-            return new Initial(data.trips(), initialInbox(data.inbox()));
+-        }, initial -> {
+-            trips = initial.trips();
+-            inbox = initial.inbox();
++        run(store::tripDirectory, directory -> {
++            trips = directory;
+             ready = true;
+             if (restore == Screen.CREATE) screen = Screen.CREATE;
+             for (var candidate : trips) {
+-                if (candidate.id().equals(active)) {
+-                    open(candidate);
+-                    screen = restore;
+-                    break;
++                if (candidate.id().equals(active) && restore != Screen.TRIPS) {
++                    loadTrip(candidate, restore);
++                    return;
+                 }
+             }
+             render(false);
+@@ -128,6 +123,28 @@
+ 
+     private record Initial(List<Trip> trips, List<Ledger.Message> inbox) {}
+ 
++    private void ensureInbox() throws Exception {
++        if (inboxLoaded) return;
++        var data = store.readForTrip();
++        catalog = data.daily();
++        inbox = initialInbox(data.inbox());
++        inboxLoaded = true;
++    }
++
++    private void loadTrip(Trip chosen, Screen destination) {
++        if (busy) return;
++        run(() -> {
++            ensureInbox();
++            return chosen.scan(inbox);
++        }, loaded -> {
++            scan = loaded;
++            trip = chosen;
++            open(chosen);
++            if (destination != Screen.REVIEW) move(destination);
++            if (pendingReceipt != null) whenUnlocked(this::attachPendingReceipt);
++        });
++    }
++
+     private List<Ledger.Message> initialInbox(Archive.State state) throws Exception {
+         try {
+             return readInbox(state);
+@@ -147,14 +164,15 @@
+ 
+     private void save(Trip next, Runnable done) {
+         if (busy) { toast("Please wait for the current change to finish."); return; }
+-        var discovered = inbox;
+         var previousTrip = trip;
+         var previousScan = scan;
+         run(() -> {
++            ensureInbox();
++            var discovered = inbox;
+             var result = store.putTrip(next, discovered);
+             List<Ledger.Message> review;
+             try {
+-                review = Archive.merge(result.inbox().messages(), discovered, result.inbox().deleted());
++                review = store.tripHadCurrentSnapshot ? discovered : Archive.merge(result.inbox().messages(), discovered, result.inbox().deleted());
+             } catch (java.io.IOException tooLarge) {
+                 review = Archive.excludeDeleted(discovered, result.inbox().deleted());
+             }
+@@ -191,7 +209,7 @@
+         toast("Refreshing trip expenses…");
+         Trip selected = trip;
+         run(() -> {
+-            var found = readInbox(store.read().inbox());
++            var found = readInbox(store.readForTrip().inbox());
+             return new SavedTrip(new Initial(trips, found), selected.scan(found));
+         }, refreshed -> {
+             if (trip != selected) return;
+@@ -349,7 +367,7 @@
+             text(labels, saved.name(), 16, ink, true);
+             text(labels, saved.dateRange() + " · " + saved.travelers().size() + " travelers", 13, muted, false);
+             glyph(row, R.drawable.trip_next);
+-            clickableRow(row, saved.name() + ", open trip", () -> open(saved));
++            clickableRow(row, saved.name() + ", open trip", () -> loadTrip(saved, Screen.REVIEW));
+         }
+     }
+ 
+@@ -805,6 +823,12 @@
+         group.addView(details, new LinearLayout.LayoutParams(-1, -2));
+         text(details, "Original SMS", 12, accent, true);
+         text(details, item.sms(), 14, ink, false).setTextIsSelectable(true);
++        button(details, "View spend location on map", null, false, () -> {
++            for (var message : inbox) {
++                if (message.fingerprint().equals(item.id())) { ExpenseLocation.openMap(this, message); return; }
++            }
++            ExpenseLocation.openMap(this, null);
++        });
+         button(details, "Expense options", "edit", false, () -> editExpense(item));
+         if (linked) button(details, "Undo duplicate link", null, false, () ->
+             save(trip.reconciled(trip.reconciliation().unlink(item.id())), () -> render(true)));
+diff -urN a/app/src/main/java/app/smsworkbench/WorkbenchStore.java b/app/src/main/java/app/smsworkbench/WorkbenchStore.java
+--- a/app/src/main/java/app/smsworkbench/WorkbenchStore.java	2026-11-25 05:34:10.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/WorkbenchStore.java	2026-11-25 06:03:51.337393213 +0000
+@@ -9,6 +9,11 @@
+     private static final Object LOCK = new Object();
+     // All store instances serialize writes under LOCK. A successful write invalidates other snapshots.
+     private static long generation;
++    private List<Ledger.Message> indexedSource;
++    private Map<String, Ledger.Message> indexedMessages;
++    private Archive.State indexedState;
++    private Set<Ledger.Message> archivedObjects;
++    boolean tripHadCurrentSnapshot;
+     private long savedGeneration = -1;
+     private WorkbenchData savedTripData;
+     private final WorkbenchDatabase db;
+@@ -25,6 +30,20 @@
+         synchronized (LOCK) { return readLocked(); }
+     }
+ 
++    WorkbenchData readForTrip() throws Exception {
++        synchronized (LOCK) {
++            savedTripData = readLocked();
++            savedGeneration = generation;
++            return savedTripData;
++        }
++    }
++
++    List<Trip> tripDirectory() throws Exception {
++        synchronized (LOCK) {
++            return db.parts().exists("order") ? readTrips() : readLocked().trips();
++        }
++    }
++
+     private WorkbenchData readLocked() throws Exception {
+         if (!db.parts().exists("order")) {
+             var legacy = readLegacy();
+@@ -67,7 +86,8 @@
+ 
+     WorkbenchData putTrip(Trip trip, List<Ledger.Message> discovered) throws Exception {
+         synchronized (LOCK) {
+-            var previous = savedGeneration == generation ? savedTripData : readLocked();
++            tripHadCurrentSnapshot = savedGeneration == generation;
++            var previous = tripHadCurrentSnapshot ? savedTripData : readLocked();
+             var trips = new ArrayList<>(previous.trips());
+             int index = -1;
+             for (int i = 0; i < trips.size(); i++) if (trips.get(i).id().equals(trip.id())) { index = i; break; }
+@@ -87,7 +107,20 @@
+             var state = previous.inbox();
+             if (!referenced.isEmpty()) {
+                 var selected = new ArrayList<Ledger.Message>();
+-                for (var message : discovered) if (referenced.contains(CategoryReview.fingerprint(message))) selected.add(message);
++                if (indexedSource != discovered) {
++                    indexedMessages = new HashMap<>();
++                    for (var message : discovered) indexedMessages.put(message.fingerprint(), message);
++                    indexedSource = discovered;
++                }
++                if (indexedState != state) {
++                    archivedObjects = new HashSet<>(state.messages());
++                    indexedState = state;
++                }
++                for (String id : referenced) {
++                    var message = indexedMessages.get(id);
++                    if (message != null && !archivedObjects.contains(message) && !state.deleted().contains(id))
++                        selected.add(message);
++                }
+                 if (!selected.isEmpty()) {
+                     var merged = Archive.merge(state, new Archive.State(selected, Collections.emptySet()));
+                     if (!merged.messages().equals(state.messages())) state = merged;
+@@ -110,7 +143,7 @@
+         synchronized (LOCK) { var previous = readLocked(); return write(previous, previous.merge(imported)); }
+     }
+ 
+-    private WorkbenchData readDatabase() throws Exception {
++    private List<Trip> readTrips() throws Exception {
+         var trips = new ArrayList<Trip>();
+         try (var input = new DataInputStream(new ByteArrayInputStream(db.get("order")))) {
+             int count = input.readInt();
+@@ -122,7 +155,11 @@
+                 trips.add(readOverrides(trip));
+             }
+         }
+-        return new WorkbenchData(Archive.decodeState(db.get("inbox")), trips, DailyLedger.decode(db.get("daily")));
++        return trips;
++    }
++
++    private WorkbenchData readDatabase() throws Exception {
++        return new WorkbenchData(Archive.decodeState(db.get("inbox")), readTrips(), DailyLedger.decode(db.get("daily")));
+     }
+ 
+     private static Trip compose(Trip trip, Map<String, Trip.Choice> choices, Map<String, String> categories) {
