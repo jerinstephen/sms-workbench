@@ -111,7 +111,7 @@ diff -urN a/app/src/main/java/app/smsworkbench/MainActivity.java b/app/src/main/
 +            public int getCount() { return end - start; }
 +            public Object getItem(int pos) { return matches.get(start + pos); }
 +            public long getItemId(int pos) { return start + pos; }
-+            public View getView(int pos, View recycled, ViewGroup parent) {
++            public View getView(int pos, View recycled, android.view.ViewGroup parent) {
 +                var item = matches.get(start + pos);
 +                var row = new LinearLayout(MainActivity.this);
 +                row.setPadding(dp(18), dp(10), dp(18), dp(10));
