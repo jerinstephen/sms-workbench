@@ -4,21 +4,21 @@ SMS Workbench is an Android app for organizing SMS, tracking spending from India
 
 ## Downloads
 
-**Latest signed preview · 0.25.1 (build 47) · Android 8.0+ · 25 November 2026**
+**Latest signed preview · 0.26.5 (build 53) · Android 8.0+ · 25 November 2026**
 
 | File | Download |
 | --- | --- |
-| Android installer | [SMS-Workbench-0.25.1.apk](https://chatgpt.com/library?file_id=libfile_6017872ef94c8191ae4fd15b08cae745&account_id=personal) |
-| Matching release source | [SMS-Workbench-0.25.1-Source.zip](https://chatgpt.com/library?file_id=libfile_03ec7321f44c8191a57c06a312ff9a65&account_id=personal) |
+| Android installer | [SMS-Workbench-0.26.5.apk](https://chatgpt.com/library?file_id=libfile_6017872ef94c8191ae4fd15b08cae745&account_id=personal) |
+| Matching release source | [SMS-Workbench-0.26.5-Source.zip](https://chatgpt.com/library?file_id=libfile_03ec7321f44c8191a57c06a312ff9a65&account_id=personal) |
 | Previous release security review | [SMS-Workbench-0.24.7-Security-Report.md](https://chatgpt.com/library?file_id=libfile_31a5f3e2783c81918af855e459ae83cb&account_id=personal) |
 
 Open each file in ChatGPT Library and select **Download**. The links follow the files’ Library permissions.
 
-GitHub’s `main` branch contains the older 0.16.0 source. Use the matching source archive above to build the documented release.
+Build this release from the matching source archive or the `release/0.26.5` branch.
 
 ## Get started
 
-1. Install the APK. On a developer-managed device, use `adb install -r SMS-Workbench-0.25.1.apk`.
+1. Install the APK. On a developer-managed device, use `adb install -r SMS-Workbench-0.26.5.apk`.
 2. In **Inbox**, select **Connect phone SMS** and grant access if your Android device and installer allow it. Workbench imports received and sent SMS into its private archive and can refresh recently received messages.
 3. Explore with **Try sample data** or use **Settings → Backup and restore → Import SMS XML**. The XML importer accepts SMS Backup & Restore-style files with an `smses` root and `sms` entries containing `address`, `body`, `type` (1 for received or 2 for sent), and `date` (epoch milliseconds). Import is limited to 32 MiB and the archive to 100,000 messages. Microsoft SMS Organizer backups are compatible if exported in the supported XML format.
 
@@ -36,7 +36,9 @@ Workbench runs alongside your default SMS app. **New SMS** and **Reply in SMS ap
 - **Spending** shows weekly and six-month cash flow, monthly totals, an interactive category pie chart, and a breakdown by credit source. Tap a slice or category to open the underlying expenses with merchant, date, and amount.
 - Review the original SMS, correct or exclude an expense, and add notes or tags. Use **Settings → Manage categories** to create or rename categories. **Analyze and apply categories** reviews available SMS locally and keeps manual choices.
 - Split a debit across categories or people. People splits support equal shares, rupee amounts, and percentages. **Owed to me** tracks outstanding balances and partial or full repayments, with confirmation for suggested SMS matches.
-- Search expenses, set monthly category budgets, and use **Reminder calendar** to review upcoming bills and recognized appointments. Reminders can be snoozed, edited, or marked done.
+- Open **Budgets** from spending analytics to set monthly category limits and see how much is spent, remaining, or over budget.
+- Open **Original expense SMS** to browse a month, search by merchant or sender, and open the original message.
+- The **Reminder calendar** shows an agenda for the selected day. Open its reminder cards to snooze, edit, or mark a reminder done.
 - In **Settings**, enable financial and OTP alerts and grant the required Android permissions. Financial notifications lead with the signed amount and transaction type. Expand a notification for available bank, masked account, payment method, balance, and reference details. **Copy OTP** requires unlocking and hides the code from the notification preview.
 - Enable **Expense location** in Settings to record approximate device location for eligible new expenses. **View spend location on map** opens the saved coordinates when available.
 
@@ -44,7 +46,7 @@ Spending is an estimate based on recognized SMS. Bank formats, unmatched transfe
 
 ## Daily spending and bank balances
 
-Open **Daily** to review detected spending by date. Use the arrows to switch months and tap a day to expand its transaction table with categories, incoming credits, and expenses. The bank cards show the latest explicit available balance from supported SMS senders, with the balance date when supplied, a received time, and masked account suffix when available. Supported senders include HDFC, Kotak, SBI, ICICI, and Axis. The balance chart plots dated SMS observations for the selected account and shows each change since the previous report. These figures are SMS snapshots. Check your bank for the live balance.
+Open **Activity → Daily** to review detected spending by date. Use the arrows to switch months and tap a day to see transaction rows with signed amounts, dates and times, From and To, payment method, and category. Tap a row for labeled details and the original SMS. Missing parties appear as Unknown. Receipt time is labeled SMS received. Home and Accounts show the latest bank-reported balance as a starting point. When later posted credits or debits can be matched to that bank and account, the cards show an **Estimated balance**. A newer bank report replaces the starting point. Transaction references help avoid counting duplicate alerts. The chart continues to show bank-reported snapshots. Supported senders include HDFC, Kotak, SBI, ICICI, and Axis. The balance chart plots dated SMS observations for the selected account and shows each change since the previous report. These figures are SMS snapshots. Check your bank for the live balance.
 
 ## Trips
 
@@ -66,11 +68,19 @@ For in-app reports and categorization, run the optional Python 3.10+ server with
 
 The server listens on `127.0.0.1:8080`. Use a trusted HTTPS reverse proxy with connection and request limits, forward the Authorization header to `POST /report` and `POST /categories`, and avoid logging credentials or bodies. Save the HTTPS base URL and server token in **Settings → Configure model server**. Keep the OpenAI API key on the server. API usage is billed separately from ChatGPT.
 
-## Appearance
+## Navigation and appearance
 
-In **Settings → Appearance → App theme**, choose **Follow device**, **Light**, or **Dark**. In **Color theme**, choose **Pine**, **Ocean**, **Lavender**, or **Amber**.
+- **Home** brings together the latest known balance, income and expenses, spending categories, and shortcuts to Trips, Payments, and Reports.
+- **Activity** groups Daily, SMS, and Offers. Use search, payment filters, and sort in the Daily view.
+- **Analytics** contains cash flow, spending categories, budgets, and reports. **Accounts** shows recognized bank accounts and their SMS-reported balance history.
+- **Settings → Appearance** offers eight color themes, a custom hex accent, and Material You wallpaper colors on Android 12 and later. Choose System, Light, Dark, or AMOLED display mode. The preview updates as you select settings. Reset restores Ocean Blue and System.
+
+Balances and charts reflect imported SMS coverage. Account identifiers and methods appear when supported by the message. Daily opening and closing figures are shown for the selected account when the corresponding dated statement is available.
 
 ## Backup and privacy
+
+Enable **Settings → Privacy → Allow screenshots** to capture or share visible Workbench screens. The setting starts off. PIN and OTP screens retain their capture protection.
+
 
 - **Settings → Backup and restore** exports and restores passphrase-encrypted `.swb` archives containing messages, category edits, splits, and trips. Use Google Drive through Android’s file picker when available, or upload an exported backup through Drive.
 - Scheduled encrypted backups write to a chosen document-provider folder. Android controls the run time. Workbench verifies the written archive and shows the last successful backup. Keep the passphrase for restore.
