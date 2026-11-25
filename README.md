@@ -4,12 +4,12 @@ SMS Workbench is an Android app for organizing SMS, tracking spending from India
 
 ## Downloads
 
-**Latest signed preview · 0.24.8 (build 44) · Android 8.0+ · 25 November 2026**
+**Latest signed preview · 0.25.0 (build 46) · Android 8.0+ · 25 November 2026**
 
 | File | Download |
 | --- | --- |
-| Android installer | [SMS-Workbench-0.24.8.apk](https://chatgpt.com/library?file_id=libfile_6017872ef94c8191ae4fd15b08cae745&account_id=personal) |
-| Matching release source | [SMS-Workbench-0.24.8-Source.zip](https://chatgpt.com/library?file_id=libfile_03ec7321f44c8191a57c06a312ff9a65&account_id=personal) |
+| Android installer | [SMS-Workbench-0.25.0.apk](https://chatgpt.com/library?file_id=libfile_6017872ef94c8191ae4fd15b08cae745&account_id=personal) |
+| Matching release source | [SMS-Workbench-0.25.0-Source.zip](https://chatgpt.com/library?file_id=libfile_03ec7321f44c8191a57c06a312ff9a65&account_id=personal) |
 | Previous release security review | [SMS-Workbench-0.24.7-Security-Report.md](https://chatgpt.com/library?file_id=libfile_31a5f3e2783c81918af855e459ae83cb&account_id=personal) |
 
 Open each file in ChatGPT Library and select **Download**. The links follow the files’ Library permissions.
@@ -18,7 +18,7 @@ GitHub’s `main` branch contains the older 0.16.0 source. Use the matching sour
 
 ## Get started
 
-1. Install the APK. On a developer-managed device, use `adb install -r SMS-Workbench-0.24.8.apk`.
+1. Install the APK. On a developer-managed device, use `adb install -r SMS-Workbench-0.25.0.apk`.
 2. In **Inbox**, select **Connect phone SMS** and grant access if your Android device and installer allow it. Workbench imports received and sent SMS into its private archive and can refresh recently received messages.
 3. Explore with **Try sample data** or use **Settings → Backup and restore → Import SMS XML**. The XML importer accepts SMS Backup & Restore-style files with an `smses` root and `sms` entries containing `address`, `body`, `type` (1 for received or 2 for sent), and `date` (epoch milliseconds). Import is limited to 32 MiB and the archive to 100,000 messages. Microsoft SMS Organizer backups are compatible if exported in the supported XML format.
 
@@ -44,7 +44,7 @@ Spending is an estimate based on recognized SMS. Bank formats, unmatched transfe
 
 ## Daily spending and bank balances
 
-Open **Daily** to review detected spending by date. Use the arrows to switch months and tap a day with spending to open its expense list. The bank cards show the latest explicit available balance from supported SMS senders, with a received time and masked account suffix when available. Supported senders include HDFC, Kotak, SBI, ICICI, and Axis. These figures are SMS snapshots. Check your bank for the live balance.
+Open **Daily** to review detected spending by date. Use the arrows to switch months and tap a day to expand its transaction table with categories, incoming credits, and expenses. The bank cards show the latest explicit available balance from supported SMS senders, with the balance date when supplied, a received time, and masked account suffix when available. Supported senders include HDFC, Kotak, SBI, ICICI, and Axis. These figures are SMS snapshots. Check your bank for the live balance.
 
 ## Trips
 
@@ -65,6 +65,10 @@ For in-app reports and categorization, run the optional Python 3.10+ server with
 | Local Ollama | `SMS_MODEL_PROVIDER=ollama`, `OLLAMA_MODEL` set to a downloaded local model. Run Ollama on the same host. |
 
 The server listens on `127.0.0.1:8080`. Use a trusted HTTPS reverse proxy with connection and request limits, forward the Authorization header to `POST /report` and `POST /categories`, and avoid logging credentials or bodies. Save the HTTPS base URL and server token in **Settings → Configure model server**. Keep the OpenAI API key on the server. API usage is billed separately from ChatGPT.
+
+## Appearance
+
+In **Settings → Appearance → App theme**, choose **Follow device**, **Light**, or **Dark**.
 
 ## Backup and privacy
 
