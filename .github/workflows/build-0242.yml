@@ -1,0 +1,29 @@
+name: Build SMS Workbench 0.24.2
+on:
+  pull_request:
+    branches: [build/0.24.1]
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - run: |
+          base64 -d release-source.b64 > "$RUNNER_TEMP/source.zip"
+          unzip -q "$RUNNER_TEMP/source.zip" -d "$RUNNER_TEMP/release"
+          cd "$RUNNER_TEMP/release/SMS-Workbench"
+          patch -p1 < "$GITHUB_WORKSPACE/expense-percent.patch"
+          gradle --no-daemon :app:assembleRelease
+          cp app/build/outputs/apk/release/*unsigned.apk "$GITHUB_WORKSPACE/SMS-Workbench-0.24.2-unsigned.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SMS-Workbench-0.24.2-unsigned
+          path: SMS-Workbench-0.24.2-unsigned.apk
