@@ -1,4 +1,5 @@
 package app.smsworkbench;
+import java.util.Map;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -107,6 +108,15 @@ public final class CoreCheck {
             || !cycle.due().toString().equals("2026-12-08")
             || !CardAccounts.cycle(cycle.end().plusDays(1),19,8).start().equals(cycle.end().plusDays(1)))
             throw new AssertionError("Statement cycles must not overlap");
+        var closing = java.time.LocalDate.of(2026,11,19);
+        var billSms = new Ledger.Message("VM-HDFCBK", String.format(offer, "54537.43"),
+            closing.plusDays(4).atStartOfDay(detailZone).toInstant().toEpochMilli(), 1, false);
+        var estimateCard = new CardAccounts.Account(offered.id(), true, null, null,
+            new CardAccounts.Balance(new BigDecimal("54537.43"), billSms), Map.of(),
+            Map.of(closing, new BigDecimal("900"), closing.plusDays(1), new BigDecimal("1000")), List.of());
+        var estimate = CardAccounts.estimate(estimateCard, new BigDecimal("732000"), 19, detailZone, closing.plusDays(6));
+        if (!estimate.closing().equals(closing) || estimate.available().compareTo(new BigDecimal("676462.57")) != 0)
+            throw new AssertionError("Subtract only purchases after statement close, including those before the reminder");
         var links = SmsLinks.find("Pay at (https://example.com/pay?ref=3), or visit www.example.org/path! "
             + "Avoid https://user@example.com and intent://example.com. Ignore id@www.example.net.");
         if (!links.toString().equals("[https://example.com/pay?ref=3, https://www.example.org/path]"))

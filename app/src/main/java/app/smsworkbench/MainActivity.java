@@ -1424,15 +1424,28 @@ public final class MainActivity extends GateActivity {
             form.addView(picker);
             fields.add(picker);
         }
+        text(form, "Total credit limit (₹)", 15, INK, true);
+        var limit = new EditText(this);
+        limit.setSingleLine(true);
+        limit.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        limit.setText(cardPrefs().getString("limit:" + id, ""));
+        form.addView(limit);
         var scroll = new ScrollView(this);
         scroll.addView(form);
-        new AlertDialog.Builder(this).setTitle("Billing cycle").setView(scroll).setNegativeButton("Cancel", null)
-            .setPositiveButton("Save", (dialog, which) -> {
-                form.clearFocus();
-                cardPrefs().edit().putInt(keys[0] + id, fields.get(0).getValue())
-                    .putInt(keys[1] + id, fields.get(1).getValue()).apply();
-                render();
-            }).show();
+        var dialog = new AlertDialog.Builder(this).setTitle("Billing cycle and limit").setView(scroll)
+            .setNegativeButton("Cancel", null).setPositiveButton("Save", null).show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            form.clearFocus();
+            String value = limit.getText().toString().trim();
+            if (!value.isEmpty() && (!value.matches("[0-9]{1,12}(\\.[0-9]{1,2})?") || new BigDecimal(value).signum() <= 0)) {
+                limit.setError("Enter a positive limit with up to two decimal places");
+                return;
+            }
+            cardPrefs().edit().putInt(keys[0] + id, fields.get(0).getValue())
+                .putInt(keys[1] + id, fields.get(1).getValue()).putString("limit:" + id, value).apply();
+            dialog.dismiss();
+            render();
+        });
     }
 
     private void creditCard(CardAccounts.Account cardAccount) {
@@ -1478,6 +1491,14 @@ public final class MainActivity extends GateActivity {
         cardBalance(account, "Available credit · reported", cardAccount.available());
         cardBalance(account, "Outstanding · reported", cardAccount.outstanding());
         cardBalance(account, "Bill amount · SMS reported", cardAccount.statement());
+        String limit = cardPrefs().getString("limit:" + id, "");
+        if (!limit.isEmpty() && cardAccount.statement() != null) {
+            var estimate = CardAccounts.estimate(cardAccount, new BigDecimal(limit),
+                cardPrefs().getInt("close:" + id, 19), zone, LocalDate.now(zone));
+            financeRow(account, "Estimated available credit", "Assumed statement close " + estimate.closing(), money(estimate.available()));
+            text(account, "Limit " + money(new BigDecimal(limit)) + " − bill " + money(cardAccount.statement().amount())
+                + " − later spending " + money(estimate.purchases()), 13, MUTED, false);
+        }
         if (cardAccount.recent().isEmpty()) return;
         String key = "card:" + title;
         button(account, expandedAccounts.contains(key) ? "Hide card activity" : "Recent card expenses", () -> {

@@ -34,6 +34,6 @@ jobs:
           cp app/build/outputs/bundle/playManualRelease/*.aab release-artifacts/
       - uses: actions/upload-artifact@v4
         with:
-          name: SMS-Workbench-0.27.1-release-candidates
+          name: SMS-Workbench-0.27.3-release-candidates
           path: release-artifacts/
           if-no-files-found: error

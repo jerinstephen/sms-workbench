@@ -48,6 +48,19 @@ final class CardAccounts {
     record Account(Id id, boolean credit, Balance available, Balance outstanding, Balance statement,
                    Map<YearMonth, BigDecimal> spending, Map<LocalDate, BigDecimal> daily, List<Charge> recent) {}
 
+    record Estimate(LocalDate closing, BigDecimal purchases, BigDecimal available) {}
+    static Estimate estimate(Account card, BigDecimal limit, int closeDay, ZoneId zone, LocalDate today) {
+        if (card.statement() == null) return null;
+        var received = Instant.ofEpochMilli(card.statement().source().date).atZone(zone).toLocalDate();
+        var month = YearMonth.from(received);
+        if (received.getDayOfMonth() < Math.min(closeDay, month.lengthOfMonth())) month = month.minusMonths(1);
+        var closing = month.atDay(Math.min(closeDay, month.lengthOfMonth()));
+        var purchases = card.daily().entrySet().stream()
+            .filter(e -> e.getKey().isAfter(closing) && !e.getKey().isAfter(today))
+            .map(Map.Entry::getValue).reduce(BigDecimal.ZERO, BigDecimal::add);
+        return new Estimate(closing, purchases, limit.subtract(card.statement().amount()).subtract(purchases));
+    }
+
     private static final class Running {
         boolean credit;
         Balance available, outstanding, statement;
@@ -93,7 +106,7 @@ final class CardAccounts {
             var ref = REFERENCE.matcher(item.body);
             if (ref.find() && !running.references.add(ref.group(1) + ":" + expense.stripTrailingZeros())) continue;
             var month = YearMonth.from(Instant.ofEpochMilli(item.date).atZone(zone));
-            running.daily.merge(Instant.ofEpochMilli(item.date).atZone(zone).toLocalDate(), expense, BigDecimal::add);
+            running.daily.merge(Trip.time(item, zone).instant().atZone(zone).toLocalDate(), expense, BigDecimal::add);
             running.spending.merge(month, expense, BigDecimal::add);
             if (running.recent.size() < 10) running.recent.add(new Charge(item, expense));
         }
