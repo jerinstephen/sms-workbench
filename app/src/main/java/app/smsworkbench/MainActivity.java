@@ -133,7 +133,7 @@ public final class MainActivity extends GateActivity {
             month = YearMonth.parse(state.getString("month", month.toString()));
         }
         rules = new InboxRules(this);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        applyScreenshotPreference();
         models = new ModelSettings(this);
         phoneRegion = ContactNames.region(this);
         store = new WorkbenchStore(this);
@@ -1941,6 +1941,16 @@ public final class MainActivity extends GateActivity {
         button(content, "Backup and restore", () -> { page = "Backup"; render(); });
         button(content, "Manage categories", () -> dailyScreen().manageCategories());
         button(content, "Workbench PIN lock", this::configureLock);
+        var privacy = card(content, SURFACE);
+        text(privacy, "Privacy", ThemeTokens.HEADING, INK, true);
+        var capture = new Switch(this);
+        capture.setText("Allow screenshots");
+        capture.setTextColor(INK);
+        capture.setMinHeight(dp(ThemeTokens.TOUCH));
+        capture.setChecked(screenshotsAllowed());
+        privacy.addView(capture);
+        text(privacy, "Allows screenshots and screen sharing of visible Workbench content.", 13, MUTED, false);
+        capture.setOnCheckedChangeListener((view, enabled) -> setScreenshotsAllowed(enabled));
         var ai = card(content, SURFACE);
         text(ai, "ChatGPT and model server", 21, INK, true);
         text(ai, models.preferServer() ? "Default: Model server" : "Default: ChatGPT app", 14, MINT_INK, true);

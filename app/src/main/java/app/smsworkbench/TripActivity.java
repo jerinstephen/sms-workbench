@@ -80,7 +80,7 @@ public final class TripActivity extends GateActivity {
         accent = theme.accent();
         outline = theme.border();
         tint = theme.tint();
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        applyScreenshotPreference();
         store = new WorkbenchStore(this);
         attachingExpense = state == null ? null : state.getString("receipt");
         String active = state == null ? null : state.getString("trip");

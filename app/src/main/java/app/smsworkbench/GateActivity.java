@@ -29,6 +29,23 @@ abstract class GateActivity extends Activity {
 
     final ThemeTokens themeTokens() { return appearance().resolve(this); }
 
+    private static final String ALLOW_SCREENSHOTS = "allow_screenshots";
+
+    final boolean screenshotsAllowed() {
+        return getSharedPreferences("privacy", Context.MODE_PRIVATE).getBoolean(ALLOW_SCREENSHOTS, false);
+    }
+
+    final void setScreenshotsAllowed(boolean allowed) {
+        getSharedPreferences("privacy", Context.MODE_PRIVATE).edit().putBoolean(ALLOW_SCREENSHOTS, allowed).apply();
+        applyScreenshotPreference();
+    }
+
+    final void applyScreenshotPreference() {
+        int secure = android.view.WindowManager.LayoutParams.FLAG_SECURE;
+        if (screenshotsAllowed()) getWindow().clearFlags(secure);
+        else getWindow().addFlags(secure);
+    }
+
     final Context dialogContext() {
         return new android.view.ContextThemeWrapper(this, themeTokens().dark()
             ? android.R.style.Theme_Material_Dialog_Alert : android.R.style.Theme_Material_Light_Dialog_Alert);

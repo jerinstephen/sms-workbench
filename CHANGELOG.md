@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.26.1
+
+- Added an opt-in screenshot setting for Workbench and Trips.
+
 ## 0.26.0
 
 - Added the Appearance screen with eight presets, custom accent, wallpaper colors, and four display modes.
