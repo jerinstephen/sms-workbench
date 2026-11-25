@@ -4,23 +4,23 @@ SMS Workbench is an Android app for organizing SMS, tracking spending from India
 
 ## Downloads
 
-**Latest signed preview · 0.24.7 (build 43) · Android 8.0+ · 25 November 2026**
+**Latest signed preview · 0.24.8 (build 44) · Android 8.0+ · 25 November 2026**
 
 | File | Download |
 | --- | --- |
-| Android installer | [SMS-Workbench-0.24.7.apk](https://chatgpt.com/library?file_id=libfile_6017872ef94c8191ae4fd15b08cae745&account_id=personal) |
-| Matching release source | [SMS-Workbench-0.24.7-Source.zip](https://chatgpt.com/library?file_id=libfile_03ec7321f44c8191a57c06a312ff9a65&account_id=personal) |
-| Security review | [SMS-Workbench-0.24.7-Security-Report.md](https://chatgpt.com/library?file_id=libfile_31a5f3e2783c81918af855e459ae83cb&account_id=personal) |
+| Android installer | [SMS-Workbench-0.24.8.apk](https://chatgpt.com/library?file_id=libfile_6017872ef94c8191ae4fd15b08cae745&account_id=personal) |
+| Matching release source | [SMS-Workbench-0.24.8-Source.zip](https://chatgpt.com/library?file_id=libfile_03ec7321f44c8191a57c06a312ff9a65&account_id=personal) |
+| Previous release security review | [SMS-Workbench-0.24.7-Security-Report.md](https://chatgpt.com/library?file_id=libfile_31a5f3e2783c81918af855e459ae83cb&account_id=personal) |
 
-Open each file in ChatGPT Library and select **Download**. The links follow the files’ Library permissions. The 0.24.7 installer was verified against the 0.24.6 signing certificate.
+Open each file in ChatGPT Library and select **Download**. The links follow the files’ Library permissions.
 
 GitHub’s `main` branch contains the older 0.16.0 source. Use the matching source archive above to build the documented release.
 
 ## Get started
 
-1. Install the APK. On a developer-managed device, use `adb install -r SMS-Workbench-0.24.7.apk`.
+1. Install the APK. On a developer-managed device, use `adb install -r SMS-Workbench-0.24.8.apk`.
 2. In **Inbox**, select **Connect phone SMS** and grant access if your Android device and installer allow it. Workbench imports received and sent SMS into its private archive and can refresh recently received messages.
-3. Explore with **Try sample data** or use **Backup → Import SMS XML**. The XML importer accepts SMS Backup & Restore-style files with an `smses` root and `sms` entries containing `address`, `body`, `type` (1 for received or 2 for sent), and `date` (epoch milliseconds). Import is limited to 32 MiB and the archive to 100,000 messages. Microsoft SMS Organizer backups are compatible if exported in the supported XML format.
+3. Explore with **Try sample data** or use **Settings → Backup and restore → Import SMS XML**. The XML importer accepts SMS Backup & Restore-style files with an `smses` root and `sms` entries containing `address`, `body`, `type` (1 for received or 2 for sent), and `date` (epoch milliseconds). Import is limited to 32 MiB and the archive to 100,000 messages. Microsoft SMS Organizer backups are compatible if exported in the supported XML format.
 
 Workbench runs alongside your default SMS app. **New SMS** and **Reply in SMS app** open that app. Deleting Workbench copies leaves the original messages in the phone’s SMS app.
 
@@ -41,6 +41,10 @@ Workbench runs alongside your default SMS app. **New SMS** and **Reply in SMS ap
 - Enable **Expense location** in Settings to record approximate device location for eligible new expenses. **View spend location on map** opens the saved coordinates when available.
 
 Spending is an estimate based on recognized SMS. Bank formats, unmatched transfers, duplicate alerts, and partial months can affect totals and comparisons.
+
+## Daily spending and bank balances
+
+Open **Daily** to review detected spending by date. Use the arrows to switch months and tap a day with spending to open its expense list. The bank cards show the latest explicit available balance from supported SMS senders, with a received time and masked account suffix when available. Supported senders include HDFC, Kotak, SBI, ICICI, and Axis. These figures are SMS snapshots. Check your bank for the live balance.
 
 ## Trips
 
@@ -64,7 +68,7 @@ The server listens on `127.0.0.1:8080`. Use a trusted HTTPS reverse proxy with c
 
 ## Backup and privacy
 
-- **Backup** exports and restores passphrase-encrypted `.swb` archives containing messages, category edits, splits, and trips. Use Google Drive through Android’s file picker when available, or upload an exported backup through Drive.
+- **Settings → Backup and restore** exports and restores passphrase-encrypted `.swb` archives containing messages, category edits, splits, and trips. Use Google Drive through Android’s file picker when available, or upload an exported backup through Drive.
 - Scheduled encrypted backups write to a chosen document-provider folder. Android controls the run time. Workbench verifies the written archive and shows the last successful backup. Keep the passphrase for restore.
 - Workbench stores its inbox and saved server token encrypted on the phone. **Settings → Workbench PIN lock** adds a six-digit app lock. **Settings → About** shows the installed version and build.
 
