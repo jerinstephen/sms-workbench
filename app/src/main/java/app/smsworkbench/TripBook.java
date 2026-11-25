@@ -11,7 +11,7 @@ final class TripBook {
         if (trips.size() > Trip.MAX_TRIPS) throw new IOException("Too many trips.");
         var bytes = new ByteArrayOutputStream();
         try (var output = new DataOutputStream(bytes)) {
-            output.writeInt(4);
+            output.writeInt(6);
             output.writeInt(trips.size());
             for (var trip : trips) {
                 output.writeUTF(trip.id());
@@ -31,7 +31,7 @@ final class TripBook {
                     output.writeUTF(choice.payer());
                     output.writeByte(choice.participants().size());
                     boolean custom = !choice.custom().isEmpty();
-                    output.writeBoolean(custom);
+                    output.writeByte(choice.percentage() ? 2 : custom ? 1 : 0);
                     for (String name : choice.participants()) {
                         output.writeUTF(name);
                         if (custom) output.writeLong(choice.custom().get(name));
@@ -61,7 +61,7 @@ final class TripBook {
         var ids = new HashSet<String>();
         try (var input = new DataInputStream(new ByteArrayInputStream(bytes))) {
             int version = input.readInt();
-            if (version < 1 || version > 4) throw new IOException("Unsupported trips file.");
+            if (version < 1 || version > 6) throw new IOException("Unsupported trips file.");
             int count = input.readInt();
             if (count < 0 || count > Trip.MAX_TRIPS) throw new IOException("Invalid trip count.");
             for (int i = 0; i < count; i++) {
@@ -86,7 +86,9 @@ final class TripBook {
                     String payer = input.readUTF();
                     int participants = input.readUnsignedByte();
                     if (participants > people) throw new IOException("Invalid participant count.");
-                    boolean custom = input.readBoolean();
+                    int shareMode = input.readUnsignedByte();
+                    if (shareMode > (version >= 6 ? 2 : 1)) throw new IOException("Invalid expense share method.");
+                    boolean custom = shareMode != 0;
                     var shared = new ArrayList<String>();
                     var amounts = new LinkedHashMap<String, Long>();
                     for (int person = 0; person < participants; person++) {
@@ -95,7 +97,7 @@ final class TripBook {
                         if (custom) amounts.put(traveler, input.readLong());
                     }
                     if (choices.put(key, new Trip.Choice(excluded, method < 0 ? null : Trip.Method.values()[method],
-                        payer, shared, amounts)) != null) throw new IOException("Duplicate expense choice.");
+                        payer, shared, amounts, shareMode == 2)) != null) throw new IOException("Duplicate expense choice.");
                 }
                 var manual = new LinkedHashMap<String, Trip.ManualExpense>();
                 if (version >= 2) {
@@ -113,7 +115,7 @@ final class TripBook {
                     }
                 }
                 var reconciliation = version >= 3 ? TripReconciliation.read(input) : TripReconciliation.EMPTY;
-                var extras = version >= 4 ? TripExtras.read(input) : TripExtras.EMPTY;
+                var extras = version >= 4 ? TripExtras.read(input, version >= 5) : TripExtras.EMPTY;
                 trips.add(new Trip(id, name, from, through, zone, travelers, choices, manual, reconciliation, extras));
             }
             if (input.read() != -1) throw new IOException("Unexpected trip data.");
