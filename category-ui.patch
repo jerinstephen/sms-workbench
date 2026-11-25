@@ -1,0 +1,583 @@
+diff -urN a/app/build.gradle b/app/build.gradle
+--- a/app/build.gradle	2026-11-25 05:34:10.000000000 +0000
++++ b/app/build.gradle	2026-11-25 05:45:16.599902169 +0000
+@@ -6,8 +6,8 @@
+         applicationId 'app.smsworkbench.reports'
+         minSdk 26
+         targetSdk 35
+-        versionCode 38
+-        versionName '0.24.2'
++        versionCode 39
++        versionName '0.24.3'
+     }
+     compileOptions {
+         sourceCompatibility JavaVersion.VERSION_17
+diff -urN a/app/src/main/java/app/smsworkbench/Archive.java b/app/src/main/java/app/smsworkbench/Archive.java
+--- a/app/src/main/java/app/smsworkbench/Archive.java	2026-11-24 04:51:26.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/Archive.java	2026-11-25 05:45:48.215921604 +0000
+@@ -143,7 +143,7 @@
+                 List<CategorySplit.Part> split = null;
+                 if (version >= 4) {
+                     int parts = input.readByte();
+-                    if (parts < -1 || parts > Ledger.CATEGORIES.length) throw new IOException("Invalid split size.");
++                    if (parts < -1 || parts > 127) throw new IOException("Invalid split size.");
+                     if (parts >= 0) {
+                         split = new ArrayList<>(parts);
+                         for (int part = 0; part < parts; part++) {
+diff -urN a/app/src/main/java/app/smsworkbench/DailyLedger.java b/app/src/main/java/app/smsworkbench/DailyLedger.java
+--- a/app/src/main/java/app/smsworkbench/DailyLedger.java	2026-11-24 07:24:46.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/DailyLedger.java	2026-11-25 05:45:16.584459937 +0000
+@@ -93,20 +93,38 @@
+ 
+     List<String> categories() {
+         var categories = new LinkedHashSet<>(Arrays.asList(Ledger.CATEGORIES));
++        categories.addAll(TripCategory.OPTIONS);
+         var custom = new TreeSet<String>();
+         for (String key : values.stringPropertyNames()) if (key.startsWith("name:")) custom.add(get(key));
+         categories.addAll(custom);
+         return new ArrayList<>(categories);
+     }
+ 
++    String displayName(String id) {
++        String alias = get("label:" + id);
++        return alias.isEmpty() ? id : alias;
++    }
++
++    DailyLedger renameCategory(String id, String name) {
++        if (!categories().contains(id)) throw new IllegalArgumentException("Category no longer exists.");
++        String cleaned = Trip.cleanName(name);
++        validateName(cleaned, id);
++        return with("label:" + id, cleaned.equals(id) ? "" : cleaned);
++    }
++
++    private void validateName(String name, String except) {
++        if (name.isEmpty() || name.length() > 40 || name.equalsIgnoreCase(Ledger.EXCLUDED))
++            throw new IllegalArgumentException("Enter a category name between 1 and 40 characters.");
++        for (String id : categories()) {
++            if (!id.equals(except) && (id.equalsIgnoreCase(name) || displayName(id).equalsIgnoreCase(name)))
++                throw new IllegalArgumentException("That category already exists.");
++        }
++    }
++
+     DailyLedger addCategory(String name) {
+         name = Trip.cleanName(name);
+-        if (name.isEmpty() || name.length() > 40) throw new IllegalArgumentException("Enter a category name under 41 characters.");
+-        String key = key(name);
+-        if (categories().stream().anyMatch(existing -> key(existing).equals(key))) {
+-            throw new IllegalArgumentException("That category already exists.");
+-        }
+-        return with("name:" + key, name);
++        validateName(name, null);
++        return with("name:" + key(name), name);
+     }
+ 
+     long budget(YearMonth month, String category) { return number(get("budget:" + month + ":" + category)); }
+diff -urN a/app/src/main/java/app/smsworkbench/DailyScreen.java b/app/src/main/java/app/smsworkbench/DailyScreen.java
+--- a/app/src/main/java/app/smsworkbench/DailyScreen.java	2026-11-24 15:14:44.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/DailyScreen.java	2026-11-25 05:45:16.588984432 +0000
+@@ -113,12 +113,12 @@
+         String[] rows = categories.stream().map(category -> {
+             var spent = totals.getOrDefault(category, BigDecimal.ZERO);
+             long budget = data.budget(month, category);
+-            return category + " · Spent " + Trip.money(CategorySplit.paise(spent)) + (budget == 0 ? ""
++            return data.displayName(category) + " · Spent " + Trip.money(CategorySplit.paise(spent)) + (budget == 0 ? ""
+                 : " · Remaining " + Trip.money(CategorySplit.paise(CategorySplit.rupees(budget).subtract(spent))));
+         }).toArray(String[]::new);
+         new AlertDialog.Builder(host).setTitle("SMS-detected budgets · " + month).setItems(rows, (view, index) -> {
+             String category = categories.get(index);
+-            new AlertDialog.Builder(host).setTitle(category)
++            new AlertDialog.Builder(host).setTitle(data.displayName(category))
+                 .setItems(new String[]{"Set monthly budget", "View transactions"}, (menu, action) -> {
+                     if (action == 0) editBudget(category);
+                     else results(new DailyLedger.Query("", month.atDay(1), month.atEndOfMonth(), null, null, null, category, ""), 0);
+@@ -129,7 +129,7 @@
+     private void editBudget(String category) {
+         var panel = form();
+         var field = field(panel, "Monthly budget ₹ (0 to clear)", CategorySplit.rupees(data.budget(month, category)).toPlainString(), true);
+-        var dialog = dialog(category + " · " + month, panel, "Save");
++        var dialog = dialog(data.displayName(category) + " · " + month, panel, "Save");
+         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+             try {
+                 var typed = amount(field);
+@@ -140,14 +140,26 @@
+         });
+     }
+ 
+-    private void addCategory() {
++    void manageCategories() {
++        var ids = data.categories();
++        String[] labels = ids.stream().map(data::displayName).toArray(String[]::new);
++        new AlertDialog.Builder(host).setTitle("Manage categories")
++            .setItems(labels, (dialog, index) -> editCategory(ids.get(index)))
++            .setPositiveButton("Create category", (dialog, index) -> editCategory(null))
++            .setNegativeButton("Close", null).show();
++    }
++
++    private void addCategory() { editCategory(null); }
++
++    private void editCategory(String id) {
+         var panel = form();
+-        var name = field(panel, "Category name", "", false);
+-        var dialog = dialog("Add category", panel, "Add");
++        var name = field(panel, "Category name", id == null ? "" : data.displayName(id), false);
++        var dialog = dialog(id == null ? "Create category" : "Rename category", panel, "Save");
+         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+             try {
+-                data.addCategory(value(name));
+-                host.saveDaily(state -> state.addCategory(value(name)), dialog::dismiss);
++                String entered = value(name);
++                if (id == null) data.addCategory(entered); else data.renameCategory(id, entered);
++                host.saveDaily(state -> id == null ? state.addCategory(entered) : state.renameCategory(id, entered), dialog::dismiss);
+             } catch (IllegalArgumentException invalid) { name.setError(invalid.getMessage()); }
+         });
+     }
+@@ -270,13 +282,8 @@
+     }
+ 
+     private Spinner select(LinearLayout panel, String label, List<String> values, int index) {
+-        var spinner = new Spinner(host);
+-        var source = new ArrayAdapter<>(host, android.R.layout.simple_spinner_item, values);
+-        source.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+-        spinner.setAdapter(source);
+-        spinner.setContentDescription(label);
+-        spinner.setSelection(index);
+-        spinner.setMinimumHeight((int) (48 * host.getResources().getDisplayMetrics().density));
++        String[] labels = values.stream().map(value -> label.equals("Category") ? data.displayName(value) : value).toArray(String[]::new);
++        var spinner = new OptionPicker(host, label, labels, index);
+         panel.addView(spinner);
+         return spinner;
+     }
+diff -urN a/app/src/main/java/app/smsworkbench/Ledger.java b/app/src/main/java/app/smsworkbench/Ledger.java
+--- a/app/src/main/java/app/smsworkbench/Ledger.java	2026-11-24 14:36:14.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/Ledger.java	2026-11-25 05:45:48.215773851 +0000
+@@ -170,6 +170,6 @@
+     }
+ 
+     static boolean validOverride(String value) {
+-        return value == null || EXCLUDED.equals(value) || java.util.Arrays.asList(CATEGORIES).contains(value);
++        return value == null || EXCLUDED.equals(value) || (!value.isEmpty() && value.length() <= 40 && value.equals(Trip.cleanName(value)));
+     }
+ }
+diff -urN a/app/src/main/java/app/smsworkbench/MainActivity.java b/app/src/main/java/app/smsworkbench/MainActivity.java
+--- a/app/src/main/java/app/smsworkbench/MainActivity.java	2026-11-25 00:42:07.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/MainActivity.java	2026-11-25 05:45:48.222918988 +0000
+@@ -1280,6 +1280,7 @@
+     }
+ 
+     private void workbenchSettings() {
++        button(content, "Manage categories", () -> dailyScreen().manageCategories());
+         button(content, "Workbench PIN lock", this::configureLock);
+         var ai = card(content, SURFACE);
+         text(ai, "ChatGPT and model server", 21, INK, true);
+@@ -1604,7 +1605,7 @@
+         var chart = card(content, SURFACE);
+         text(chart, "Spending by category", 19, INK, true);
+         String largest = report.largestKnownCategory();
+-        if (largest != null) text(chart, "Largest identified category: " + largest, 14, MINT_INK, true);
++        if (largest != null) text(chart, "Largest identified category: " + daily.displayName(largest), 14, MINT_INK, true);
+         text(chart, "Tap any category, then tap an expense to change its category.", 13, MUTED, false);
+         var unresolved = report.totals.getOrDefault("Other", BigDecimal.ZERO)
+             .add(report.totals.getOrDefault("Payments", BigDecimal.ZERO));
+@@ -1627,7 +1628,7 @@
+             line.setOnClickListener(view -> categoryExpenses(name, 0));
+             line.setFocusable(true);
+             chart.addView(line);
+-            TextView category = text(line, name, 14, INK, true);
++            TextView category = text(line, daily.displayName(name), 14, INK, true);
+             category.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+             double share = ratio(entry.getValue(), report.total);
+             text(line, money(entry.getValue()) + "  ·  " + SpendingReport.percent(entry.getValue(), report.total) + "  ›",
+@@ -1915,7 +1916,7 @@
+         if (transaction != null) text(view, android.text.TextUtils.concat(AmountStyle.amount(this, transaction.kind, money(transaction.amount)), "  ·  "
+             + MESSAGE_DATE.format(Instant.ofEpochMilli(message.date).atZone(zone))), 15, MUTED, false);
+         String currentCategory = Ledger.category(message);
+-        text(view, "Current category  ·  " + currentCategory, 14, MINT_INK, true);
++        text(view, "Current category  ·  " + daily.displayName(currentCategory), 14, MINT_INK, true);
+         var sms = text(view, message.body, 14, MUTED, false);
+         sms.setTextIsSelectable(true);
+         sms.setVisibility(View.GONE);
+@@ -1931,27 +1932,17 @@
+             ? button(view, message.hasPeople() ? "People split and repayments" : "Split with people", () -> {}) : null;
+ 
+         var original = new Ledger.Message(message.sender, message.body, message.date, message.type, message.starred);
+-        var choices = new RadioGroup(this);
+-        choices.setOrientation(LinearLayout.VERTICAL);
+-        view.addView(choices);
+         var options = new ArrayList<String>();
+         options.add(null);
+-        options.addAll(Arrays.asList(Ledger.CATEGORIES));
+-        if (!message.hasPeople()) options.add(Ledger.EXCLUDED);
++        options.addAll(daily.categories());
++        if (message.categoryOverride != null && !options.contains(message.categoryOverride))
++            options.add(message.categoryOverride);
++        if (!message.hasPeople() && !options.contains(Ledger.EXCLUDED)) options.add(Ledger.EXCLUDED);
+         int current = options.indexOf(message.categoryOverride);
+-        int[] ids = new int[options.size()];
+-        for (int index = 0; index < options.size(); index++) {
+-            String category = options.get(index);
+-            RadioButton choice = new RadioButton(this);
+-            ids[index] = View.generateViewId();
+-            choice.setId(ids[index]);
+-            choice.setText(category == null ? "Automatic  ·  " + Ledger.category(original) : category);
+-            choice.setMinHeight(dp(48));
+-            choice.setTextSize(15);
+-            choice.setTextColor(Ledger.EXCLUDED.equals(category) ? EXPENSE_BAR : INK);
+-            choices.addView(choice);
+-        }
+-        choices.check(ids[current]);
++        String[] labels = options.stream().map(id -> id == null ? "Automatic · " + daily.displayName(Ledger.category(original))
++            : daily.displayName(id)).toArray(String[]::new);
++        var picker = new OptionPicker(this, "Spending category", labels, current);
++        view.addView(picker);
+         var builder = new AlertDialog.Builder(this).setTitle("Change spending category").setView(scroll)
+             .setNegativeButton(returnToList == null ? "Cancel" : "Back", (dialog, choice) -> {
+                 if (returnToList != null) returnToList.run();
+@@ -1968,12 +1959,14 @@
+         });
+         var saveButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+         saveButton.setEnabled(false);
+-        choices.setOnCheckedChangeListener((group, id) -> saveButton.setEnabled(id != ids[current]));
++        picker.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
++            public void onItemSelected(AdapterView<?> parent, View row, int position, long id) { saveButton.setEnabled(position != current); }
++            public void onNothingSelected(AdapterView<?> parent) { saveButton.setEnabled(false); }
++        });
+         saveButton.setOnClickListener(clicked -> {
+             if (busy) { toast("Another operation is in progress."); return; }
+-            int selected = 0;
+-            while (selected < ids.length && ids[selected] != choices.getCheckedRadioButtonId()) selected++;
+-            if (selected == current || selected == ids.length) return;
++            int selected = picker.getSelectedItemPosition();
++            if (selected == current || selected < 0) return;
+             int index = messages.indexOf(message);
+             if (index < 0) { toast("This message changed. Reopen it to edit the category."); return; }
+             var changed = new ArrayList<>(messages);
+@@ -2026,7 +2019,7 @@
+         dialog.show();
+         var save = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+         Runnable refresh = () -> {
+-            add.setEnabled(items.size() < Ledger.CATEGORIES.length);
++            add.setEnabled(items.size() < Math.min(127, daily.categories().size()));
+             save.setEnabled(false);
+             try {
+                 long left = Math.subtractExact(total, CategorySplit.allocated(categoryParts(items)));
+@@ -2046,8 +2039,8 @@
+         }
+         panel.requestFocus();
+         add.setOnClickListener(view -> {
+-            for (String category : Ledger.CATEGORIES) {
+-                int index = Arrays.asList(Ledger.CATEGORIES).indexOf(category);
++            for (String category : daily.categories()) {
++                int index = daily.categories().indexOf(category);
+                 if (items.stream().noneMatch(row -> row.category().getSelectedItemPosition() == index)) {
+                     appendSplitRow(rows, items, category, 0, refresh);
+                     break;
+@@ -2075,7 +2068,7 @@
+             long amount = value.isEmpty() ? 0 : enteredPaise(value);
+             int category = row.category().getSelectedItemPosition();
+             if (category < 0) throw new IllegalArgumentException("Choose a category for each row.");
+-            parts.add(new CategorySplit.Part(Ledger.CATEGORIES[category], amount));
++            parts.add(new CategorySplit.Part(((List<String>) row.category().getTag()).get(category), amount));
+         }
+         return parts;
+     }
+@@ -2098,20 +2091,17 @@
+     }
+ 
+     private Spinner splitSpinner(String label, String[] values) {
+-        var spinner = new Spinner(this, Spinner.MODE_DROPDOWN);
+-        var entries = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, values);
+-        entries.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+-        spinner.setAdapter(entries);
+-        spinner.setContentDescription(label);
+-        spinner.setMinimumHeight(dp(48));
+-        return spinner;
++        return new OptionPicker(this, label, values, 0);
+     }
+ 
+     private void appendSplitRow(LinearLayout container, List<SplitRow> rows, String category, long paise, Runnable refresh) {
+         var block = card(container, SURFACE);
+-        var spinner = splitSpinner("Spending category", Ledger.CATEGORIES);
++        var ids = new ArrayList<>(daily.categories());
++        if (!ids.contains(category)) ids.add(category);
++        var spinner = splitSpinner("Spending category", ids.stream().map(daily::displayName).toArray(String[]::new));
++        spinner.setTag(ids);
+         block.addView(spinner);
+-        spinner.setSelection(Arrays.asList(Ledger.CATEGORIES).indexOf(category));
++        spinner.setSelection(ids.indexOf(category));
+         var controls = new LinearLayout(this);
+         block.addView(controls);
+         var amount = splitInput("Amount in ₹", paise == 0 ? "" : CategorySplit.rupees(paise).toPlainString(),
+diff -urN a/app/src/main/java/app/smsworkbench/OptionPicker.java b/app/src/main/java/app/smsworkbench/OptionPicker.java
+--- a/app/src/main/java/app/smsworkbench/OptionPicker.java	1970-01-01 00:00:00.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/OptionPicker.java	2026-11-25 05:45:16.552450587 +0000
+@@ -0,0 +1,56 @@
++package app.smsworkbench;
++
++import android.app.AlertDialog;
++import android.content.Context;
++import android.graphics.drawable.GradientDrawable;
++import android.util.TypedValue;
++import android.view.*;
++import android.widget.*;
++
++/** A compact selection field with a full-width, single-choice sheet. */
++final class OptionPicker extends Spinner {
++    private final String label;
++    OptionPicker(Context context, String label, String[] values, int index) {
++        super(context, Spinner.MODE_DIALOG);
++        this.label = label;
++        var border = new GradientDrawable();
++        border.setCornerRadius(dp(12));
++        border.setColor(color(android.R.attr.colorBackground));
++        border.setStroke(dp(1), color(android.R.attr.colorControlNormal));
++        setBackground(border);
++        setPadding(dp(12), 0, dp(8), 0);
++        setMinimumHeight(dp(48));
++        setAdapter(new ArrayAdapter<String>(context, android.R.layout.simple_spinner_item, values) {
++            @Override public View getView(int position, View recycled, ViewGroup parent) {
++                var row = (TextView) super.getView(position, recycled, parent);
++                row.setText(getItem(position));
++                row.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.trip_down, 0);
++                return row;
++            }
++        });
++        setSelection(Math.max(0, index));
++        setContentDescription(label);
++    }
++    @Override public boolean performClick() {
++        var labels = new String[getCount()];
++        for (int i = 0; i < labels.length; i++) labels[i] = getItemAtPosition(i).toString();
++        var dialog = new AlertDialog.Builder(getContext()).setTitle(label)
++            .setSingleChoiceItems(labels, getSelectedItemPosition(), (sheet, index) -> {
++                setSelection(index);
++                sheet.dismiss();
++            }).setNegativeButton("Cancel", null).create();
++        dialog.show();
++        var window = dialog.getWindow();
++        if (window != null) {
++            window.setGravity(Gravity.BOTTOM);
++            window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
++        }
++        return true;
++    }
++    private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
++    private int color(int attr) {
++        var value = new TypedValue();
++        getContext().getTheme().resolveAttribute(attr, value, true);
++        return value.resourceId != 0 ? getContext().getColorStateList(value.resourceId).getDefaultColor() : value.data;
++    }
++}
+diff -urN a/app/src/main/java/app/smsworkbench/Trip.java b/app/src/main/java/app/smsworkbench/Trip.java
+--- a/app/src/main/java/app/smsworkbench/Trip.java	2026-11-25 05:34:10.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/Trip.java	2026-11-25 05:45:16.590963437 +0000
+@@ -387,12 +387,14 @@
+         return result;
+     }
+ 
+-    String report(Summary summary) {
++    String report(Summary summary) { return report(summary, DailyLedger.EMPTY); }
++
++    String report(Summary summary, DailyLedger catalog) {
+         var text = new StringBuilder(name).append("\n").append(dateRange()).append(" (").append(zone).append(")\n")
+             .append("SMS-detected expenses and manual entries · Unrecorded payments may be missing.\n\n")
+             .append(summary.included().size()).append(" included expenses · ").append(money(summary.total())).append("\n");
+         summary.included().forEach(item -> text.append("\n").append(timestamp(item)).append(" | ").append(item.reportName())
+-            .append(" | ").append(category(item)).append(" | ").append(method(item).label).append(" | ").append(money(netAmount(item)))
++            .append(" | ").append(catalog.displayName(category(item))).append(" | ").append(method(item).label).append(" | ").append(money(netAmount(item)))
+             .append(item.isManual() ? " | Manual" : "")
+             .append(extras.exchanges().containsKey(item.id()) ? " | " + extras.exchanges().get(item.id()).label() : ""));
+         text.append("\n\nPurchases ").append(money(summary.purchases())).append(" · Refunds ")
+@@ -400,7 +402,7 @@
+         text.append("\nSettlement currency INR");
+         text.append("\n\nNet spending by category");
+         if (summary.byCategory().isEmpty()) text.append("\nNo included expenses");
+-        summary.byCategory().forEach((category, amount) -> text.append("\n").append(category).append(": ").append(money(amount)));
++        summary.byCategory().forEach((category, amount) -> text.append("\n").append(catalog.displayName(category)).append(": ").append(money(amount)));
+         text.append("\n\nNet payment totals");
+         for (var method : Method.values()) {
+             text.append("\n").append(method.label).append(": ").append(money(summary.byMethod().getOrDefault(method, BigInteger.ZERO)));
+diff -urN a/app/src/main/java/app/smsworkbench/TripActivity.java b/app/src/main/java/app/smsworkbench/TripActivity.java
+--- a/app/src/main/java/app/smsworkbench/TripActivity.java	2026-11-25 05:34:10.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/TripActivity.java	2026-11-25 05:45:16.590150591 +0000
+@@ -36,6 +36,7 @@
+ public final class TripActivity extends GateActivity {
+     private static final int PAGE_SIZE = 40;
+     private static final int RECEIPT_IMAGE = 408;
++    private DailyLedger catalog = DailyLedger.EMPTY;
+     private String attachingExpense;
+     private android.net.Uri pendingReceipt;
+     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("EEE, dd MMM yyyy", Locale.ENGLISH);
+@@ -93,6 +94,7 @@
+         render(false);
+         run(() -> {
+             var data = store.read();
++            catalog = data.daily();
+             return new Initial(data.trips(), initialInbox(data.inbox()));
+         }, initial -> {
+             trips = initial.trips();
+@@ -301,7 +303,7 @@
+                 break;
+             case REPORT:
+                 var copy = action(actions, "Copy", "copy", false, () -> {});
+-                copy.setOnClickListener(view -> copyReport(copy, trip.report(summary)));
++                copy.setOnClickListener(view -> copyReport(copy, trip.report(summary, catalog)));
+                 action(actions, "Share report", "share", true, () -> shareReport(summary));
+                 break;
+         }
+@@ -676,7 +678,7 @@
+             if (showCategoryTotals) {
+                 text(categories, "Included trip expenses · After refunds", 12, muted, false);
+                 summary.byCategory().forEach((name, amount) ->
+-                    text(categories, name + "  ·  " + Trip.money(amount), 14, ink, false));
++                    text(categories, catalog.displayName(name) + "  ·  " + Trip.money(amount), 14, ink, false));
+             }
+         }
+         var days = new LinkedHashMap<LocalDate, List<Trip.Entry>>();
+@@ -763,7 +765,7 @@
+         text(itemText, trip.timestamp(item), 12, muted, false);
+         var rate = trip.extras().exchanges().get(item.id());
+         if (rate != null) text(itemText, rate.label(), 12, muted, false);
+-        String meta = trip.method(item).label + " · " + trip.category(item) + (item.isManual() ? " · Manual" : "");
++        String meta = trip.method(item).label + " · " + catalog.displayName(trip.category(item)) + (item.isManual() ? " · Manual" : "");
+         if (scan.possibleDuplicates().contains(item.id())) meta += " · Possible duplicate";
+         boolean linked = trip.reconciliation().duplicates().containsKey(item.id());
+         if (linked) meta += " · Linked duplicate";
+@@ -1007,7 +1009,7 @@
+         }
+         text(page, "Expense splits", 18, ink, true);
+         for (var item : summary.included().subList(0, Math.min(PAGE_SIZE, summary.included().size()))) {
+-            button(page, item.display() + "  ·  " + Trip.money(item.amount()) + "\n" + trip.category(item) + "  ·  Paid by " + trip.choice(item).payer(),
++            button(page, item.display() + "  ·  " + Trip.money(item.amount()) + "\n" + catalog.displayName(trip.category(item)) + "  ·  Paid by " + trip.choice(item).payer(),
+                 "split", false, () -> editExpense(item));
+         }
+         if (summary.included().size() > PAGE_SIZE) {
+@@ -1324,7 +1326,7 @@
+ 
+     private void report(Trip.Summary summary) {
+         text(page, "Report preview", 19, ink, true);
+-        var preview = text(card(page), trip.report(summary), 15, ink, false);
++        var preview = text(card(page), trip.report(summary, catalog), 15, ink, false);
+         preview.setTextIsSelectable(true);
+     }
+ 
+@@ -1335,11 +1337,11 @@
+             .setItems(new String[]{"PDF table", "Text message"}, (dialog, option) -> {
+                 if (option == 1) {
+                     var intent = new Intent(Intent.ACTION_SEND).setType("text/plain")
+-                        .putExtra(Intent.EXTRA_TEXT, selected.report(summary));
++                        .putExtra(Intent.EXTRA_TEXT, selected.report(summary, catalog));
+                     openReportShare(intent);
+                 } else {
+                     toast("Preparing PDF…");
+-                    run(() -> TripReportFiles.generate(this, selected, summary), uri -> {
++                    run(() -> TripReportFiles.generate(this, selected, summary, catalog), uri -> {
+                         var intent = new Intent(Intent.ACTION_SEND).setType(TripReportFiles.MIME)
+                             .putExtra(Intent.EXTRA_STREAM, uri)
+                             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+@@ -1404,23 +1406,19 @@
+         text(body, "Expense category", 14, muted, true);
+         String override = item == null ? null : trip.extras().categories().get(item.id());
+         var labels = new ArrayList<String>();
+-        labels.add(item == null || item.isManual() ? "Auto from vendor" : "Auto · " + item.category());
+-        labels.addAll(TripCategory.OPTIONS);
+-        return spinner(body, "Expense category", labels.toArray(new String[0]), Math.max(0, labels.indexOf(override)));
++        labels.add(item == null || item.isManual() ? "Auto from vendor" : "Auto · " + catalog.displayName(item.category()));
++        var ids = catalog.categories();
++        ids.forEach(id -> labels.add(catalog.displayName(id)));
++        return spinner(body, "Expense category", labels.toArray(new String[0]), ids.indexOf(override) + 1);
+     }
+ 
+     private String selectedCategory(Spinner picker) {
+         int option = picker.getSelectedItemPosition();
+-        return option <= 0 ? null : TripCategory.OPTIONS.get(option - 1);
++        return option <= 0 ? null : catalog.categories().get(option - 1);
+     }
+ 
+     private Spinner spinner(LinearLayout body, String label, String[] values, int selected) {
+-        var spinner = new Spinner(this, Spinner.MODE_DROPDOWN);
+-        var choices = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, values);
+-        choices.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+-        spinner.setAdapter(choices);
+-        spinner.setSelection(selected);
+-        spinner.setContentDescription(label);
++        var spinner = new OptionPicker(this, label, values, selected);
+         body.addView(spinner, new LinearLayout.LayoutParams(-1, dp(48)));
+         return spinner;
+     }
+diff -urN a/app/src/main/java/app/smsworkbench/TripExtras.java b/app/src/main/java/app/smsworkbench/TripExtras.java
+--- a/app/src/main/java/app/smsworkbench/TripExtras.java	2026-11-24 12:47:41.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/TripExtras.java	2026-11-25 05:45:16.591351242 +0000
+@@ -98,10 +98,14 @@
+         return new TripExtras(mode, weights, equal, receipts, next, categories);
+     }
+ 
++    private static boolean validCategory(String value) {
++        return value != null && !value.isEmpty() && value.length() <= 40 && value.equals(Trip.cleanName(value));
++    }
++
+     TripExtras category(String id, String value) {
+         var next = new LinkedHashMap<>(categories);
+         if (value == null) next.remove(id);
+-        else if (TripCategory.OPTIONS.contains(value)) next.put(id, value);
++        else if (validCategory(value)) next.put(id, value);
+         else throw new IllegalArgumentException("Choose an expense category.");
+         return new TripExtras(mode, weights, equal, receipts, exchanges, next);
+     }
+@@ -163,7 +167,7 @@
+             for (int n = count(in, Archive.MAX_MESSAGES); n > 0; n--) {
+                 String key = in.readUTF();
+                 String category = in.readUTF();
+-                if (!TripCategory.OPTIONS.contains(category) || categories.put(key, category) != null) {
++                if (!validCategory(category) || categories.put(key, category) != null) {
+                     throw new IOException("Invalid expense category.");
+                 }
+             }
+diff -urN a/app/src/main/java/app/smsworkbench/TripPdf.java b/app/src/main/java/app/smsworkbench/TripPdf.java
+--- a/app/src/main/java/app/smsworkbench/TripPdf.java	2026-11-24 12:48:21.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/TripPdf.java	2026-11-25 05:45:16.591221997 +0000
+@@ -22,7 +22,7 @@
+ 
+     private TripPdf() {}
+ 
+-    static void write(File file, Trip trip, Trip.Summary summary) throws IOException {
++    static void write(File file, Trip trip, Trip.Summary summary, DailyLedger catalog) throws IOException {
+         var document = new PdfDocument();
+         try (var output = new FileOutputStream(file)) {
+             var layout = new ReportLayout(document);
+@@ -43,13 +43,13 @@
+                     long net = trip.netAmount(item);
+                     String amount = Trip.money(net);
+                     if (net != item.amount()) amount += "\nRefund " + Trip.money(item.amount() - net);
+-                    layout.row(trip.timestamp(item), name, trip.category(item), trip.method(item).label, amount);
++                    layout.row(trip.timestamp(item), name, catalog.displayName(trip.category(item)), trip.method(item).label, amount);
+                 }
+                 if (summary.included().isEmpty()) layout.row("", "No included expenses", "", "", "");
+ 
+                 if (!summary.byCategory().isEmpty()) {
+                     layout.table("Net spending by category", new int[]{327, 200}, "Category", "Net total");
+-                    summary.byCategory().forEach((category, total) -> layout.row(category, Trip.money(total)));
++                    summary.byCategory().forEach((category, total) -> layout.row(catalog.displayName(category), Trip.money(total)));
+                 }
+ 
+                 layout.table("Payment totals", new int[]{327, 200}, "Method", "Net total");
+diff -urN a/app/src/main/java/app/smsworkbench/TripReportFiles.java b/app/src/main/java/app/smsworkbench/TripReportFiles.java
+--- a/app/src/main/java/app/smsworkbench/TripReportFiles.java	2026-11-24 11:03:08.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/TripReportFiles.java	2026-11-25 05:45:16.591116328 +0000
+@@ -19,7 +19,7 @@
+     private static final String SUFFIX = ".tripreports";
+     private static final long FILE_LIFETIME = 48 * 60 * 60 * 1000L;
+ 
+-    static Uri generate(Context context, Trip trip, Trip.Summary summary) throws IOException {
++    static Uri generate(Context context, Trip trip, Trip.Summary summary, DailyLedger catalog) throws IOException {
+         File directory = directory(context);
+         if (!directory.mkdirs() && !directory.isDirectory()) throw new IOException("Could not open report storage.");
+         File[] reports = directory.listFiles();
+@@ -33,7 +33,7 @@
+         File file = new File(directory, name);
+         boolean complete = false;
+         try {
+-            TripPdf.write(file, trip, summary);
++            TripPdf.write(file, trip, summary, catalog);
+             complete = true;
+             return new Uri.Builder().scheme("content").authority(context.getPackageName() + SUFFIX)
+                 .appendPath(name).build();
