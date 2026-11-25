@@ -96,7 +96,9 @@ final class CategoryReview {
         return clean.length() > 60 ? clean.substring(0, 60).trim() : clean;
     }
 
-    static String fingerprint(Ledger.Message message) {
+    static String fingerprint(Ledger.Message message) { return message.fingerprint(); }
+
+    static String computeFingerprint(Ledger.Message message) {
         try {
             String encoded = message.sender.length() + ":" + message.sender + message.body.length()
                 + ":" + message.body + ":" + message.date + ":" + message.type;

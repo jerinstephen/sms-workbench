@@ -6,13 +6,14 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 final class OtpCode {
+    static final long ACTION_LIFETIME_MS = 120_000;
     private static final String MARKER = "(?:otp|one[ -]time (?:password|passcode|code|pin)|verification (?:code|pin)|login code|authentication code|security code|passcode)";
     private static final String TOKEN = "(?<![A-Za-z0-9])(?<![0-9][.,])([A-Za-z0-9]{4,12})(?![A-Za-z0-9]|[.,][0-9])";
     private static final Pattern CODE = Pattern.compile("[0-9]{4,8}|(?=[A-Za-z0-9]*[0-9])(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{4,12}");
     private static final Pattern LABEL = Pattern.compile("(?i)\\b" + MARKER + "\\b");
     private static final Pattern BEFORE = Pattern.compile(
         "(?i)\\b" + MARKER + "\\b\\s*(?:(?:for (?:you|your login)|is(?: your)?|code)\\b\\s*){0,3}"
-        + "[:=–-]?\\s*[\\[('‘“\"]?" + TOKEN);
+        + "[:=–-]?\\s*[#\\[('‘“\"]?\\s*" + TOKEN);
     private static final Pattern AFTER = Pattern.compile(
         "(?i)" + TOKEN + "\\s+(?:is\\s+)?(?:(?:your|the)\\s+)?" + MARKER + "\\b");
     private static final Pattern DOMAIN_CODE = Pattern.compile(
@@ -25,6 +26,10 @@ final class OtpCode {
 
     static boolean isCopyable(String code) {
         return code != null && CODE.matcher(code).matches();
+    }
+
+    static boolean isFresh(String code, long received, long now) {
+        return received >= 0 && now >= received && now - received < ACTION_LIFETIME_MS && isCopyable(code);
     }
 
     static List<String> candidates(String body) {

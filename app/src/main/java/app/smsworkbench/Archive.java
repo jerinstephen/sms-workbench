@@ -143,7 +143,7 @@ final class Archive {
                 List<CategorySplit.Part> split = null;
                 if (version >= 4) {
                     int parts = input.readByte();
-                    if (parts < -1 || parts > Ledger.CATEGORIES.length) throw new IOException("Invalid split size.");
+                    if (parts < -1 || parts > 127) throw new IOException("Invalid split size.");
                     if (parts >= 0) {
                         split = new ArrayList<>(parts);
                         for (int part = 0; part < parts; part++) {
