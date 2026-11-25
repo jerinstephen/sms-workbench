@@ -1,0 +1,241 @@
+diff -urN a/app/build.gradle b/app/build.gradle
+--- a/app/build.gradle	2026-11-25 00:42:07.000000000 +0000
++++ b/app/build.gradle	2026-11-25 05:34:10.266491585 +0000
+@@ -6,8 +6,8 @@
+         applicationId 'app.smsworkbench.reports'
+         minSdk 26
+         targetSdk 35
+-        versionCode 37
+-        versionName '0.24.1'
++        versionCode 38
++        versionName '0.24.2'
+     }
+     compileOptions {
+         sourceCompatibility JavaVersion.VERSION_17
+diff -urN a/app/src/main/java/app/smsworkbench/Trip.java b/app/src/main/java/app/smsworkbench/Trip.java
+--- a/app/src/main/java/app/smsworkbench/Trip.java	2026-11-24 12:47:42.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/Trip.java	2026-11-25 05:34:10.263594043 +0000
+@@ -23,13 +23,19 @@
+         Method(String label) { this.label = label; }
+     }
+ 
+-    record Choice(boolean excluded, Method method, String payer, List<String> participants, Map<String, Long> custom) {
++    record Choice(boolean excluded, Method method, String payer, List<String> participants, Map<String, Long> custom, boolean percentage) {
++        Choice(boolean excluded, Method method, String payer, List<String> participants, Map<String, Long> custom) {
++            this(excluded, method, payer, participants, custom, false);
++        }
+         static final Choice DEFAULT = new Choice(false, null, YOU, Collections.emptyList(), Collections.emptyMap());
+         Choice {
++            if (percentage && (custom.values().stream().anyMatch(v -> v < 0 || v > 10000)
++                    || custom.values().stream().mapToLong(Long::longValue).sum() != 10000))
++                throw new IllegalArgumentException("Selected percentages must total 100%.");
+             participants = Collections.unmodifiableList(new ArrayList<>(participants));
+             custom = Collections.unmodifiableMap(new LinkedHashMap<>(custom));
+         }
+-        Choice included(boolean included) { return new Choice(!included, method, payer, participants, custom); }
++        Choice included(boolean included) { return new Choice(!included, method, payer, participants, custom, percentage); }
+     }
+ 
+     record ManualExpense(String id, String vendor, long amount, Instant time, Method method) {
+@@ -160,8 +166,8 @@
+         var updatedChoices = new LinkedHashMap<>(choices);
+         var selection = updatedChoices.get(expense.id());
+         if (previous != null && selection != null) {
+-            var custom = previous.amount() == expense.amount() ? selection.custom() : Collections.<String, Long>emptyMap();
+-            updatedChoices.put(expense.id(), new Choice(selection.excluded(), null, selection.payer(), selection.participants(), custom));
++            var custom = selection.percentage() || previous.amount() == expense.amount() ? selection.custom() : Collections.<String, Long>emptyMap();
++            updatedChoices.put(expense.id(), new Choice(selection.excluded(), null, selection.payer(), selection.participants(), custom, selection.percentage()));
+         }
+         return new Trip(id, name, from, through, zone, travelers, updatedChoices, items, reconciliation,
+             previous != null && previous.amount() != expense.amount() ? extras.exchange(expense.id(), null) : extras);
+@@ -296,8 +302,9 @@
+     Map<String, Long> shares(Entry item, Choice choice) {
+         List<String> use = choice.participants().isEmpty() ? travelers : choice.participants();
+         var result = new LinkedHashMap<String, Long>();
+-        if (choice.custom().isEmpty()) {
+-            long[] amounts = PeopleSplit.apportioned(item.amount(), extras.weights(item.id(), use));
++        if (choice.custom().isEmpty() || choice.percentage()) {
++            long[] weights = choice.percentage() ? use.stream().mapToLong(choice.custom()::get).toArray() : extras.weights(item.id(), use);
++            long[] amounts = PeopleSplit.apportioned(item.amount(), weights);
+             for (int i = 0; i < use.size(); i++) result.put(use.get(i), amounts[i]);
+         } else {
+             long left = item.amount();
+diff -urN a/app/src/main/java/app/smsworkbench/TripActivity.java b/app/src/main/java/app/smsworkbench/TripActivity.java
+--- a/app/src/main/java/app/smsworkbench/TripActivity.java	2026-11-25 00:39:31.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/TripActivity.java	2026-11-25 05:34:10.265629925 +0000
+@@ -1191,7 +1191,7 @@
+         });
+     }
+ 
+-    private record Allocation(CheckBox included, EditText amount) {}
++    private record Allocation(CheckBox included, EditText amount, EditText percent) {}
+ 
+     private void editExpense(Trip.Entry item) {
+         var choice = trip.choice(item);
+@@ -1213,8 +1213,8 @@
+         var category = categoryPicker(body, item);
+         text(body, "Paid by", 14, muted, true);
+         var payer = spinner(body, "Paid by", trip.travelers().toArray(new String[0]), trip.travelers().indexOf(choice.payer()));
+-        var mode = spinner(body, "Share method", new String[]{"Trip defaults", "Equal for selected travelers", "Custom amounts"},
+-            choice.custom().isEmpty() ? trip.extras().equal().contains(item.id()) ? 1 : 0 : 2);
++        var mode = spinner(body, "Share method", new String[]{"Trip defaults", "Equal for selected travelers", "Custom amounts", "Percentages"},
++            choice.custom().isEmpty() ? trip.extras().equal().contains(item.id()) ? 1 : 0 : choice.percentage() ? 3 : 2);
+         var status = text(body, "", 14, accent, true);
+         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+         var rows = new LinkedHashMap<String, Allocation>();
+@@ -1232,7 +1232,12 @@
+                 InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL, 20);
+             amount.setContentDescription("Share amount for " + name);
+             line.addView(amount, new LinearLayout.LayoutParams(dp(118), -2));
+-            rows.put(name, new Allocation(selected, amount));
++            var percent = input("Share %", choice.percentage() && choice.custom().containsKey(name)
++                ? BigDecimal.valueOf(choice.custom().get(name), 2).stripTrailingZeros().toPlainString() : "",
++                InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL, 6);
++            percent.setContentDescription("Percentage for " + name);
++            line.addView(percent, new LinearLayout.LayoutParams(dp(118), -2));
++            rows.put(name, new Allocation(selected, amount, percent));
+         }
+         var scroller = new ScrollView(this);
+         scroller.addView(body);
+@@ -1242,13 +1247,15 @@
+         Runnable validate = () -> {
+             boolean custom = mode.getSelectedItemPosition() == 2;
+             rows.values().forEach(row -> {
++                row.percent().setVisibility(mode.getSelectedItemPosition() == 3 ? View.VISIBLE : View.GONE);
++                row.percent().setEnabled(row.included().isChecked());
+                 row.amount().setVisibility(custom ? View.VISIBLE : View.GONE);
+                 row.amount().setEnabled(custom && row.included().isChecked());
+             });
+             try {
+                 var draft = allocationChoice(includeExpense.isChecked(), method, payer, mode, rows, item);
+                 save.setEnabled(true);
+-                status.setText(custom ? "Custom shares fully allocated" : trip.shares(item, draft).size() + " travelers sharing");
++                status.setText(mode.getSelectedItemPosition() == 3 ? "100% allocated" : custom ? "Custom shares fully allocated" : trip.shares(item, draft).size() + " travelers sharing");
+             } catch (ArithmeticException | IllegalArgumentException error) {
+                 status.setText(error instanceof ArithmeticException ? "Check the entered amounts." : error.getMessage());
+                 save.setEnabled(false);
+@@ -1260,11 +1267,13 @@
+         });
+         rows.values().forEach(row -> {
+             row.included().setOnCheckedChangeListener((view, checked) -> validate.run());
+-            row.amount().addTextChangedListener(new TextWatcher() {
++            var watcher = new TextWatcher() {
+                 @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
+                 @Override public void onTextChanged(CharSequence text, int start, int before, int count) { validate.run(); }
+                 @Override public void afterTextChanged(Editable text) {}
+-            });
++            };
++            row.amount().addTextChangedListener(watcher);
++            row.percent().addTextChangedListener(watcher);
+         });
+         body.requestFocus();
+         validate.run();
+@@ -1294,7 +1303,12 @@
+         for (var entry : rows.entrySet()) {
+             if (!entry.getValue().included().isChecked()) continue;
+             travelers.add(entry.getKey());
+-            if (mode.getSelectedItemPosition() == 2) {
++            if (mode.getSelectedItemPosition() == 3) {
++                String value = entry.getValue().percent().getText().toString().trim();
++                if (!value.matches("[0-9]{1,3}(?:[.][0-9]{1,2})?"))
++                    throw new IllegalArgumentException("Enter a percentage for each selected traveler.");
++                custom.put(entry.getKey(), new BigDecimal(value).movePointRight(2).longValueExact());
++            } else if (mode.getSelectedItemPosition() == 2) {
+                 String text = entry.getValue().amount().getText().toString().trim();
+                 if (!text.matches("[0-9]{1,17}(?:[.][0-9]{1,2})?")) throw new IllegalArgumentException("Enter an amount for each selected traveler.");
+                 custom.put(entry.getKey(), CategorySplit.paise(new BigDecimal(text)));
+@@ -1303,7 +1317,7 @@
+         if (travelers.isEmpty()) throw new IllegalArgumentException("Select at least one traveler.");
+         List<String> participants = travelers.size() == rows.size() && custom.isEmpty() ? Collections.emptyList() : travelers;
+         var choice = new Trip.Choice(!included, selectedMethod == 0 ? null : Trip.Method.values()[selectedMethod - 1],
+-            trip.travelers().get(payerIndex), participants, custom);
++            trip.travelers().get(payerIndex), participants, custom, mode.getSelectedItemPosition() == 3);
+         trip.shares(item, choice);
+         return choice;
+     }
+diff -urN a/app/src/main/java/app/smsworkbench/TripBook.java b/app/src/main/java/app/smsworkbench/TripBook.java
+--- a/app/src/main/java/app/smsworkbench/TripBook.java	2026-11-24 12:47:43.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/TripBook.java	2026-11-25 05:34:33.264048674 +0000
+@@ -11,7 +11,7 @@
+         if (trips.size() > Trip.MAX_TRIPS) throw new IOException("Too many trips.");
+         var bytes = new ByteArrayOutputStream();
+         try (var output = new DataOutputStream(bytes)) {
+-            output.writeInt(5);
++            output.writeInt(6);
+             output.writeInt(trips.size());
+             for (var trip : trips) {
+                 output.writeUTF(trip.id());
+@@ -31,7 +31,7 @@
+                     output.writeUTF(choice.payer());
+                     output.writeByte(choice.participants().size());
+                     boolean custom = !choice.custom().isEmpty();
+-                    output.writeBoolean(custom);
++                    output.writeByte(choice.percentage() ? 2 : custom ? 1 : 0);
+                     for (String name : choice.participants()) {
+                         output.writeUTF(name);
+                         if (custom) output.writeLong(choice.custom().get(name));
+@@ -61,7 +61,7 @@
+         var ids = new HashSet<String>();
+         try (var input = new DataInputStream(new ByteArrayInputStream(bytes))) {
+             int version = input.readInt();
+-            if (version < 1 || version > 5) throw new IOException("Unsupported trips file.");
++            if (version < 1 || version > 6) throw new IOException("Unsupported trips file.");
+             int count = input.readInt();
+             if (count < 0 || count > Trip.MAX_TRIPS) throw new IOException("Invalid trip count.");
+             for (int i = 0; i < count; i++) {
+@@ -86,7 +86,9 @@
+                     String payer = input.readUTF();
+                     int participants = input.readUnsignedByte();
+                     if (participants > people) throw new IOException("Invalid participant count.");
+-                    boolean custom = input.readBoolean();
++                    int shareMode = input.readUnsignedByte();
++                    if (shareMode > (version >= 6 ? 2 : 1)) throw new IOException("Invalid expense share method.");
++                    boolean custom = shareMode != 0;
+                     var shared = new ArrayList<String>();
+                     var amounts = new LinkedHashMap<String, Long>();
+                     for (int person = 0; person < participants; person++) {
+@@ -95,7 +97,7 @@
+                         if (custom) amounts.put(traveler, input.readLong());
+                     }
+                     if (choices.put(key, new Trip.Choice(excluded, method < 0 ? null : Trip.Method.values()[method],
+-                        payer, shared, amounts)) != null) throw new IOException("Duplicate expense choice.");
++                        payer, shared, amounts, shareMode == 2)) != null) throw new IOException("Duplicate expense choice.");
+                 }
+                 var manual = new LinkedHashMap<String, Trip.ManualExpense>();
+                 if (version >= 2) {
+diff -urN a/app/src/main/java/app/smsworkbench/WorkbenchStore.java b/app/src/main/java/app/smsworkbench/WorkbenchStore.java
+--- a/app/src/main/java/app/smsworkbench/WorkbenchStore.java	2026-11-25 00:38:54.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/WorkbenchStore.java	2026-11-25 05:34:10.263823770 +0000
+@@ -165,7 +165,7 @@
+                         if (in.readBoolean()) custom.put(person, in.readLong());
+                     }
+                     choices.put(row.expenseId, new Trip.Choice(excluded, method.isEmpty() ? null : Trip.Method.valueOf(method),
+-                        payer, participants, custom));
++                        payer, participants, custom, in.available() > 0 && in.readBoolean()));
+                 }
+             }
+         }
+@@ -206,6 +206,7 @@
+                         out.writeBoolean(custom);
+                         if (custom) out.writeLong(choice.custom().get(person));
+                     }
++                    out.writeBoolean(choice.percentage());
+                 }
+             }
+             var row = new WorkbenchDatabase.OverrideRow();
+diff -urN a/checks/CoreCheck.java b/checks/CoreCheck.java
+--- a/checks/CoreCheck.java	2026-11-24 12:49:04.000000000 +0000
++++ b/checks/CoreCheck.java	2026-11-25 05:34:41.282507208 +0000
+@@ -401,6 +401,12 @@
+                 || report.contains("KIOSK") || report.contains(card.body)) {
+             throw new AssertionError("Trip preferences, payment subtotals, settlements, or report privacy failed after reload.");
+         }
++        var percent = new Trip.Choice(false, null, Trip.YOU, trip.travelers(),
++            java.util.Map.of(trip.travelers().get(0), 3333L, trip.travelers().get(1), 3333L, trip.travelers().get(2), 3334L), true);
++        var percentTrip = TripBook.decode(TripBook.encode(List.of(trip.choose(upiItem, percent)))).get(0);
++        if (!percentTrip.choice(upiItem).equals(percent) ||
++            percentTrip.shares(upiItem, percent).values().stream().mapToLong(Long::longValue).sum() != upiItem.amount())
++            throw new AssertionError("Percentage split must survive restore and reconcile to the paise.");
+         byte[] currentBook = TripBook.encode(List.of(trip));
+         byte[] versionFour = java.util.Arrays.copyOf(currentBook, currentBook.length - 4);
+         java.nio.ByteBuffer.wrap(versionFour).putInt(4);
