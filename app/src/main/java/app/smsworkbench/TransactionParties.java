@@ -8,7 +8,7 @@ record TransactionParties(String from, String to) {
         + "(?=[ \\t]+(?:via|on|ref(?:erence)?|upi|to|avl|available|a/c|acct|account|card|utr|rrn)\\b|[.\\r\\n,;]|$)");
     private static final Pattern CARD = Pattern.compile(
         "(?i)\\b((?:credit |debit )?card|cc)(?:\\s+(?:no\\.?|number|ending(?: in)?))?"
-        + "[\\s:#.-]*[x*]*[ -]*(\\d{4,19})(?!\\d)");
+        + "[\\s:#.-]*[x*]*[ -]*(\\d{4,19})(?![A-Za-z0-9._-]*@|\\d)");
     private static final Pattern GENERIC = Pattern.compile(
         "(?i)^(?:your(?:\\s+.*)?|bank|the bank|account|a|you|self|sender|payer|remitter|unknown|upi)$");
 

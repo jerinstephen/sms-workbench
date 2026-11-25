@@ -1046,13 +1046,11 @@ public final class MainActivity extends GateActivity {
     private boolean oldestFirst;
     private int dailyRows = 25;
 
-    private static final java.util.regex.Pattern DEBIT_CARD = java.util.regex.Pattern.compile("(?i)\\bdebit card\\b");
     private static final java.util.regex.Pattern TRANSFER_METHOD = java.util.regex.Pattern.compile("(?i)\\b(?:NEFT|RTGS|IMPS|bank transfer)\\b");
 
     String paymentMethod(Ledger.Message message) {
         var method = adjustments.method(message);
         if (method != Trip.Method.UNKNOWN) return method.label;
-        if (DEBIT_CARD.matcher(message.body).find()) return "Debit card";
         if (TRANSFER_METHOD.matcher(message.body).find()) return "Bank transfer";
         if (message.toll) return "FASTag";
         if (message.transaction() != null && TransactionParties.hasCardDetails(message.body)) return "Card";
@@ -1391,8 +1389,50 @@ public final class MainActivity extends GateActivity {
         }
         if (!cardAccounts.isEmpty()) {
             text(content, "Credit and payment cards", 19, INK, true);
-            for (var account : cardAccounts) creditCard(account);
+            var hidden = new ArrayList<CardAccounts.Id>();
+            for (var account : cardAccounts) {
+                if (cardPrefs().getBoolean("hidden:" + account.id(), false)) hidden.add(account.id());
+                else creditCard(account);
+            }
+            if (!hidden.isEmpty()) button(content, "Restore hidden cards (" + hidden.size() + ")", () -> {
+                String[] names = hidden.stream().map(id -> id.issuer() + " •••• " + id.lastFour()).toArray(String[]::new);
+                new AlertDialog.Builder(this).setTitle("Choose a card to restore").setItems(names, (d, i) -> {
+                    cardPrefs().edit().remove("hidden:" + hidden.get(i)).apply();
+                    render();
+                }).show();
+            });
         }
+    }
+
+    private android.content.SharedPreferences cardPrefs() {
+        return getSharedPreferences("card_settings", MODE_PRIVATE);
+    }
+
+    private void configureCard(CardAccounts.Id id) {
+        var form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(24), dp(12), dp(24), 0);
+        var fields = new ArrayList<NumberPicker>();
+        String[] keys = {"close:", "due:"};
+        int[] defaults = {19, 8};
+        for (int i = 0; i < keys.length; i++) {
+            text(form, i == 0 ? "Statement generation day" : "Payment due day", 15, INK, true);
+            var picker = new NumberPicker(this);
+            picker.setMinValue(1);
+            picker.setMaxValue(31);
+            picker.setValue(cardPrefs().getInt(keys[i] + id, defaults[i]));
+            form.addView(picker);
+            fields.add(picker);
+        }
+        var scroll = new ScrollView(this);
+        scroll.addView(form);
+        new AlertDialog.Builder(this).setTitle("Billing cycle").setView(scroll).setNegativeButton("Cancel", null)
+            .setPositiveButton("Save", (dialog, which) -> {
+                form.clearFocus();
+                cardPrefs().edit().putInt(keys[0] + id, fields.get(0).getValue())
+                    .putInt(keys[1] + id, fields.get(1).getValue()).apply();
+                render();
+            }).show();
     }
 
     private void creditCard(CardAccounts.Account cardAccount) {
@@ -1407,17 +1447,37 @@ public final class MainActivity extends GateActivity {
         String title = cardAccount.id().issuer() + " · •••• " + cardAccount.id().lastFour();
         text(head, title, 16, INK, true).setPadding(dp(10), 0, 0, 0);
         text(account, cardAccount.credit() ? "Credit card" : "Payment card", 13, MUTED, false);
-        var period = YearMonth.now(zone);
-        text(account, "Detected spending · " + period.format(MONTH_TITLE), 13, MUTED, true);
-        text(account, showBalance ? money(cardAccount.spending().getOrDefault(period, BigDecimal.ZERO)) : "₹ ••••••",
-            24, theme.expense(), true);
+        var id = cardAccount.id();
+        boolean configured = cardPrefs().contains("close:" + id);
+        BigDecimal spent;
+        if (configured) {
+            var cycle = CardAccounts.cycle(LocalDate.now(zone), cardPrefs().getInt("close:" + id, 19),
+                cardPrefs().getInt("due:" + id, 8));
+            text(account, "Detected spending · " + cycle.start().format(MESSAGE_DATE) + " – " + cycle.end().format(MESSAGE_DATE), 13, MUTED, true);
+            text(account, "Scheduled payment due " + cycle.due().format(MESSAGE_DATE), 13, MUTED, false);
+            spent = cardAccount.daily().entrySet().stream()
+                .filter(e -> !e.getKey().isBefore(cycle.start()) && !e.getKey().isAfter(cycle.end()))
+                .map(Map.Entry::getValue).reduce(BigDecimal.ZERO, BigDecimal::add);
+        } else {
+            var period = YearMonth.now(zone);
+            text(account, "Detected spending · " + period.format(MONTH_TITLE), 13, MUTED, true);
+            spent = cardAccount.spending().getOrDefault(period, BigDecimal.ZERO);
+        }
+        text(account, showBalance ? money(spent) : "₹ ••••••", 24, theme.expense(), true);
+        button(account, "Billing cycle", () -> configureCard(id));
+        button(account, "Hide card", () -> new AlertDialog.Builder(this).setTitle("Remove card from Accounts?")
+            .setMessage("Expense history stays available. You can restore this card from Accounts.")
+            .setNegativeButton("Cancel", null).setPositiveButton("Hide", (dialog, which) -> {
+                cardPrefs().edit().putBoolean("hidden:" + id, true).apply();
+                render();
+            }).show());
         if (!showBalance) return;
 
         if (cardAccount.available() == null && cardAccount.outstanding() == null && cardAccount.statement() == null)
             text(account, "No card balance reported in SMS", 13, MUTED, false);
         cardBalance(account, "Available credit · reported", cardAccount.available());
         cardBalance(account, "Outstanding · reported", cardAccount.outstanding());
-        cardBalance(account, "Statement amount due · reported", cardAccount.statement());
+        cardBalance(account, "Bill amount · SMS reported", cardAccount.statement());
         if (cardAccount.recent().isEmpty()) return;
         String key = "card:" + title;
         button(account, expandedAccounts.contains(key) ? "Hide card activity" : "Recent card expenses", () -> {

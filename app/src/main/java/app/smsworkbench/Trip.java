@@ -18,7 +18,7 @@ record Trip(String id, String name, LocalDate from, LocalDate through, ZoneId zo
     static final int MAX_TRAVELERS = PeopleSplit.MAX_PEOPLE;
 
     enum Method {
-        UPI("UPI"), CARD("Credit card"), UNKNOWN("Unknown"), CASH("Cash");
+        UPI("UPI"), CARD("Credit card"), UNKNOWN("Unknown"), CASH("Cash"), DEBIT_CARD("Debit card");
         final String label;
         Method(String label) { this.label = label; }
     }
@@ -271,6 +271,7 @@ record Trip(String id, String name, LocalDate from, LocalDate through, ZoneId zo
 
     static Method classify(String body) {
         if (FinanceSms.isUpi(body)) return Method.UPI;
+        if (CardAccounts.isDebitCard(body)) return Method.DEBIT_CARD;
         if (CARD.matcher(body).find()) return Method.CARD;
         return Method.UNKNOWN;
     }

@@ -740,7 +740,7 @@ public final class TripActivity extends GateActivity {
 
     private void filterChip(LinearLayout chips, Trip.Method method, String name, int count, BigInteger subtotal) {
         var chip = button(chips, name + "  ·  " + count + "\n" + Trip.money(subtotal),
-            method == Trip.Method.UPI ? "upi" : method == Trip.Method.CARD ? "card" : method == Trip.Method.CASH ? "cash" : null, method == filter, () -> {
+            method == Trip.Method.UPI ? "upi" : (method == Trip.Method.CARD || method == Trip.Method.DEBIT_CARD) ? "card" : method == Trip.Method.CASH ? "cash" : null, method == filter, () -> {
                 filter = method;
                 expanded.clear();
                 for (var item : scan.entries()) {
@@ -1015,6 +1015,7 @@ public final class TripActivity extends GateActivity {
 
     private int methodIcon(Trip.Method method) {
         switch (method) {
+            case DEBIT_CARD:
             case CARD: return R.drawable.trip_card;
             case UPI: return R.drawable.trip_upi;
             case CASH: return R.drawable.trip_cash;

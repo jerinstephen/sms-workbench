@@ -84,7 +84,7 @@ final class FinanceSms {
     }
 
     static Transaction parse(int messageType, String body) {
-        if (messageType != 1 || OtpCode.isOtp(body)) return null;
+        if (messageType != 1 || OtpCode.isOtp(body) || CardAccounts.isBillOffer(body)) return null;
         boolean upi = isUpi(body);
         // Bank help footers can contain words such as "initiated" even after a completed debit.
         if (upi) body = paymentDetails(body);

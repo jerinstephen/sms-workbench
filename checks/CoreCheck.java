@@ -75,6 +75,12 @@ public final class CoreCheck {
         var currentCardLimit = new Ledger.Message("VM-HDFCBN", "Available credit limit on Credit Card XX7642: INR 7,500.", exampleReceipt + 1, 1, false);
         var statement = new Ledger.Message("VM-HDFCBK", "Statement for Credit Card XX7642. Total amount due INR 325.10.", exampleReceipt + 2, 1, false);
         var debitCard = new Ledger.Message("VM-HDFCBK", "Spent Rs.20 on debit card 7642 at SAMPLE SHOP.", exampleReceipt + 3, 1, false);
+        var dcFooter = new Ledger.Message("VM-HDFCBK", "Spent Rs.1000 From HDFC Bank Card x2179 At ..HIS GRACE AGENCI_ On 2026-09-16:22:07:30 Bal Rs.6491.45 Not You? Call 18002586161/SMS BLOCK DC  2179 to 7308080808", exampleReceipt, 1, false);
+        if (Trip.classify(dcFooter.body) != Trip.Method.DEBIT_CARD
+                || Ledger.expense(dcFooter).compareTo(new BigDecimal("1000")) != 0
+                || !CardAccounts.index(List.of(dcFooter), detailZone, FinanceAdjustments.EMPTY).isEmpty()
+                || CardAccounts.isDebitCard(dcFooter.body.replace("DC  2179", "DC  9999")))
+            throw new AssertionError("HDFC matching debit card footer must classify the purchase as debit card");
         var cardData = CardAccounts.index(List.of(oldCardLimit, statement, compactCard, debitCard, currentCardLimit, exampleCredit),
             detailZone, FinanceAdjustments.EMPTY);
         if (cardData.size() != 1 || !cardData.get(0).credit() || cardData.get(0).available().source() != currentCardLimit
@@ -83,6 +89,24 @@ public final class CoreCheck {
                 || BankBalances.latest(List.of(statement, currentCardLimit), detailZone).size() != 0
                 || !BankSmsScope.includes(currentCardLimit))
             throw new AssertionError("Credit card SMS totals and reported balances must stay separate from bank accounts.");
+        var vpaDebit = new Ledger.Message("VM-HDFCBK", "HDFC Bank: Rs 3000.00 debited from a/c **6897 on 31-08-23 to VPA cc.1234567890123456@axisbank(UPI Ref No 123456789012). Not you? Call on 18002586161 to report", exampleReceipt, 1, false);
+        if (vpaDebit.transaction() == null || vpaDebit.transaction().kind != FinanceSms.Kind.EXPENSE
+            || vpaDebit.transaction().amount.compareTo(new BigDecimal("3000.00")) != 0
+            || Trip.classify(vpaDebit.body) != Trip.Method.UPI || TransactionParties.hasCardDetails(vpaDebit.body)
+            || !CardAccounts.index(List.of(vpaDebit), detailZone, FinanceAdjustments.EMPTY).isEmpty())
+            throw new AssertionError("A cc-prefixed payee VPA must stay a UPI debit and cannot identify a card");
+        String offer = "HDFC Bank Credit Card 9084 bill of Rs. %s can be paid in parts. Convert txns into EMIs. Check\neligibility:https://1.hdfc.bank.in/HDFCBK/s/example";
+        var firstBill = new Ledger.Message("VM-HDFCBK", String.format(offer, "54537.43"), exampleReceipt, 1, false);
+        var newerBill = new Ledger.Message("VM-HDFCBK", String.format(offer, "60085.28"), exampleReceipt+1, 1, false);
+        var offered = CardAccounts.index(List.of(newerBill, firstBill), detailZone, FinanceAdjustments.EMPTY).get(0);
+        if (offered.statement().source() != newerBill || !offered.spending().isEmpty() || newerBill.transaction() != null
+            || !offered.id().lastFour().equals("9084") || !BankSmsScope.includes(newerBill))
+            throw new AssertionError("Bill reminders must show the latest reported amount without recording a charge");
+        var cycle = CardAccounts.cycle(java.time.LocalDate.of(2026, 11, 19), 19, 8);
+        if (!cycle.start().toString().equals("2026-10-20") || !cycle.end().toString().equals("2026-11-19")
+            || !cycle.due().toString().equals("2026-12-08")
+            || !CardAccounts.cycle(cycle.end().plusDays(1),19,8).start().equals(cycle.end().plusDays(1)))
+            throw new AssertionError("Statement cycles must not overlap");
         var links = SmsLinks.find("Pay at (https://example.com/pay?ref=3), or visit www.example.org/path! "
             + "Avoid https://user@example.com and intent://example.com. Ignore id@www.example.net.");
         if (!links.toString().equals("[https://example.com/pay?ref=3, https://www.example.org/path]"))
