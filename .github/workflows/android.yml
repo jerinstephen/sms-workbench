@@ -23,8 +23,8 @@ jobs:
           java -ea -cp /tmp/workbench-check app.smsworkbench.CoreCheck
           PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. python3 -m unittest discover -s checks -p check_server.py
           gradle --no-daemon :app:assembleRelease
-          cp app/build/outputs/apk/release/*unsigned.apk SMS-Workbench-0.26.4-unsigned.apk
+          cp app/build/outputs/apk/release/*unsigned.apk SMS-Workbench-0.26.5-unsigned.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: SMS-Workbench-0.26.4-unsigned
-          path: SMS-Workbench-0.26.4-unsigned.apk
+          name: SMS-Workbench-0.26.5-unsigned
+          path: SMS-Workbench-0.26.5-unsigned.apk

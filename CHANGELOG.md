@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.26.5
+
+- Grouped original expense SMS by date, added clear spacing between cards, and improved larger-text layouts and search controls.
+
 ## 0.26.4
 
 - Updated the Reminder calendar with a responsive month grid, open and completed indicators, and a selected-day agenda.

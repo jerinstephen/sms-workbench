@@ -34,7 +34,7 @@ final class FinancePanel {
         root.setBackgroundColor(theme.background());
         root.setFocusableInTouchMode(true);
         var header = row();
-        header.setPadding(dp(8), dp(8), dp(16), dp(4));
+        header.setPadding(dp(16), dp(8), dp(16), dp(10));
         root.addView(header);
         icon(header, R.drawable.trip_back, "Close " + title, dialog::dismiss);
         var heading = text(header, title, 22, theme.ink(), true);
@@ -72,7 +72,7 @@ final class FinancePanel {
     void month(LinearLayout parent, YearMonth month, Consumer<YearMonth> select) {
         var row = row();
         parent.addView(row);
-        icon(row, R.drawable.trip_back, "Previous month", () -> select.accept(month.minusMonths(1)));
+        icon(row, R.drawable.finance_previous, "Previous month", () -> select.accept(month.minusMonths(1)));
         var title = text(row, month.format(MONTH), 17, theme.ink(), true);
         title.setGravity(Gravity.CENTER);
         title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
@@ -105,7 +105,7 @@ final class FinancePanel {
         return button;
     }
 
-    void icon(LinearLayout parent, int image, String label, Runnable action) {
+    ImageButton icon(LinearLayout parent, int image, String label, Runnable action) {
         var button = new ImageButton(host);
         button.setImageResource(image);
         button.setColorFilter(theme.accent());
@@ -114,6 +114,7 @@ final class FinancePanel {
         button.setTooltipText(label);
         button.setOnClickListener(view -> action.run());
         parent.addView(button, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        return button;
     }
 
     TextView text(LinearLayout parent, String text, int sp, int color, boolean bold) {
