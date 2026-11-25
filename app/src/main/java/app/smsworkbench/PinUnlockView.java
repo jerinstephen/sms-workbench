@@ -1,7 +1,6 @@
 package app.smsworkbench;
 
 import android.app.Dialog;
-import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
@@ -25,14 +24,13 @@ final class PinUnlockView {
         this.host = host;
         this.length = knownLength;
         this.verify = verify;
-        boolean dark = (host.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-            == Configuration.UI_MODE_NIGHT_YES;
-        background = dark ? 0xFF101B18 : 0xFFF3F6F4;
-        surface = dark ? 0xFF192924 : Color.WHITE;
-        ink = dark ? 0xFFF0F7F4 : 0xFF142B26;
-        muted = dark ? 0xFFB0C7BE : 0xFF526660;
-        accent = dark ? 0xFF9BE4C0 : 0xFF146454;
-        outline = dark ? 0xFF3C574C : 0xFFDDE7E1;
+        var theme = host.themeTokens();
+        background = theme.background();
+        surface = theme.surface();
+        ink = theme.ink();
+        muted = theme.muted();
+        accent = theme.accent();
+        outline = theme.border();
         dialog = new Dialog(host);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setCancelable(false);

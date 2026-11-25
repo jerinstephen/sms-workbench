@@ -694,8 +694,19 @@ public final class TripActivity extends GateActivity {
             });
             if (showCategoryTotals) {
                 text(categories, "Included trip expenses · After refunds", 12, muted, false);
-                summary.byCategory().forEach((name, amount) ->
-                    text(categories, catalog.displayName(name) + "  ·  " + Trip.money(amount), 14, ink, false));
+                summary.byCategory().forEach((name, amount) -> {
+                    double share = summary.total().signum() > 0 ? amount.doubleValue() / summary.total().doubleValue() : 0;
+                    String caption = catalog.displayName(name) + " · " + Trip.money(amount) + " · " + Math.round(share * 100) + "%";
+                    var row = text(categories, caption, 14, ink, true);
+                    clickableRow(row, caption + ", view expenses", () -> {
+                        var items = summary.included().stream().filter(item -> trip.category(item).equals(name))
+                            .map(item -> item.display() + " · " + Trip.money(trip.netAmount(item))).toArray(String[]::new);
+                        new AlertDialog.Builder(dialogContext()).setTitle(catalog.displayName(name)).setItems(items, null)
+                            .setPositiveButton("Close", null).show();
+                    });
+                    categories.addView(new BreakdownBar(this, share, accent, tint),
+                        new LinearLayout.LayoutParams(-1, dp(5)));
+                });
             }
         }
         var days = new LinkedHashMap<LocalDate, List<Trip.Entry>>();

@@ -1306,6 +1306,7 @@ public final class MainActivity extends GateActivity {
             button(empty, canReadSms() ? "Refresh from phone" : "Connect phone SMS", this::connectSms);
             return;
         }
+        button(content, showBalance ? "Hide balances" : "Show balances", () -> { showBalance = !showBalance; render(); });
         for (var history : bankBalances) {
             var balance = history.latest();
             String title = balanceAccountLabel(history);
@@ -2307,15 +2308,10 @@ public final class MainActivity extends GateActivity {
             text(line, money(entry.getValue()) + "  ·  " + SpendingReport.percent(entry.getValue(), report.total) + "  ›",
                 13, MUTED, false);
             text(chart, report.counts.getOrDefault(name, 0) + " TXN", 11, MUTED, false);
-            var track = new LinearLayout(this);
-            track.setBackground(shape(PALE, 5));
-            var spacing = new LinearLayout.LayoutParams(-1, dp(8));
+            var spacing = new LinearLayout.LayoutParams(-1, dp(6));
             spacing.bottomMargin = dp(8);
-            chart.addView(track, spacing);
-            var fill = new View(this);
-            fill.setBackground(shape("Other".equals(name) || "Payments".equals(name) ? EXPENSE_BAR : PINE, 5));
-            track.addView(fill, new LinearLayout.LayoutParams(0, -1, (float) share));
-            if (share < 1) track.addView(new View(this), new LinearLayout.LayoutParams(0, -1, (float) (1 - share)));
+            chart.addView(new BreakdownBar(this, share,
+                "Other".equals(name) || "Payments".equals(name) ? EXPENSE_BAR : PINE, PALE), spacing);
         }
     }
 
