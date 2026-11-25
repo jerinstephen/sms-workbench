@@ -1,0 +1,242 @@
+diff -urN '--exclude=README.md' a/app/build.gradle b/app/build.gradle
+--- a/app/build.gradle	2026-11-25 12:25:50.000000000 +0000
++++ b/app/build.gradle	2026-11-25 12:42:53.612513526 +0000
+@@ -6,8 +6,8 @@
+         applicationId 'app.smsworkbench.reports'
+         minSdk 26
+         targetSdk 35
+-        versionCode 44
+-        versionName '0.24.8'
++        versionCode 45
++        versionName '0.24.9'
+     }
+     compileOptions {
+         sourceCompatibility JavaVersion.VERSION_17
+diff -urN '--exclude=README.md' a/app/src/main/java/app/smsworkbench/BankBalances.java b/app/src/main/java/app/smsworkbench/BankBalances.java
+--- a/app/src/main/java/app/smsworkbench/BankBalances.java	2026-11-25 12:26:20.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/BankBalances.java	2026-11-25 12:42:53.604163731 +0000
+@@ -2,10 +2,12 @@
+ 
+ import java.math.BigDecimal;
+ import java.util.*;
++import java.time.*;
++import java.time.format.*;
+ import java.util.regex.Pattern;
+ 
+ final class BankBalances {
+-    record Snapshot(String bank, String account, BigDecimal amount, long received) {}
++    record Snapshot(String bank, String account, BigDecimal amount, long received, LocalDate asOf) {}
+     private static final Pattern SENDER = Pattern.compile("^(?:[A-Z]{2}-)?([A-Z]{3,9})(?:-[A-Z])?$");
+     private record Account(String bank, String suffix) {}
+ 
+@@ -26,7 +28,16 @@
+     private static final Pattern BALANCE = Pattern.compile(
+         "(?i)\\b(?:avl|avail(?:able)?)\\.?\\s*(?:a/c\\s*|account\\s*)?bal(?:ance)?\\.?\\s*(?:is\\s+)?[:=]?\\s*(?:₹|INR|Rs\\.?)\\s*(-?\\d[\\d,]*(?:\\.\\d{1,2})?)(?![\\d.])");
+ 
+-    static List<Snapshot> latest(Iterable<Ledger.Message> messages) {
++    private static final Pattern HDFC_DAILY = Pattern.compile(
++        "(?i)^Available Bal(?:ance)? in HDFC Bank A/c [X*]*(\\d{3,19}) as on (?:yesterday\\s*:\\s*)?"
++        + "(\\d{1,2}-[A-Z]{3}-\\d{2}(?:\\d{2})?) is INR (-?\\d[\\d,]*(?:\\.\\d{1,2})?)(?![\\d,.]\\d|[\\d,])");
++    private static final DateTimeFormatter SHORT_DATE = new DateTimeFormatterBuilder().parseCaseInsensitive()
++        .appendPattern("d-MMM-").appendValueReduced(java.time.temporal.ChronoField.YEAR, 2, 2, 2000)
++        .toFormatter(Locale.ENGLISH).withResolverStyle(ResolverStyle.STRICT);
++    private static final DateTimeFormatter LONG_DATE = new DateTimeFormatterBuilder().parseCaseInsensitive()
++        .appendPattern("d-MMM-uuuu").toFormatter(Locale.ENGLISH).withResolverStyle(ResolverStyle.STRICT);
++
++    static List<Snapshot> latest(Iterable<Ledger.Message> messages, ZoneId zone) {
+         var snapshots = new HashMap<Account, Snapshot>();
+         for (var item : messages) {
+             if (item.type != 1 || item.toll) continue;
+@@ -34,22 +45,47 @@
+             if (!sender.matches()) continue;
+             String bank = bankName(sender.group(1));
+             if (bank == null || CARD_LIMIT.matcher(item.body).find() || OtpCode.isOtp(item.body)) continue;
++            var daily = HDFC_DAILY.matcher(item.body.trim());
++            if ("HDFC Bank".equals(bank) && daily.find()) {
++                String date = daily.group(2);
++                try {
++                    LocalDate asOf = LocalDate.parse(date, date.length() > 9 ? LONG_DATE : SHORT_DATE);
++                    if (!asOf.isAfter(Instant.ofEpochMilli(item.date).atZone(zone).toLocalDate()))
++                        save(snapshots, new Snapshot(bank, suffix(daily.group(1)),
++                            new BigDecimal(daily.group(3).replace(",", "")), item.date, asOf), zone);
++                } catch (DateTimeParseException ignored) {
++                    // An invalid statement date cannot identify a balance snapshot.
++                }
++                continue;
++            }
+             var amount = BALANCE.matcher(item.body);
+             if (!amount.find()) continue;
+             var value = new BigDecimal(amount.group(1).replace(",", ""));
+             var account = ACCOUNT.matcher(item.body);
+-            String suffix = "";
+-            if (account.find()) {
+-                String digits = account.group(1);
+-                suffix = digits.substring(Math.max(0, digits.length() - 4));
+-            }
+-            var key = new Account(bank, suffix);
+-            var known = snapshots.get(key);
+-            if (known == null || item.date > known.received())
+-                snapshots.put(key, new Snapshot(bank, suffix, value, item.date));
++            save(snapshots, new Snapshot(bank, account.find() ? suffix(account.group(1)) : "",
++                value, item.date, null), zone);
+         }
+         var result = new ArrayList<>(snapshots.values());
+         result.sort(Comparator.comparing(Snapshot::bank).thenComparing(Snapshot::account));
+         return result;
+     }
++
++    private static String suffix(String account) { return account.substring(Math.max(0, account.length() - 4)); }
++
++    private static LocalDate effectiveDay(Snapshot snapshot, ZoneId zone) {
++        return snapshot.asOf() != null ? snapshot.asOf() : Instant.ofEpochMilli(snapshot.received()).atZone(zone).toLocalDate();
++    }
++
++    private static void save(Map<Account, Snapshot> balances, Snapshot next, ZoneId zone) {
++        var account = new Account(next.bank(), next.account());
++        var existing = balances.get(account);
++        if (existing == null) {
++            balances.put(account, next);
++            return;
++        }
++        int days = effectiveDay(next, zone).compareTo(effectiveDay(existing, zone));
++        if (days > 0 || days == 0 && (existing.asOf() != null && next.asOf() == null
++                || (existing.asOf() == null) == (next.asOf() == null) && next.received() > existing.received()))
++            balances.put(account, next);
++    }
+ }
+diff -urN '--exclude=README.md' a/app/src/main/java/app/smsworkbench/MainActivity.java b/app/src/main/java/app/smsworkbench/MainActivity.java
+--- a/app/src/main/java/app/smsworkbench/MainActivity.java	2026-11-25 12:26:20.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/MainActivity.java	2026-11-25 12:42:53.610075248 +0000
+@@ -986,6 +986,8 @@
+         monthButton(controls, "›", "Next month", 1).setEnabled(month.isBefore(YearMonth.now(zone)));
+     }
+ 
++    private LocalDate expandedSpendingDay;
++
+     private void dailyMonitor() {
+         var summary = card(content, DEEP);
+         monthNavigation(summary);
+@@ -1002,6 +1004,8 @@
+             String suffix = balance.account().isEmpty() ? " · Account unspecified" : " · •••• " + balance.account();
+             text(account, balance.bank() + suffix, 14, INK, true);
+             text(account, money(balance.amount()), 23, INK, true);
++            if (balance.asOf() != null) text(account, "Balance as of " + balance.asOf().format(DateTimeFormatter.ofPattern("d MMM yyyy")),
++                13, INK, true);
+             text(account, "SMS received " + DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm")
+                 .format(Instant.ofEpochMilli(balance.received()).atZone(zone)), 12, MUTED, false);
+         }
+@@ -1013,10 +1017,54 @@
+         for (int number = latest; number >= 1; number--) {
+             var day = month.atDay(number);
+             var amount = data.expenseByDay.getOrDefault(number, BigDecimal.ZERO);
++            var movements = data.movementsByDay.getOrDefault(number, Collections.emptyList());
++            boolean expanded = day.equals(expandedSpendingDay);
+             var row = financeRow(days, day.format(DateTimeFormatter.ofPattern("EEE, d MMM")),
+-                amount.signum() == 0 ? "No detected spending" : "View expenses", money(amount));
+-            if (amount.signum() > 0) row.setOnClickListener(view -> dailyScreen().results(
+-                new DailyLedger.Query("", day, day, null, null, null, "", ""), 0));
++                movements.size() + (movements.size() == 1 ? " transaction" : " transactions"),
++                money(amount) + (expanded ? "  ▴" : "  ▾"));
++            row.setOnClickListener(view -> {
++                expandedSpendingDay = expanded ? null : day;
++                render();
++            });
++            if (expanded) dailyTransactions(days, movements);
++        }
++    }
++
++    private void dailyTransactions(LinearLayout parent, List<MonthAnalytics.Movement> movements) {
++        var table = card(parent, PALE);
++        if (movements.isEmpty()) {
++            text(table, "No detected income or expenses", 14, MUTED, false);
++            return;
++        }
++        var income = BigDecimal.ZERO;
++        var otherCredits = BigDecimal.ZERO;
++        var expenses = BigDecimal.ZERO;
++        for (var movement : movements) {
++            if (movement.creditCategory() == null) expenses = expenses.add(movement.amount());
++            else if ("Unclassified credits".equals(movement.creditCategory()) || "Repayments".equals(movement.creditCategory()))
++                otherCredits = otherCredits.add(movement.amount());
++            else income = income.add(movement.amount());
++        }
++        text(table, "Income " + money(income) + " · Expenses " + money(expenses), 14, INK, true);
++        if (otherCredits.signum() > 0) text(table, "Other credits " + money(otherCredits), 13, MUTED, false);
++        var heading = new LinearLayout(this);
++        table.addView(heading);
++        text(heading, "Transaction / category", 12, MUTED, true).setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
++        text(heading, "Amount", 12, MUTED, true);
++        for (var movement : movements) {
++            var message = movement.message();
++            boolean credit = movement.creditCategory() != null;
++            String category = movement.creditCategory();
++            if (!credit) {
++                var names = daily.allocations(adjustments, message).keySet();
++                category = names.isEmpty() ? daily.displayName(Ledger.category(message))
++                    : names.stream().map(daily::displayName).collect(java.util.stream.Collectors.joining(" · "));
++            }
++            var time = Instant.ofEpochMilli(message.date).atZone(zone).format(DateTimeFormatter.ofPattern("HH:mm"));
++            String vendor = CategoryReview.merchant(message.body);
++            var row = financeRow(table, vendor.isEmpty() ? sender(message) : vendor, time + " · " + category,
++                (credit ? "+" : "−") + money(movement.amount()));
++            row.setOnClickListener(view -> showMessage(message));
+         }
+     }
+ 
+@@ -2883,7 +2931,7 @@
+             this.finance = finance;
+             this.totals = Ledger.monthlyTotals(items, zone, adjusted);
+             this.analytics = MonthAnalytics.index(items, zone, adjusted);
+-            this.balances = BankBalances.latest(items);
++            this.balances = BankBalances.latest(items, zone);
+         }
+     }
+ 
+diff -urN '--exclude=README.md' a/app/src/main/java/app/smsworkbench/MonthAnalytics.java b/app/src/main/java/app/smsworkbench/MonthAnalytics.java
+--- a/app/src/main/java/app/smsworkbench/MonthAnalytics.java	2026-11-25 12:25:50.000000000 +0000
++++ b/app/src/main/java/app/smsworkbench/MonthAnalytics.java	2026-11-25 12:42:53.605205933 +0000
+@@ -28,6 +28,8 @@
+     final Map<String, Integer> inboxCounts = new TreeMap<>();
+     final Map<String, BigDecimal> incomingSources = new TreeMap<>();
+     final Map<Integer, BigDecimal> expenseByDay = new TreeMap<>();
++    record Movement(Ledger.Message message, String creditCategory, BigDecimal amount) {}
++    final Map<Integer, java.util.List<Movement>> movementsByDay = new TreeMap<>();
+     int messages;
+ 
+     static Map<YearMonth, MonthAnalytics> index(Iterable<Ledger.Message> messages, ZoneId zone) {
+@@ -54,7 +56,8 @@
+         int week = (day - 1) / 7;
+         messages++;
+         inboxCounts.merge(Ledger.label(item), 1, Integer::sum);
+-        if (expense != null) {
++        if (expense != null && expense.signum() > 0) {
++            movementsByDay.computeIfAbsent(day, key -> new java.util.ArrayList<>()).add(new Movement(item, null, expense));
+             expenseByDay.merge(day, expense, BigDecimal::add);
+             total.expenses = total.expenses.add(expense);
+             weeks[week].expenses = weeks[week].expenses.add(expense);
+@@ -64,6 +67,7 @@
+         total.incoming = total.incoming.add(parsed.amount);
+         weeks[week].incoming = weeks[week].incoming.add(parsed.amount);
+         String type = repayment ? "Repayments" : source(item.body);
++        movementsByDay.computeIfAbsent(day, key -> new java.util.ArrayList<>()).add(new Movement(item, type, parsed.amount));
+         incomingSources.merge(type, parsed.amount, BigDecimal::add);
+         if (repayment) {
+             total.repayments = total.repayments.add(parsed.amount);
+diff -urN '--exclude=README.md' a/checks/CoreCheck.java b/checks/CoreCheck.java
+--- a/checks/CoreCheck.java	2026-11-25 12:26:35.000000000 +0000
++++ b/checks/CoreCheck.java	2026-11-25 12:43:13.915618715 +0000
+@@ -16,7 +16,13 @@
+             new Ledger.Message("AX-HDFCBK", "A/c XX1234 Avl Bal INR 500", 1, 1, false),
+             new Ledger.Message("VM-KOTAKB", "Account XX9876 Available balance is Rs. 2,500", 4, 1, false),
+             new Ledger.Message("VM-HDFCBK", "Credit card X1234 Avl Bal INR 90000", 5, 1, false),
+-            new Ledger.Message("1234567890", "HDFC account XX1234 Avl Bal INR 99999", 6, 1, false)));
++            new Ledger.Message("1234567890", "HDFC account XX1234 Avl Bal INR 99999", 6, 1, false)), java.time.ZoneOffset.UTC);
++        var hdfcDaily = BankBalances.latest(java.util.Arrays.asList(
++            new Ledger.Message("VM-HDFCBK-S", "Available Bal in HDFC Bank A/c XX7642 as on yesterday:24-NOV-26 is INR 12,345.67. Cheques are subject to clearing.For updated A/C Bal dial 18000000000.",
++                java.time.Instant.parse("2026-11-25T05:00:00Z").toEpochMilli(), 1, false)), java.time.ZoneOffset.UTC);
++        if (hdfcDaily.size() != 1 || !hdfcDaily.get(0).amount().toPlainString().equals("12345.67")
++                || !hdfcDaily.get(0).account().equals("7642") || !hdfcDaily.get(0).asOf().equals(java.time.LocalDate.of(2026, 11, 24)))
++            throw new AssertionError("HDFC daily balance format failed.");
+         if (balances.size() != 2 || balances.get(0).received() != 3 || !balances.get(0).account().equals("1234")
+                 || !balances.get(0).amount().toPlainString().equals("1000.50")
+                 || !balances.get(1).amount().toPlainString().equals("2500"))
