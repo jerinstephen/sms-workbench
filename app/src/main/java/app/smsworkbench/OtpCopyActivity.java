@@ -1,6 +1,5 @@
 package app.smsworkbench;
 
-import android.app.Activity;
 import android.app.KeyguardManager;
 import android.app.NotificationManager;
 import android.os.Build;
@@ -10,33 +9,60 @@ import android.view.WindowManager;
 import android.widget.Toast;
 
 /** An explicit, non-exported notification action that copies only after the screen is unlocked. */
-public final class OtpCopyActivity extends Activity {
+public final class OtpCopyActivity extends GateActivity {
+    static final String COPY = "app.smsworkbench.COPY_OTP";
     static final String CODE = "code";
     static final String RECEIVED = "received";
     static final String NOTIFICATION_ID = "notification_id";
-    static final long LIFETIME_MS = 120_000;
+    static final String NOTIFICATION_TAG = "notification_tag";
+    static final String SENDER = "sender";
+    private boolean foreground;
+    private boolean authorized;
     private boolean handled;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        setContentView(new android.widget.FrameLayout(this));
+        if (!COPY.equals(getIntent().getAction())) finish();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        foreground = true;
+        if (!isFinishing()) whenUnlocked(() -> {
+            authorized = true;
+            copyIfReady();
+        });
+    }
+
+    @Override protected void onPause() {
+        foreground = false;
+        authorized = false;
+        super.onPause();
     }
 
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (!hasFocus || handled) return;
+        if (hasFocus) copyIfReady();
+    }
+
+    private void copyIfReady() {
+        if (!authorized || !foreground || !hasWindowFocus() || handled || isFinishing()) return;
         handled = true;
         var intent = getIntent();
         long received = intent.getLongExtra(RECEIVED, -1);
-        long age = SystemClock.elapsedRealtime() - received;
         String code = intent.getStringExtra(CODE);
+        String tag = intent.getStringExtra(NOTIFICATION_TAG);
+        String sender = intent.getStringExtra(SENDER);
         if (!FinanceAlerts.optedIn(this, true) || !FinanceAlerts.canReceive(this)
-                || getSystemService(KeyguardManager.class).isDeviceLocked() || received < 0
-                || age < 0 || age > LIFETIME_MS || !OtpCode.isCopyable(code)) {
+                || !FinanceAlerts.canNotify(this, true) || getSystemService(KeyguardManager.class).isKeyguardLocked()
+                || sender == null || new InboxRules(this).on("mute", sender)
+                || !OtpCode.isFresh(code, received, SystemClock.elapsedRealtime())) {
             Toast.makeText(this, "Open the SMS to copy the code.", Toast.LENGTH_SHORT).show();
         } else {
             SensitiveClipboard.copy(this, "Verification code", code);
-            getSystemService(NotificationManager.class).cancel(FinanceAlerts.OTP_CHANNEL, intent.getIntExtra(NOTIFICATION_ID, 0));
+            getSystemService(NotificationManager.class).cancel(tag, intent.getIntExtra(NOTIFICATION_ID, 0));
             if (Build.VERSION.SDK_INT < 33) Toast.makeText(this, "OTP copied", Toast.LENGTH_SHORT).show();
         }
         finish();

@@ -21,11 +21,12 @@ final class PhoneInbox {
         String[] fields = {
             Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE, Telephony.Sms.TYPE
         };
-        String selection = Telephony.Sms.TYPE + " IN (?, ?)";
+        String selection = Telephony.Sms.TYPE + (BuildConfig.FINANCE_ONLY ? " = ?" : " IN (?, ?)");
         String[] types = {
             Integer.toString(Telephony.Sms.MESSAGE_TYPE_INBOX),
             Integer.toString(Telephony.Sms.MESSAGE_TYPE_SENT)
         };
+        if (BuildConfig.FINANCE_ONLY) types = new String[]{types[0]};
         var messages = new ArrayList<Ledger.Message>();
         // Query only after the user grants the app read access.
         try (var cursor = resolver.query(Telephony.Sms.CONTENT_URI, fields, selection, types,
@@ -38,6 +39,7 @@ final class PhoneInbox {
                 String address = cursor.getString(0);
                 String sender = address == null ? "" : address;
                 var message = new Ledger.Message(sender, body, cursor.getLong(2), cursor.getInt(3), false);
+                if (BuildConfig.FINANCE_ONLY && !BankSmsScope.includes(message)) continue;
                 if (!deleted.isEmpty() && deleted.contains(CategoryReview.fingerprint(message))) continue;
                 estimatedBytes += 21L + 3L * (sender.length() + body.length());
                 if (messages.size() >= Archive.MAX_MESSAGES || estimatedBytes > 2L * Vault.LIMIT) {

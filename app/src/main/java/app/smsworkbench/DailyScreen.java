@@ -63,6 +63,10 @@ final class DailyScreen {
         });
     }
 
+    void originalMessages() {
+        new OriginalExpenses(host, zone, messages, reconciled, data).open(month);
+    }
+
     void results(DailyLedger.Query query, int page) {
         var matched = new ArrayList<Ledger.Message>();
         for (var item : messages) if (query.matches(data, reconciled, item, zone)) matched.add(item);
@@ -72,8 +76,8 @@ final class DailyScreen {
         String[] rows = matched.subList(start, end).stream().map(item -> DailyLedger.vendor(item) + "\n"
             + Trip.money(CategorySplit.paise(Ledger.total(data.allocations(reconciled, item)))) + " · "
             + day(item) + " · " + reconciled.method(item).label).toArray(String[]::new);
-        var dialog = new AlertDialog.Builder(host).setTitle("SMS-detected · " + matched.size() + " expenses")
-            .setItems(rows, (opened, index) -> edit(matched.get(start + index))).setNeutralButton("Close", null);
+        var dialog = new AlertDialog.Builder(host.dialogContext()).setTitle("SMS-detected · " + matched.size() + " expenses")
+            .setItems(rows, (opened, index) -> { edit(matched.get(start + index)); }).setNeutralButton("Close", null);
         if (page > 0) dialog.setNegativeButton("Previous", (opened, index) -> results(query, page - 1));
         if (end < matched.size()) dialog.setPositiveButton("Next", (opened, index) -> results(query, page + 1));
         dialog.show();
@@ -81,6 +85,10 @@ final class DailyScreen {
 
     void edit(Ledger.Message message) {
         var panel = form();
+        var source = new android.widget.Button(host);
+        source.setText("View original SMS");
+        source.setOnClickListener(view -> host.showMessage(message));
+        panel.addView(source);
         var note = field(panel, "Private note", data.note(message), false);
         var tags = field(panel, "Tags, separated by commas", data.tags(message), false);
         var choices = new ArrayList<>(data.categories());
@@ -94,93 +102,194 @@ final class DailyScreen {
     }
 
     void budgets() {
-        var categories = data.categories();
-        var totals = new TreeMap<String, BigDecimal>();
-        for (var message : messages) {
-            if (YearMonth.from(day(message)).equals(month)) data.allocations(reconciled, message)
-                .forEach((category, part) -> totals.merge(category, part, BigDecimal::add));
-        }
-        String[] rows = categories.stream().map(category -> {
-            var spent = totals.getOrDefault(category, BigDecimal.ZERO);
-            long budget = data.budget(month, category);
-            return category + " · Spent " + Trip.money(CategorySplit.paise(spent)) + (budget == 0 ? ""
-                : " · Remaining " + Trip.money(CategorySplit.paise(CategorySplit.rupees(budget).subtract(spent))));
-        }).toArray(String[]::new);
-        new AlertDialog.Builder(host).setTitle("SMS-detected budgets · " + month).setItems(rows, (view, index) -> {
-            String category = categories.get(index);
-            new AlertDialog.Builder(host).setTitle(category)
-                .setItems(new String[]{"Set monthly budget", "View transactions"}, (menu, action) -> {
-                    if (action == 0) editBudget(category);
-                    else results(new DailyLedger.Query("", month.atDay(1), month.atEndOfMonth(), null, null, null, category, ""), 0);
-                }).setNegativeButton("Close", null).show();
-        }).setNeutralButton("Close", null).setPositiveButton("Add category", (view, index) -> addCategory()).show();
+        var screen = new FinancePanel(host, "Monthly budgets");
+        var scroll = screen.scroll();
+        renderBudgets(screen, scroll, month);
+        screen.show();
     }
 
-    private void editBudget(String category) {
+    private void renderBudgets(FinancePanel screen, ScrollView scroll, YearMonth period) {
+        var body = screen.body();
+        scroll.removeAllViews();
+        scroll.addView(body);
+        screen.month(body, period, next -> renderBudgets(screen, scroll, next));
+        var totals = new HashMap<String, BigDecimal>();
+        for (var message : messages) {
+            if (YearMonth.from(day(message)).equals(period)) data.allocations(reconciled, message)
+                .forEach((category, part) -> totals.merge(category, part, BigDecimal::add));
+        }
+        var configured = new ArrayList<String>();
+        var unconfigured = new ArrayList<String>();
+        BigDecimal planned = BigDecimal.ZERO;
+        BigDecimal used = BigDecimal.ZERO;
+        for (var category : data.categories()) {
+            long budget = data.budget(period, category);
+            if (budget > 0) {
+                configured.add(category);
+                planned = planned.add(CategorySplit.rupees(budget));
+                used = used.add(totals.getOrDefault(category, BigDecimal.ZERO));
+            } else unconfigured.add(category);
+        }
+
+        var overview = screen.card(body, screen.theme.hero());
+        screen.text(overview, "Budget overview", 14, screen.theme.onHero(), true);
+        screen.gap(overview, 4);
+        if (configured.isEmpty()) {
+            screen.text(overview, "Set your first budget", 22, screen.theme.onHero(), true);
+            screen.text(overview, "Choose a category below to set its monthly limit.", 14, screen.theme.onHero(), false);
+        } else {
+            screen.text(overview, funds(used), 26, screen.theme.onHero(), true);
+            screen.text(overview, "Spent of " + funds(planned) + " across budgeted categories", 14, screen.theme.onHero(), false);
+            screen.text(overview, budgetStatus(used, planned), 15, screen.theme.onHero(), true);
+        }
+        var actions = screen.row();
+        screen.gap(body, 8);
+        body.addView(actions);
+        screen.text(actions, "SMS-detected spending", 13, screen.theme.muted(), true)
+            .setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        Runnable refresh = () -> {
+            int position = scroll.getScrollY();
+            host.dailyScreen().renderBudgets(screen, scroll, period);
+            scroll.post(() -> scroll.scrollTo(0, position));
+        };
+        screen.action(actions, "Add category", () -> editCategory(null, refresh));
+
+        for (var category : configured) {
+            budgetCard(screen, body, period, category, totals.getOrDefault(category, BigDecimal.ZERO), refresh);
+        }
+        if (!unconfigured.isEmpty()) {
+            screen.gap(body, 14);
+            screen.text(body, "Categories without budgets", 16, screen.theme.ink(), true);
+            for (var category : unconfigured) {
+                budgetCard(screen, body, period, category, totals.getOrDefault(category, BigDecimal.ZERO), refresh);
+            }
+        }
+    }
+
+    private void budgetCard(FinancePanel screen, LinearLayout body, YearMonth period, String category,
+            BigDecimal spent, Runnable refresh) {
+        var card = screen.card(body, screen.theme.surface());
+        screen.text(card, data.displayName(category), 17, screen.theme.ink(), true);
+        var limit = CategorySplit.rupees(data.budget(period, category));
+        boolean configured = limit.signum() > 0;
+        screen.gap(card, 4);
+        screen.text(card, funds(spent) + (configured ? " spent of " + funds(limit) : " spent"), 14, screen.theme.muted(), false);
+        if (configured) {
+            int color = spent.compareTo(limit) > 0 ? screen.theme.expense() : screen.theme.accent();
+            int percent = spent.min(limit).multiply(BigDecimal.valueOf(100))
+                .divide(limit, 0, java.math.RoundingMode.DOWN).intValue();
+            var gauge = new ProgressBar(host.dialogContext(), null, android.R.attr.progressBarStyleHorizontal);
+            gauge.setMax(100);
+            gauge.setProgress(percent);
+            gauge.setProgressTintList(android.content.res.ColorStateList.valueOf(color));
+            gauge.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(screen.theme.tint()));
+            gauge.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            card.addView(gauge, new LinearLayout.LayoutParams(-1, screen.dp(14)));
+            screen.text(card, budgetStatus(spent, limit), 14, color, true);
+        }
+        screen.gap(card, 6);
+        var controls = screen.row();
+        card.addView(controls);
+        var edit = screen.action(controls, configured ? "Edit budget" : "Set budget", () -> editBudget(period, category, refresh));
+        var placement = new LinearLayout.LayoutParams(0, -2, 1);
+        placement.setMarginEnd(screen.dp(6));
+        edit.setLayoutParams(placement);
+        screen.action(controls, "View expenses", () -> results(new DailyLedger.Query("", period.atDay(1), period.atEndOfMonth(),
+            null, null, null, category, ""), 0)).setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+    }
+
+    private String budgetStatus(BigDecimal used, BigDecimal limit) {
+        var remaining = limit.subtract(used);
+        return remaining.signum() < 0 ? funds(remaining.abs()) + " over budget" : funds(remaining) + " remaining";
+    }
+
+    private String funds(BigDecimal amount) { return Trip.money(amount.movePointRight(2).toBigIntegerExact()); }
+
+    private void editBudget(YearMonth period, String category, Runnable refresh) {
         var panel = form();
-        var field = field(panel, "Monthly budget ₹ (0 to clear)", CategorySplit.rupees(data.budget(month, category)).toPlainString(), true);
-        var dialog = dialog(category + " · " + month, panel, "Save");
+        var field = field(panel, "Monthly budget ₹ (0 to clear)", CategorySplit.rupees(data.budget(period, category)).toPlainString(), true);
+        var dialog = dialog(data.displayName(category) + " · " + period.format(FinancePanel.MONTH), panel, "Save");
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             try {
                 var typed = amount(field);
                 if (typed == null) throw new IllegalArgumentException();
                 long paise = CategorySplit.paise(typed);
-                host.saveDaily(state -> state.budget(month, category, paise), dialog::dismiss);
+                host.saveDaily(state -> state.budget(period, category, paise), () -> { dialog.dismiss(); refresh.run(); });
             } catch (RuntimeException invalid) { field.setError("Enter a valid amount."); }
         });
     }
 
-    private void addCategory() {
+    void manageCategories() {
+        var ids = data.categories();
+        String[] labels = ids.stream().map(data::displayName).toArray(String[]::new);
+        new AlertDialog.Builder(host.dialogContext()).setTitle("Manage categories")
+            .setItems(labels, (dialog, index) -> editCategory(ids.get(index)))
+            .setPositiveButton("Create category", (dialog, index) -> editCategory(null))
+            .setNegativeButton("Close", null).show();
+    }
+
+    private void editCategory(String id) { editCategory(id, () -> {}); }
+
+    private void editCategory(String id, Runnable refresh) {
         var panel = form();
-        var name = field(panel, "Category name", "", false);
-        var dialog = dialog("Add category", panel, "Add");
+        var name = field(panel, "Category name", id == null ? "" : data.displayName(id), false);
+        var dialog = dialog(id == null ? "Create category" : "Rename category", panel, "Save");
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             try {
-                data.addCategory(value(name));
-                host.saveDaily(state -> state.addCategory(value(name)), dialog::dismiss);
+                String entered = value(name);
+                if (id == null) data.addCategory(entered); else data.renameCategory(id, entered);
+                host.saveDaily(state -> id == null ? state.addCategory(entered) : state.renameCategory(id, entered),
+                    () -> { dialog.dismiss(); refresh.run(); });
             } catch (IllegalArgumentException invalid) { name.setError(invalid.getMessage()); }
         });
     }
 
-    void reminders() {
-        var reminders = new ArrayList<DueReminder>();
-        for (var message : messages) {
-            var candidate = DueReminder.from(message, data);
-            if (candidate != null) reminders.add(candidate);
-        }
-        reminders.sort(Comparator.comparing((DueReminder r) -> r.closed(data)).thenComparingLong(r -> r.scheduleAt(data, zone)));
-        if (reminders.isEmpty()) { notice("Upcoming bills and reminders", "No clear dates were found in the available messages."); return; }
-        String[] rows = reminders.stream().map(item -> item.label() + "\n"
-            + item.at().format(DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm"))
-            + (item.paise() > 0 ? " · " + Trip.money(item.paise()) : "")
-            + (item.closed(data) ? " · Done" : data.get("snooze:" + item.id()).isEmpty() ? "" : " · Snoozed")).toArray(String[]::new);
-        new AlertDialog.Builder(host).setTitle("Upcoming bills and reminders")
-            .setItems(rows, (dialog, index) -> reminderOptions(reminders.get(index))).setNegativeButton("Close", null).show();
+    record CalendarData(Map<LocalDate, List<DueReminder>> days, DailyLedger data) {}
+
+    CalendarData calendar() {
+        return new CalendarData(ReminderMonth.index(messages, data, zone), data);
     }
 
-    void reminderOptions(DueReminder reminder) {
+    void reminders() { new ReminderCalendar(host, zone).open(); }
+
+    void reminderOptions(DueReminder reminder, Runnable changed) {
         var options = new ArrayList<>(Arrays.asList(reminder.closed(data) ? "Reopen" : reminder.paise() > 0 ? "Mark paid" : "Mark done",
             "Snooze 1 day", "Edit reminder", "Show original SMS"));
+        options.add("Add to phone calendar");
         if (reminder.paise() > 0 && !reminder.closed(data)) options.add("Match payment");
-        new AlertDialog.Builder(host).setTitle(reminder.label()).setItems(options.toArray(new String[0]), (dialog, choice) -> {
+        new AlertDialog.Builder(host.dialogContext()).setTitle(reminder.label()).setItems(options.toArray(new String[0]), (dialog, choice) -> {
             String id = reminder.id();
             switch (choice) {
                 case 0:
-                    host.saveDaily(state -> state.toggle("paid", id).with("billmatch:" + id, ""), () -> {});
+                    host.saveDaily(state -> state.toggle("paid", id).with("billmatch:" + id, ""), changed);
                     break;
                 case 1:
-                    long next = Math.max(reminder.scheduleAt(data, zone), System.currentTimeMillis()) + 86_400_000L;
-                    host.saveDaily(state -> state.with("snooze:" + id, Long.toString(next)).with("notified:" + id, ""), () -> {});
+                    var nextDay = Instant.ofEpochMilli(Math.max(reminder.scheduleAt(data, zone), System.currentTimeMillis())).atZone(zone).plusDays(1);
+                    long next = nextDay.toInstant().toEpochMilli();
+                    host.saveDaily(state -> state.with("snooze:" + id, Long.toString(next)).with("notified:" + id, ""), changed);
                     break;
-                case 2: editReminder(reminder.message(), reminder); break;
+                case 2: editReminder(reminder.message(), reminder, changed); break;
                 case 3: notice(reminder.label(), reminder.message().body); break;
-                case 4: matchPayment(reminder); break;
+                case 4: addToCalendar(reminder); break;
+                case 5: matchPayment(reminder, changed); break;
                 default: break;
             }
         }).setNegativeButton("Close", null).show();
     }
 
-    void editReminder(Ledger.Message message, DueReminder existing) {
+    void editReminder(Ledger.Message message, DueReminder existing) { editReminder(message, existing, () -> {}); }
+
+    private void addToCalendar(DueReminder reminder) {
+        var start = ReminderMonth.effective(reminder, data, zone).atZone(zone).toInstant();
+        var event = new android.content.Intent(android.content.Intent.ACTION_INSERT, android.provider.CalendarContract.Events.CONTENT_URI)
+            .putExtra(android.provider.CalendarContract.Events.TITLE, reminder.label())
+            .putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME, start.toEpochMilli())
+            .putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME, start.plusSeconds(30 * 60).toEpochMilli());
+        try { host.startActivity(event); }
+        catch (android.content.ActivityNotFoundException unavailable) { notice("Calendar unavailable", "Your phone has no app that can add this event."); }
+    }
+
+    private void editReminder(Ledger.Message message, DueReminder existing, Runnable changed) {
         var panel = form();
         var title = field(panel, "Title", existing == null ? "Reminder" : existing.label(), false);
         var date = field(panel, "Date (YYYY-MM-DD)", existing == null ? day(message).toString() : existing.at().toLocalDate().toString(), false);
@@ -194,12 +303,12 @@ final class DailyScreen {
                 String id = CategoryReview.fingerprint(message);
                 host.saveDaily(state -> state.with("due:" + id, at.toString()).with("duelabel:" + id, value(title))
                     .with("dueamount:" + id, money == null ? "" : Long.toString(CategorySplit.paise(money)))
-                    .with("snooze:" + id, "").with("notified:" + id, ""), dialog::dismiss);
+                    .with("snooze:" + id, "").with("notified:" + id, ""), () -> { dialog.dismiss(); changed.run(); });
             } catch (RuntimeException invalid) { date.setError("Check the date, time and amount."); }
         });
     }
 
-    private void matchPayment(DueReminder reminder) {
+    private void matchPayment(DueReminder reminder, Runnable changed) {
         var claimed = new HashSet<String>();
         for (var message : messages) {
             String link = data.get("billmatch:" + CategoryReview.fingerprint(message));
@@ -214,14 +323,14 @@ final class DailyScreen {
                     && !claimed.contains(CategoryReview.fingerprint(item))) candidates.add(item);
         }
         if (candidates.isEmpty()) { notice("Match payment", "No unused same-amount payments were found."); return; }
-        new AlertDialog.Builder(host).setTitle("Possible payments")
+        new AlertDialog.Builder(host.dialogContext()).setTitle("Possible payments")
             .setItems(candidates.stream().map(item -> DailyLedger.vendor(item) + " · " + day(item)).toArray(String[]::new),
                 (dialog, index) -> {
                     var selected = candidates.get(index);
-                    new AlertDialog.Builder(host).setTitle("Confirm payment").setMessage(selected.body)
+                    new AlertDialog.Builder(host.dialogContext()).setTitle("Confirm payment").setMessage(selected.body)
                         .setNegativeButton("Cancel", null).setPositiveButton("Confirm", (confirmation, which) ->
                             host.saveDaily(state -> state.with("paid:" + reminder.id(), "1")
-                                .with("billmatch:" + reminder.id(), CategoryReview.fingerprint(selected)), () -> {})).show();
+                                .with("billmatch:" + reminder.id(), CategoryReview.fingerprint(selected)), changed)).show();
                 }).setNegativeButton("Cancel", null).show();
     }
 
@@ -236,7 +345,7 @@ final class DailyScreen {
     private AlertDialog dialog(String title, LinearLayout panel, String action) {
         var scroll = new ScrollView(host);
         scroll.addView(panel);
-        return new AlertDialog.Builder(host).setTitle(title).setView(scroll).setNegativeButton("Cancel", null)
+        return new AlertDialog.Builder(host.dialogContext()).setTitle(title).setView(scroll).setNegativeButton("Cancel", null)
             .setPositiveButton(action, null).show();
     }
 
@@ -253,18 +362,13 @@ final class DailyScreen {
     }
 
     private Spinner select(LinearLayout panel, String label, List<String> values, int index) {
-        var spinner = new Spinner(host);
-        var source = new ArrayAdapter<>(host, android.R.layout.simple_spinner_item, values);
-        source.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        spinner.setAdapter(source);
-        spinner.setContentDescription(label);
-        spinner.setSelection(index);
-        spinner.setMinimumHeight((int) (48 * host.getResources().getDisplayMetrics().density));
+        String[] labels = values.stream().map(value -> label.equals("Category") ? data.displayName(value) : value).toArray(String[]::new);
+        var spinner = new OptionPicker(host, label, labels, index);
         panel.addView(spinner);
         return spinner;
     }
 
-    private void notice(String title, String body) { new AlertDialog.Builder(host).setTitle(title).setMessage(body).setPositiveButton("Close", null).show(); }
+    private void notice(String title, String body) { new AlertDialog.Builder(host.dialogContext()).setTitle(title).setMessage(body).setPositiveButton("Close", null).show(); }
     private String value(EditText input) { return input.getText().toString().trim(); }
     private LocalDate day(EditText input) { return value(input).isEmpty() ? null : LocalDate.parse(value(input)); }
     private LocalDate day(Ledger.Message message) { return Instant.ofEpochMilli(message.date).atZone(zone).toLocalDate(); }
