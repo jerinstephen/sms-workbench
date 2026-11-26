@@ -84,7 +84,7 @@ public class SpendingWidget extends AppWidgetProvider {
     }
 
     private record Snapshot(LocalDate day, MonthAnalytics monthly, DailyWidgetTotals daily, CardWidgetSummary card,
-            WidgetSpendingInsights insights) {}
+            WidgetSpendingInsights insights, ExpenseForecast forecast) {}
 
     private static void refreshOnMain(Context context, Runnable finished) {
         long request = ++refreshId;
@@ -147,9 +147,11 @@ public class SpendingWidget extends AppWidgetProvider {
             return new Snapshot(day,
                 monthly ? MonthAnalytics.index(messages, zone, adjustments).get(YearMonth.from(day)) : null,
                 daily ? DailyWidgetTotals.from(data, day, zone, adjustments) : null, cardTotals,
-                monthly || daily ? WidgetSpendingInsights.from(data, adjustments, day, zone) : null);
+                monthly || daily ? WidgetSpendingInsights.from(data, adjustments, day, zone) : null,
+                daily ? ExpenseForecast.from(messages, data.daily(), adjustments, day, zone,
+                    context.getSharedPreferences("expense_forecast", Context.MODE_PRIVATE).getString("model", "")) : null);
         } catch (Exception unavailable) {
-            return new Snapshot(null, null, null, null, null);
+            return new Snapshot(null, null, null, null, null, null);
         }
     }
 
@@ -206,7 +208,7 @@ public class SpendingWidget extends AppWidgetProvider {
             int status = spendingPrivacy != 0 ? spendingPrivacy
                 : daily == null || insights == null ? R.string.widget_unavailable : 0;
             FocusWidgetLayouts.daily(context, hosts.manager(), hosts.daily(),
-                click(context, DailySpendingWidget.OPEN), daily, insights, status);
+                click(context, DailySpendingWidget.OPEN), daily, insights, day, day == null ? null : result.forecast(), status);
         }
         if (hosts.card().length > 0 && (result != null || cardPrivacy != 0)) {
             var cards = day == null ? null : result.card();

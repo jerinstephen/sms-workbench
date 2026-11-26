@@ -20,7 +20,7 @@ final class FocusWidgetLayouts {
     private static final int FULL_DAILY_WIDTH = 174;
 
     static void daily(Context context, AppWidgetManager manager, int[] ids, PendingIntent click,
-            DailyWidgetTotals methods, WidgetSpendingInsights insights, int status) {
+            DailyWidgetTotals methods, WidgetSpendingInsights insights, LocalDate day, ExpenseForecast forecast, int status) {
         boolean active = status == 0 && methods != null && insights != null;
         var compact = base(context, R.layout.widget_focus_compact, click, active, status);
         var wideCompact = base(context, R.layout.widget_compact_wide, click, active, status);
@@ -49,13 +49,11 @@ final class FocusWidgetLayouts {
             medium.setTextViewText(R.id.focus_medium_delta, delta + " " + context.getString(R.string.widget_vs_yesterday));
             expanded.setViewVisibility(R.id.focus_medium_delta, View.GONE);
             expanded.setViewVisibility(R.id.focus_comparison, View.VISIBLE);
-            expanded.setTextViewText(R.id.chart_today, today);
-            expanded.setTextViewText(R.id.chart_yesterday, money(context, insights.yesterday()));
-            expanded.setTextViewText(R.id.chart_average, money(context, insights.monthAverage()));
             expanded.setTextViewText(R.id.focus_delta_yesterday, delta);
             expanded.setTextViewText(R.id.focus_delta_average, comparison(context, insights.today(), insights.monthAverage()));
-            expanded.setImageViewBitmap(R.id.focus_comparison_chart,
-                WidgetComparisonChart.draw(context, insights.today(), insights.yesterday(), insights.monthAverage()));
+            expanded.setTextViewText(R.id.focus_chart_heading, forecast.sufficient()
+                ? "Recorded  ━    Forecast  ┄" : "Recorded · more history needed for forecast");
+            WidgetComparisonChart.bind(context, expanded, day, insights, forecast);
             fillCategories(context, expanded, insights);
         }
         publish(manager, ids, compact, wideCompact, medium, expanded, FULL_DAILY_WIDTH, DAILY_HEIGHT);

@@ -26,6 +26,20 @@ final class ExpenseForecast {
             throw new IOException("Choose a valid SMS Workbench seasonal model.");
         }
     }
+    static ExpenseForecast from(Iterable<Ledger.Message> rows, DailyLedger journal, FinanceAdjustments adjusted,
+            LocalDate today, ZoneId zone, String installed) throws IOException {
+        var model = installed.isEmpty() ? new ExpenseForecast.Model(0, 0)
+            : ExpenseForecast.Model.read(new ByteArrayInputStream(installed.getBytes(StandardCharsets.US_ASCII)));
+        var amounts = new HashMap<LocalDate, Double>();
+        for (var row : rows) {
+            LocalDate date = Instant.ofEpochMilli(row.date).atZone(zone).toLocalDate();
+            if (date.isBefore(today.minusDays(84)) || !date.isBefore(today)) continue;
+            double spent = Ledger.total(journal.allocations(adjusted, row)).doubleValue();
+            if (spent > 0) amounts.merge(date, spent, Double::sum);
+        }
+        return new ExpenseForecast(amounts, today, model);
+    }
+
     final int days, active;
     private final double mean, recentMean;
     private final double[] weekday = new double[7];

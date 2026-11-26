@@ -6,8 +6,8 @@ android {
         applicationId 'app.smsworkbench.reports'
         minSdk 26
         targetSdk 35
-        versionCode 74
-        versionName '0.29.8'
+        versionCode 75
+        versionName '0.29.9'
     }
     buildFeatures { buildConfig true }
     flavorDimensions 'distribution'

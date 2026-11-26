@@ -2793,18 +2793,7 @@ public final class MainActivity extends GateActivity {
         var adjusted = adjustments;
         var settings = getSharedPreferences("expense_forecast", MODE_PRIVATE);
         String installed = settings.getString("model", "");
-        run(() -> {
-            var model = installed.isEmpty() ? new ExpenseForecast.Model(0, 0)
-                : ExpenseForecast.Model.read(new ByteArrayInputStream(installed.getBytes(StandardCharsets.US_ASCII)));
-            var amounts = new HashMap<LocalDate, Double>();
-            for (var row : rows) {
-                LocalDate date = Instant.ofEpochMilli(row.date).atZone(zone).toLocalDate();
-                if (date.isBefore(today.minusDays(84)) || !date.isBefore(today)) continue;
-                double spent = Ledger.total(journal.allocations(adjusted, row)).doubleValue();
-                if (spent > 0) amounts.merge(date, spent, Double::sum);
-            }
-            return new ExpenseForecast(amounts, today, model);
-        }, estimate -> {
+        run(() -> ExpenseForecast.from(rows, journal, adjusted, today, zone, installed), estimate -> {
             var panel = new FinancePanel(this, "Upcoming expenses");
             var body = panel.body();
             panel.scroll().addView(body);
@@ -2845,6 +2834,7 @@ public final class MainActivity extends GateActivity {
             panel.action(details, "Import model file", () -> { panel.dismiss(); choose(FORECAST_MODEL, false); });
             if (!installed.isEmpty()) panel.action(details, "Use daily average", () -> {
                 settings.edit().remove("model").apply();
+                SpendingWidget.refresh(this);
                 panel.dismiss();
                 expenseForecast();
             });
@@ -2895,6 +2885,7 @@ public final class MainActivity extends GateActivity {
     }
 
     private void forecastModelReady(String status) {
+        SpendingWidget.refresh(this);
         Toast.makeText(this, status, Toast.LENGTH_LONG).show();
         expenseForecast();
     }
