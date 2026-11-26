@@ -50,7 +50,9 @@ assert any("stephen.bj@ybl" in n.get("text", "") for n in dialog.iter("node"))
 def open_home():
     adb("shell", "am", "force-stop", pkg)
     adb("shell", "am", "start", "-W", "-n", pkg+"/app.smsworkbench.MainActivity")
-    return wait_for("Available balance")
+    wait_for("Available balance")
+    adb("shell", "input", "swipe", "320", "900", "320", "380", "450")
+    return tree()
 
 def has_support_card(view):
     return any(n.get("text") == "Support SMS Workbench" for n in view.iter("node"))
