@@ -40,3 +40,8 @@ adb("shell","am","start","-W","-n",pkg+"/app.smsworkbench.MainActivity","--es","
 support = wait_for("Buy me a coffee")
 assert any(n.get("text")=="Buy me a coffee" and n.get("enabled")=="true" for n in support.iter("node"))
 print("Optional support is available in Settings with PIN disabled")
+upi = next(n for n in support.iter("node") if n.get("text") == "UPI")
+x1, y1, x2, y2 = map(int, re.findall(r"\d+", upi.get("bounds")))
+adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
+dialog = wait_for("Support via UPI")
+assert any("stephen.bj@ybl" in n.get("text", "") for n in dialog.iter("node"))

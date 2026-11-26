@@ -100,7 +100,15 @@ final class PinUnlockView {
                 update();
                 host.openCoffee();
             });
-            center.addView(support, new LinearLayout.LayoutParams(-1, -2));
+            var supportRow = new LinearLayout(host);
+            center.addView(supportRow);
+            supportRow.addView(support, new LinearLayout.LayoutParams(0, -2, 2));
+            key(supportRow, "UPI", 14, "Support via UPI", () -> {
+                if (checking) return;
+                typed.setLength(0);
+                update();
+                host.openUpiSupport();
+            });
         }
         label(center, "Version " + BuildConfig.VERSION_NAME, 13, muted, false);
         dialog.setContentView(scroll);

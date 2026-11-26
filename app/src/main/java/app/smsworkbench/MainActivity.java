@@ -2337,7 +2337,12 @@ public final class MainActivity extends GateActivity {
     }
 
     private void workbenchSettings() {
-        if (!BuildConfig.FINANCE_ONLY) button(content, "Buy me a coffee", this::openCoffee);
+        if (!BuildConfig.FINANCE_ONLY) {
+            var supportRow = new LinearLayout(this);
+            content.addView(supportRow);
+            splitControl(supportRow, "Buy me a coffee", false, this::openCoffee);
+            splitControl(supportRow, "UPI", false, this::openUpiSupport);
+        }
         if (BuildConfig.FINANCE_ONLY) button(content, "Workbench Pro", () -> ProBilling.show(this));
         button(content, "Appearance", () -> { page = "Appearance"; render(); });
         button(content, "Backup and restore", () -> { page = "Backup"; render(); });

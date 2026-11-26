@@ -26,6 +26,34 @@ abstract class GateActivity extends Activity {
         }
     }
 
+    final void openUpiSupport() {
+        if (BuildConfig.FINANCE_ONLY) return;
+        final String id = "stephen.bj@ybl";
+        final String recipient = "B JERIN STEPHEN";
+        var dialog = new AlertDialog.Builder(this)
+            .setTitle("Support via UPI")
+            .setMessage(recipient + "\n" + id)
+            .setNeutralButton("Copy ID", (d, w) -> {
+                var clipboard = getSystemService(android.content.ClipboardManager.class);
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("UPI ID", id));
+                Toast.makeText(this, "UPI ID copied", Toast.LENGTH_SHORT).show();
+            })
+            .setNegativeButton("Close", null)
+            .setPositiveButton("Open UPI app", null).create();
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            var uri = new android.net.Uri.Builder().scheme("upi").authority("pay")
+                .appendQueryParameter("pa", id).appendQueryParameter("pn", recipient)
+                .appendQueryParameter("cu", "INR").build();
+            try {
+                startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, uri));
+                dialog.dismiss();
+            } catch (android.content.ActivityNotFoundException unavailable) {
+                Toast.makeText(this, "No UPI app available. Use Copy ID.", Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
     private static boolean unlocked;
     private static int visible;
     private static final Handler clock = new Handler(Looper.getMainLooper());
