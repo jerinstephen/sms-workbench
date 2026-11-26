@@ -609,7 +609,9 @@ public final class TripActivity extends GateActivity {
             if (selected) tab.setBackground(shape(tint));
             host.addView(tab, new LinearLayout.LayoutParams(0, -1, 1));
             glyph(tab, MainActivity.TAB_ICONS[i]);
-            var label = text(tab, name, 11, selected ? accent : muted, selected);
+            var label = text(tab, "Transactions".equals(name) ? "Activity" : name, 11, selected ? accent : muted, selected);
+            label.setSingleLine(true);
+            label.setEllipsize(android.text.TextUtils.TruncateAt.END);
             label.setGravity(Gravity.CENTER);
             label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             tab.setSelected(selected);

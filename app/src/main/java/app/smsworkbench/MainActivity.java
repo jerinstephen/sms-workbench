@@ -39,9 +39,9 @@ import javax.net.ssl.HttpsURLConnection;
 
 public final class MainActivity extends GateActivity {
     static final String TAB_EXTRA = "app.smsworkbench.tab";
-    static final String[] TABS = {"Home", "Transactions", "Analytics", "Accounts", "Settings"};
+    static final String[] TABS = {"Home", "Transactions", "Analytics", "Trips", "Accounts", "Settings"};
     static final int[] TAB_ICONS = {R.drawable.nav_home, R.drawable.nav_inbox, R.drawable.nav_spending,
-        R.drawable.nav_accounts, R.drawable.nav_settings};
+        R.drawable.nav_trips, R.drawable.nav_accounts, R.drawable.nav_settings};
     private static final DateTimeFormatter TRANSACTION_TIME = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm");
     private static final DateTimeFormatter MESSAGE_DATE = DateTimeFormatter.ofPattern("dd MMM");
     private static final DateTimeFormatter MONTH_TITLE = DateTimeFormatter.ofPattern("MMMM yyyy");
@@ -163,6 +163,7 @@ public final class MainActivity extends GateActivity {
         String tab = intent.getStringExtra(TAB_EXTRA);
         if ("Backup".equals(tab)) { page = "Backup"; return true; }
         if (tab == null || (!Arrays.asList(TABS).contains(tab) && !Arrays.asList("Inbox", "Offers", "Daily", "Spending").contains(tab))) return false;
+        if ("Trips".equals(tab)) { whenUnlocked(this::openTrips); return true; }
         page = tab;
         return true;
     }
@@ -325,6 +326,7 @@ public final class MainActivity extends GateActivity {
     }
 
     private void navigate(String destination) {
+        if ("Trips".equals(destination)) { openTrips(); return; }
         clearSelection();
         if (offersPage() || "Offers".equals(destination)) {
             threadSender = null;
@@ -1243,7 +1245,6 @@ public final class MainActivity extends GateActivity {
         if (messages.isEmpty() && !demo && !BuildConfig.FINANCE_ONLY) button(content, "Try sample data", this::openDemo);
         var actions = new LinearLayout(this);
         content.addView(actions);
-        splitControl(actions, "Trips", false, this::openTrips);
         splitControl(actions, "Payments", false, () -> dailyScreen().reminders());
         splitControl(actions, "Reports", false, this::openMonthlyReport);
         if (history != null && showBalance) {
