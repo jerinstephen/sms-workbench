@@ -7,11 +7,11 @@ import java.time.LocalDate;
 import java.util.*;
 
 record TripExtras(Mode mode, Map<String, Long> weights, Set<String> equal, Map<String, Receipt> receipts,
-                  Map<String, Exchange> exchanges) {
+                  Map<String, Exchange> exchanges, Map<String, String> categories) {
     enum Mode { EQUAL, WEIGHT, PERCENT }
     static final int ATTACHMENT_LIMIT = 2 * 1024 * 1024;
     static final TripExtras EMPTY = new TripExtras(Mode.EQUAL, Collections.emptyMap(), Collections.emptySet(),
-        Collections.emptyMap(), Collections.emptyMap());
+        Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap());
 
     record Line(String description, long paise) {
         Line {
@@ -55,6 +55,7 @@ record TripExtras(Mode mode, Map<String, Long> weights, Set<String> equal, Map<S
         equal = Collections.unmodifiableSet(new LinkedHashSet<>(equal));
         receipts = Collections.unmodifiableMap(new LinkedHashMap<>(receipts));
         exchanges = Collections.unmodifiableMap(new LinkedHashMap<>(exchanges));
+        categories = Collections.unmodifiableMap(new LinkedHashMap<>(categories));
         long total = 0;
         for (long weight : weights.values()) {
             if (weight < 0) throw new IllegalArgumentException("Shares cannot be negative.");
@@ -79,22 +80,34 @@ record TripExtras(Mode mode, Map<String, Long> weights, Set<String> equal, Map<S
         return result;
     }
 
-    TripExtras defaults(Mode mode, Map<String, Long> weights) { return new TripExtras(mode, weights, equal, receipts, exchanges); }
+    TripExtras defaults(Mode mode, Map<String, Long> weights) { return new TripExtras(mode, weights, equal, receipts, exchanges, categories); }
     TripExtras equal(String id, boolean value) {
         var next = new LinkedHashSet<>(equal);
         if (value) next.add(id); else next.remove(id);
-        return new TripExtras(mode, weights, next, receipts, exchanges);
+        return new TripExtras(mode, weights, next, receipts, exchanges, categories);
     }
     TripExtras receipt(String id, Receipt value) {
         var next = new LinkedHashMap<>(receipts);
         if (value == null || value.image().length == 0 && value.lines().isEmpty()) next.remove(id);
         else next.put(id, value);
-        return new TripExtras(mode, weights, equal, next, exchanges);
+        return new TripExtras(mode, weights, equal, next, exchanges, categories);
     }
     TripExtras exchange(String id, Exchange value) {
         var next = new LinkedHashMap<>(exchanges);
         if (value == null) next.remove(id); else next.put(id, value);
-        return new TripExtras(mode, weights, equal, receipts, next);
+        return new TripExtras(mode, weights, equal, receipts, next, categories);
+    }
+
+    private static boolean validCategory(String value) {
+        return value != null && !value.isEmpty() && value.length() <= 40 && value.equals(Trip.cleanName(value));
+    }
+
+    TripExtras category(String id, String value) {
+        var next = new LinkedHashMap<>(categories);
+        if (value == null) next.remove(id);
+        else if (validCategory(value)) next.put(id, value);
+        else throw new IllegalArgumentException("Choose an expense category.");
+        return new TripExtras(mode, weights, equal, receipts, exchanges, next);
     }
 
     void write(DataOutputStream out) throws IOException {
@@ -121,9 +134,15 @@ record TripExtras(Mode mode, Map<String, Long> weights, Set<String> equal, Map<S
             out.writeUTF(r.inrPerUnit().toPlainString());
             out.writeLong(r.date().toEpochDay());
         }
+        if (categories.size() > Archive.MAX_MESSAGES) throw new IOException("Too many trip categories.");
+        out.writeInt(categories.size());
+        for (var item : categories.entrySet()) {
+            out.writeUTF(item.getKey());
+            out.writeUTF(item.getValue());
+        }
     }
 
-    static TripExtras read(DataInputStream in) throws IOException {
+    static TripExtras read(DataInputStream in, boolean hasCategories) throws IOException {
         int mode = in.readUnsignedByte();
         if (mode >= Mode.values().length) throw new IOException("Invalid share defaults.");
         var weights = new LinkedHashMap<String, Long>();
@@ -143,7 +162,17 @@ record TripExtras(Mode mode, Map<String, Long> weights, Set<String> equal, Map<S
         for (int n = count(in, Archive.MAX_MESSAGES); n > 0; n--) {
             exchange.put(in.readUTF(), new Exchange(in.readUTF(), in.readLong(), new BigDecimal(in.readUTF()), LocalDate.ofEpochDay(in.readLong())));
         }
-        return new TripExtras(Mode.values()[mode], weights, equal, receipts, exchange);
+        var categories = new LinkedHashMap<String, String>();
+        if (hasCategories) {
+            for (int n = count(in, Archive.MAX_MESSAGES); n > 0; n--) {
+                String key = in.readUTF();
+                String category = in.readUTF();
+                if (!validCategory(category) || categories.put(key, category) != null) {
+                    throw new IOException("Invalid expense category.");
+                }
+            }
+        }
+        return new TripExtras(Mode.values()[mode], weights, equal, receipts, exchange, categories);
     }
 
     private static int count(DataInputStream in, int max) throws IOException {
