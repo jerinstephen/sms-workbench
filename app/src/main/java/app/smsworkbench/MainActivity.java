@@ -1467,7 +1467,7 @@ public final class MainActivity extends GateActivity {
             var cycle = CardAccounts.cycle(LocalDate.now(zone), cardPrefs().getInt("close:" + id, 19),
                 cardPrefs().getInt("due:" + id, 8));
             text(account, "Detected spending · " + cycle.start().format(MESSAGE_DATE) + " – " + cycle.end().format(MESSAGE_DATE), 13, MUTED, true);
-            text(account, "Current cycle payment due " + cycle.due().format(MESSAGE_DATE), 13, MUTED, false);
+
             spent = cardAccount.daily().entrySet().stream()
                 .filter(e -> !e.getKey().isBefore(cycle.start()) && !e.getKey().isAfter(cycle.end()))
                 .map(Map.Entry::getValue).reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -1476,7 +1476,7 @@ public final class MainActivity extends GateActivity {
             text(account, "Detected spending · " + period.format(MONTH_TITLE), 13, MUTED, true);
             spent = cardAccount.spending().getOrDefault(period, BigDecimal.ZERO);
         }
-        text(account, showBalance ? money(spent) : "₹ ••••••", 24, theme.expense(), true);
+        text(account, showBalance ? debitText(spent) : "₹ ••••••", 24, theme.expense(), true);
         button(account, "Billing cycle", () -> configureCard(id));
         button(account, "Hide card", () -> new AlertDialog.Builder(this).setTitle("Remove card from Accounts?")
             .setMessage("Expense history stays available. You can restore this card from Accounts.")
@@ -1488,7 +1488,7 @@ public final class MainActivity extends GateActivity {
 
         if (cardAccount.available() == null && cardAccount.outstanding() == null && cardAccount.statement() == null)
             text(account, "No card balance reported in SMS", 13, MUTED, false);
-        cardBalance(account, "Available credit · reported", cardAccount.available());
+
         cardBalance(account, "Outstanding · reported", cardAccount.outstanding());
         if (cardAccount.statement() != null) {
             var bill = cardAccount.statement();
@@ -1497,13 +1497,12 @@ public final class MainActivity extends GateActivity {
                 int close = cardPrefs().getInt("close:" + id, 19);
                 var received = Instant.ofEpochMilli(bill.source().date).atZone(zone).toLocalDate();
                 var statementClose = CardAccounts.statementClose(received, close);
+                var paid = CardAccounts.estimate(cardAccount, BigDecimal.ZERO, close, zone, LocalDate.now(zone)).payments();
+                financeRow(account, "Paid since statement", "Detected card repayments", money(paid));
+                financeRow(account, "Estimated bill remaining", "After detected repayments", money(bill.amount().subtract(paid).max(BigDecimal.ZERO)));
                 text(account, "Bill due · scheduled " + CardAccounts.cycle(statementClose, close,
                     cardPrefs().getInt("due:" + id, 8)).due(), 13, MUTED, false);
             }
-        }
-        for (var payment : cardAccount.payments().subList(0, Math.min(10, cardAccount.payments().size()))) {
-            var row = financeRow(account, "Card repayment", transactionWhen(payment.message()), money(payment.amount()));
-            row.setOnClickListener(v -> showMessage(payment.message()));
         }
         String limit = cardPrefs().getString("limit:" + id, "");
         if (!limit.isEmpty() && cardAccount.statement() != null) {
@@ -1512,6 +1511,20 @@ public final class MainActivity extends GateActivity {
             financeRow(account, "Estimated available credit", "Calculated " + LocalDateTime.now(zone).format(TRANSACTION_TIME) + " · assumed close " + estimate.closing(), money(estimate.available()));
             text(account, "Limit " + money(new BigDecimal(limit)) + " − bill " + money(cardAccount.statement().amount())
                 + " − later spending " + money(estimate.purchases()) + " + repayments " + money(estimate.payments()), 13, MUTED, false);
+        }
+        cardBalance(account, "Last bank-reported credit", cardAccount.available());
+        if (!cardAccount.payments().isEmpty()) {
+            String historyKey = "repayments:" + id;
+            button(account, expandedAccounts.contains(historyKey) ? "Hide repayment history" : "Repayment history", () -> {
+                if (!expandedAccounts.add(historyKey)) expandedAccounts.remove(historyKey);
+                render();
+            });
+            if (expandedAccounts.contains(historyKey)) {
+        for (var payment : cardAccount.payments().subList(0, Math.min(10, cardAccount.payments().size()))) {
+            var row = financeRow(account, "Payment received", transactionWhen(payment.message()), "+" + money(payment.amount()));
+            row.setOnClickListener(v -> showMessage(payment.message()));
+        }
+            }
         }
         if (cardAccount.recent().isEmpty()) return;
         String key = "card:" + title;
@@ -1671,12 +1684,14 @@ public final class MainActivity extends GateActivity {
     }
 
     private void monthlyStatistics(SpendingReport report) {
-        var panel = column();
-        panel.setPadding(dp(16), dp(8), dp(16), dp(12));
-        var scroll = new ScrollView(this);
-        scroll.addView(panel);
-        text(panel, money(report.total), 27, INK, true);
-        text(panel, "Personal spending · " + month.format(MONTH_TITLE), 14, MUTED, false);
+        var screen = new FinancePanel(this, "Monthly spending");
+        var panel = screen.body();
+        screen.scroll().addView(panel);
+        var hero = screen.card(panel, SURFACE);
+        text(hero, month.format(MONTH_TITLE), 16, MUTED, true);
+        text(hero, debitText(report.total), 30, theme.expense(), true);
+        text(hero, report.count() + " SMS-detected expenses", 14, MUTED, false);
+        screen.gap(panel, 12);
         int totalCount = report.count();
         if (totalCount > 0) financeRow(panel, "Average expense", totalCount + " detected expenses",
             money(report.total.divide(BigDecimal.valueOf(totalCount), 2, java.math.RoundingMode.HALF_UP)));
@@ -1685,13 +1700,20 @@ public final class MainActivity extends GateActivity {
             financeRow(panel, "Change from " + month.minusMonths(1).format(MONTH_TITLE),
                 "SMS coverage may differ", (change.signum() < 0 ? "−" : "+") + money(change.abs()));
         }
+        screen.gap(panel, 16);
+        text(panel, "Spending by category", 18, INK, true);
         for (var entry : report.ranked) {
+            screen.gap(panel, 6);
             int count = report.counts.getOrDefault(entry.getKey(), 0);
-            financeRow(panel, daily.displayName(entry.getKey()), count + " expenses · "
-                + SpendingReport.percent(entry.getValue(), report.total), money(entry.getValue()));
+            var row = financeRow(panel, daily.displayName(entry.getKey()), count + (count == 1 ? " expense · " : " expenses · ")
+                + SpendingReport.percent(entry.getValue(), report.total), debitText(entry.getValue()));
+            ((TextView) row.getChildAt(1)).setTextColor(theme.expense());
         }
-        new AlertDialog.Builder(dialogContext()).setTitle("Monthly spending").setView(scroll)
-            .setPositiveButton("Done", null).show();
+        screen.show();
+    }
+
+    private String debitText(BigDecimal amount) {
+        return (amount.signum() > 0 ? "−" : "") + money(amount);
     }
 
     private void spending() {

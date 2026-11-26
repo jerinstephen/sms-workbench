@@ -88,7 +88,10 @@ final class PinUnlockView {
         var support = new Button(host, null, android.R.attr.borderlessButtonStyle);
         support.setText("Buy me a coffee");
         support.setAllCaps(false);
-        support.setTextColor(ink);
+        support.setTextColor(ThemeTokens.accessible(android.graphics.Color.WHITE, accent, 4.5));
+        support.setBackground(new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(outline), shape(accent, 16), null));
+        label(center, "Help fund the next Workbench update", 14, muted, false);
         support.setMinimumHeight(dp(48));
         support.setOnClickListener(v -> {
             if (checking) return;
@@ -101,7 +104,7 @@ final class PinUnlockView {
                 Toast.makeText(host, "No browser available", Toast.LENGTH_SHORT).show();
             }
         });
-        center.addView(support);
+        center.addView(support, new LinearLayout.LayoutParams(-1, -2));
         label(center, "Version " + BuildConfig.VERSION_NAME, 13, muted, false);
         dialog.setContentView(scroll);
         dialog.setOnKeyListener((unused, keyCode, event) -> {
