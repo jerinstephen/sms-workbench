@@ -1,5 +1,5 @@
 """Open each main finance destination on a narrow emulator at large font scale."""
-import subprocess, time, xml.etree.ElementTree as ET
+import re, subprocess, time, xml.etree.ElementTree as ET
 
 def adb(*args):
     return subprocess.check_output(["adb", *args], text=True)
@@ -11,6 +11,11 @@ def tree():
 def wait_for(label):
     for _ in range(15):
         view = tree()
+        if any(n.get("text")=="Quickstep isn't responding" for n in view.iter("node")):
+            close=next(n for n in view.iter("node") if n.get("resource-id")=="android:id/aerr_close")
+            x1,y1,x2,y2=map(int,re.findall(r"\d+",close.get("bounds")))
+            adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
+            continue
         if any(n.get("text")==label for n in view.iter("node")):
             return view
         time.sleep(1)
