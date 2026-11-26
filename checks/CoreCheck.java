@@ -113,10 +113,17 @@ public final class CoreCheck {
             closing.plusDays(4).atStartOfDay(detailZone).toInstant().toEpochMilli(), 1, false);
         var estimateCard = new CardAccounts.Account(offered.id(), true, null, null,
             new CardAccounts.Balance(new BigDecimal("54537.43"), billSms), Map.of(),
-            Map.of(closing, new BigDecimal("900"), closing.plusDays(1), new BigDecimal("1000")), List.of());
+            Map.of(closing, new BigDecimal("900"), closing.plusDays(1), new BigDecimal("1000")), List.of(), List.of());
         var estimate = CardAccounts.estimate(estimateCard, new BigDecimal("732000"), 19, detailZone, closing.plusDays(6));
         if (!estimate.closing().equals(closing) || estimate.available().compareTo(new BigDecimal("676462.57")) != 0)
             throw new AssertionError("Subtract only purchases after statement close, including those before the reminder");
+        var purchase = new Ledger.Message("VM-HDFCBK", "Spent Rs.5000 on HDFC Bank Credit Card 9084 at TEST SHOP", exampleReceipt, 1, false);
+        var repayment = new Ledger.Message("VM-HDFCBK", "Payment of Rs.5000 received towards your HDFC Bank Credit Card 9084", exampleReceipt+1, 1, false);
+        var center = CardAccounts.index(List.of(purchase, repayment, firstBill), detailZone, FinanceAdjustments.EMPTY).get(0);
+        if (center.recent().size() != 1 || center.recent().get(0).amount().intValueExact() != 5000
+            || center.payments().size() != 1 || center.payments().get(0).amount().intValueExact() != 5000
+            || Ledger.expense(repayment) != null || Ledger.expense(firstBill) != null)
+            throw new AssertionError("Card repayment and EMI offer must not duplicate purchase spending.");
         var links = SmsLinks.find("Pay at (https://example.com/pay?ref=3), or visit www.example.org/path! "
             + "Avoid https://user@example.com and intent://example.com. Ignore id@www.example.net.");
         if (!links.toString().equals("[https://example.com/pay?ref=3, https://www.example.org/path]"))

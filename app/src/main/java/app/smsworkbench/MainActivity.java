@@ -1388,7 +1388,7 @@ public final class MainActivity extends GateActivity {
             }
         }
         if (!cardAccounts.isEmpty()) {
-            text(content, "Credit and payment cards", 19, INK, true);
+            text(content, "Credit Card Center", 19, INK, true);
             var hidden = new ArrayList<CardAccounts.Id>();
             for (var account : cardAccounts) {
                 if (cardPrefs().getBoolean("hidden:" + account.id(), false)) hidden.add(account.id());
@@ -1467,7 +1467,7 @@ public final class MainActivity extends GateActivity {
             var cycle = CardAccounts.cycle(LocalDate.now(zone), cardPrefs().getInt("close:" + id, 19),
                 cardPrefs().getInt("due:" + id, 8));
             text(account, "Detected spending · " + cycle.start().format(MESSAGE_DATE) + " – " + cycle.end().format(MESSAGE_DATE), 13, MUTED, true);
-            text(account, "Scheduled payment due " + cycle.due().format(MESSAGE_DATE), 13, MUTED, false);
+            text(account, "Current cycle payment due " + cycle.due().format(MESSAGE_DATE), 13, MUTED, false);
             spent = cardAccount.daily().entrySet().stream()
                 .filter(e -> !e.getKey().isBefore(cycle.start()) && !e.getKey().isAfter(cycle.end()))
                 .map(Map.Entry::getValue).reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -1490,14 +1490,28 @@ public final class MainActivity extends GateActivity {
             text(account, "No card balance reported in SMS", 13, MUTED, false);
         cardBalance(account, "Available credit · reported", cardAccount.available());
         cardBalance(account, "Outstanding · reported", cardAccount.outstanding());
-        cardBalance(account, "Bill amount · SMS reported", cardAccount.statement());
+        if (cardAccount.statement() != null) {
+            var bill = cardAccount.statement();
+            cardBalance(account, CardAccounts.isBillOffer(bill.source().body) ? "EMI offer · quoted bill amount" : "Card statement · billed amount", bill);
+            if (configured) {
+                int close = cardPrefs().getInt("close:" + id, 19);
+                var received = Instant.ofEpochMilli(bill.source().date).atZone(zone).toLocalDate();
+                var statementClose = CardAccounts.statementClose(received, close);
+                text(account, "Bill due · scheduled " + CardAccounts.cycle(statementClose, close,
+                    cardPrefs().getInt("due:" + id, 8)).due(), 13, MUTED, false);
+            }
+        }
+        for (var payment : cardAccount.payments().subList(0, Math.min(10, cardAccount.payments().size()))) {
+            var row = financeRow(account, "Card repayment", transactionWhen(payment.message()), money(payment.amount()));
+            row.setOnClickListener(v -> showMessage(payment.message()));
+        }
         String limit = cardPrefs().getString("limit:" + id, "");
         if (!limit.isEmpty() && cardAccount.statement() != null) {
             var estimate = CardAccounts.estimate(cardAccount, new BigDecimal(limit),
                 cardPrefs().getInt("close:" + id, 19), zone, LocalDate.now(zone));
-            financeRow(account, "Estimated available credit", "Assumed statement close " + estimate.closing(), money(estimate.available()));
+            financeRow(account, "Estimated available credit", "Calculated " + LocalDateTime.now(zone).format(TRANSACTION_TIME) + " · assumed close " + estimate.closing(), money(estimate.available()));
             text(account, "Limit " + money(new BigDecimal(limit)) + " − bill " + money(cardAccount.statement().amount())
-                + " − later spending " + money(estimate.purchases()), 13, MUTED, false);
+                + " − later spending " + money(estimate.purchases()) + " + repayments " + money(estimate.payments()), 13, MUTED, false);
         }
         if (cardAccount.recent().isEmpty()) return;
         String key = "card:" + title;
@@ -1853,6 +1867,7 @@ public final class MainActivity extends GateActivity {
         var messagePanel = column();
         messagePanel.setPadding(dp(20), dp(8), dp(20), dp(12));
         scroll.addView(messagePanel);
+        if (CardAccounts.isBillOffer(message.body)) text(messagePanel, "EMI offer", 16, INK, true);
         text(messagePanel, details, 16, INK, false).setTextIsSelectable(true);
         var smsControls = new LinearLayout(this);
         messagePanel.addView(smsControls);
@@ -1890,7 +1905,13 @@ public final class MainActivity extends GateActivity {
         var parties = TransactionParties.from(message, credit);
         String party = credit ? parties.from() : expense ? parties.to() : "";
         var summary = screen.card(body, palette.hero());
-        screen.text(summary, transaction.kind.label, 13, palette.onHero(), true);
+        String kindLabel = transaction.kind.label;
+        if (FinanceSms.cardPayment(message.body) && transaction.kind == FinanceSms.Kind.TRANSFER) kindLabel = "Card repayment";
+        else if (CardAccounts.isCreditCard(message.body)) {
+            if (expense) kindLabel = "Card purchase";
+            else if (transaction.kind == FinanceSms.Kind.BILL) kindLabel = "Card bill";
+        }
+        screen.text(summary, kindLabel, 13, palette.onHero(), true);
         screen.gap(summary, 4);
         screen.text(summary, party.isEmpty() ? sender(message) : party, 20, palette.onHero(), true);
         screen.gap(summary, 4);

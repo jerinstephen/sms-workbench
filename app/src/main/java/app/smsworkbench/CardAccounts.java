@@ -46,22 +46,30 @@ final class CardAccounts {
     record Balance(BigDecimal amount, Ledger.Message source) {}
     record Charge(Ledger.Message message, BigDecimal amount) {}
     record Account(Id id, boolean credit, Balance available, Balance outstanding, Balance statement,
-                   Map<YearMonth, BigDecimal> spending, Map<LocalDate, BigDecimal> daily, List<Charge> recent) {}
+                   Map<YearMonth, BigDecimal> spending, Map<LocalDate, BigDecimal> daily, List<Charge> recent, List<Charge> payments) {}
 
-    record Estimate(LocalDate closing, BigDecimal purchases, BigDecimal available) {}
+    record Estimate(LocalDate closing, BigDecimal purchases, BigDecimal payments, BigDecimal available) {}
+    static LocalDate statementClose(LocalDate received, int closeDay) {
+        var month = YearMonth.from(received);
+        if (received.getDayOfMonth() < Math.min(closeDay, month.lengthOfMonth())) month = month.minusMonths(1);
+        return month.atDay(Math.min(closeDay, month.lengthOfMonth()));
+    }
     static Estimate estimate(Account card, BigDecimal limit, int closeDay, ZoneId zone, LocalDate today) {
         if (card.statement() == null) return null;
         var received = Instant.ofEpochMilli(card.statement().source().date).atZone(zone).toLocalDate();
-        var month = YearMonth.from(received);
-        if (received.getDayOfMonth() < Math.min(closeDay, month.lengthOfMonth())) month = month.minusMonths(1);
-        var closing = month.atDay(Math.min(closeDay, month.lengthOfMonth()));
+        var closing = statementClose(received, closeDay);
         var purchases = card.daily().entrySet().stream()
             .filter(e -> e.getKey().isAfter(closing) && !e.getKey().isAfter(today))
             .map(Map.Entry::getValue).reduce(BigDecimal.ZERO, BigDecimal::add);
-        return new Estimate(closing, purchases, limit.subtract(card.statement().amount()).subtract(purchases));
+        var payments = card.payments().stream().filter(payment -> {
+            var day = Trip.time(payment.message(), zone).instant().atZone(zone).toLocalDate();
+            return day.isAfter(closing) && !day.isAfter(today);
+        }).map(Charge::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        return new Estimate(closing, purchases, payments, limit.subtract(card.statement().amount()).subtract(purchases).add(payments));
     }
 
     private static final class Running {
+        final List<Charge> payments = new ArrayList<>();
         boolean credit;
         Balance available, outstanding, statement;
         final Map<YearMonth, BigDecimal> spending = new HashMap<>();
@@ -101,6 +109,14 @@ final class CardAccounts {
                 if (running.statement == null) running.statement = amount(BILL_OFFER, item);
                 continue;
             }
+            var tx = item.transaction();
+            if (tx != null && tx.kind == FinanceSms.Kind.TRANSFER && FinanceSms.cardPayment(item.body)) {
+                var ref = REFERENCE.matcher(item.body);
+                if (!adjustments.duplicates().contains(CategoryReview.fingerprint(item)) &&
+                        (!ref.find() || running.references.add("payment:" + ref.group(1) + ":" + tx.amount.stripTrailingZeros())))
+                    running.payments.add(new Charge(item, tx.amount));
+                continue;
+            }
             var expense = adjustments.expense(item);
             if (expense == null || expense.signum() <= 0 || PAYMENT.matcher(item.body).find()) continue;
             var ref = REFERENCE.matcher(item.body);
@@ -112,7 +128,7 @@ final class CardAccounts {
         }
         var accounts = new ArrayList<Account>();
         byId.forEach((id, running) -> accounts.add(new Account(id, running.credit, running.available, running.outstanding,
-            running.statement, Collections.unmodifiableMap(running.spending), Collections.unmodifiableMap(running.daily), Collections.unmodifiableList(running.recent))));
+            running.statement, Collections.unmodifiableMap(running.spending), Collections.unmodifiableMap(running.daily), Collections.unmodifiableList(running.recent), Collections.unmodifiableList(running.payments))));
         return accounts;
     }
 

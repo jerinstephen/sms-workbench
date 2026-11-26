@@ -83,6 +83,11 @@ final class FinanceSms {
         return help.find() ? body.substring(0, help.start()) : body;
     }
 
+    private static final Pattern CARD_PAYMENT = pattern("\\b(?:payment (?:of [^;\\n]{1,35} )?(?:received|credited|successful)|received (?:your |a )?payment|paid towards|credited towards|debited [^;\\n]{0,65}towards (?:your )?credit card)\\b");
+    static boolean cardPayment(String body) {
+        return CardAccounts.isCreditCard(body) && CARD_PAYMENT.matcher(body).find();
+    }
+
     static Transaction parse(int messageType, String body) {
         if (messageType != 1 || OtpCode.isOtp(body) || CardAccounts.isBillOffer(body)) return null;
         boolean upi = isUpi(body);
@@ -97,7 +102,8 @@ final class FinanceSms {
             credit = CREDIT.matcher(UPI_PAYEE_CREDIT.matcher(body).replaceAll("")).find();
         }
         Kind kind;
-        if (REFUND.matcher(body).find() && (credit || !debit)) kind = Kind.REFUND;
+        if (cardPayment(body) && !REFUND.matcher(body).find()) kind = Kind.TRANSFER;
+        else if (REFUND.matcher(body).find() && (credit || !debit)) kind = Kind.REFUND;
         else if (toll && TOLL_TOPUP.matcher(body).find()) kind = Kind.TRANSFER;
         else if (toll && !credit && (debit || TOLL_AMOUNT.matcher(body).find() || TOLL_PLAZA.matcher(body).find() && TOLL_CHARGE.matcher(body).find())) kind = Kind.EXPENSE;
         else if (BILL.matcher(body).find() && !debit && !credit) kind = Kind.BILL;

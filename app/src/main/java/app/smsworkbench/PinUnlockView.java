@@ -85,6 +85,24 @@ final class PinUnlockView {
         key(actions, "Close app", 14, "Close Workbench", host::finish);
         if (length == 0) unlock = key(actions, "Unlock", 14, "Unlock legacy PIN", () -> submit(true));
 
+        var support = new Button(host, null, android.R.attr.borderlessButtonStyle);
+        support.setText("Buy me a coffee");
+        support.setAllCaps(false);
+        support.setTextColor(ink);
+        support.setMinimumHeight(dp(48));
+        support.setOnClickListener(v -> {
+            if (checking) return;
+            typed.setLength(0);
+            update();
+            try {
+                host.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse("https://buymeacoffee.com/stephenbj")));
+            } catch (android.content.ActivityNotFoundException e) {
+                Toast.makeText(host, "No browser available", Toast.LENGTH_SHORT).show();
+            }
+        });
+        center.addView(support);
+        label(center, "Version " + BuildConfig.VERSION_NAME, 13, muted, false);
         dialog.setContentView(scroll);
         dialog.setOnKeyListener((unused, keyCode, event) -> {
             if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
