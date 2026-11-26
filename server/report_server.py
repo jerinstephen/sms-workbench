@@ -2,6 +2,7 @@
 import hmac
 import json
 import os
+from pathlib import Path
 import re
 import threading
 import time
@@ -165,6 +166,17 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(payload)
 
+    def do_GET(self):
+        if self.path != "/models/weekday-spending.swbm":
+            self.reply(404, error="Route unavailable.")
+            return
+        payload = Path(__file__).with_name("weekday-spending.swbm").read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
     def do_POST(self):
         handlers = {"/report": (report_input, generate_report), "/categories": (review_input, generate_categories)}
         if self.path not in handlers:
@@ -182,7 +194,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(413, error="Invalid request size.")
                 return
             payload = validator(json.loads(self.rfile.read(length)))
-        except (ValueError, TimeoutError):
+        except (ValueError, TimeoutError, RecursionError):
             self.reply(400, error="Invalid report payload.")
             return
 

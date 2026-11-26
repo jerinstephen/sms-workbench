@@ -1,0 +1,18 @@
+<resources>
+    <color name="widget_background">#151E2D</color>
+    <color name="widget_text">#F4F7FF</color>
+    <color name="widget_secondary">#ABBAD0</color>
+    <color name="widget_spending">#FFB3B5</color>
+    <color name="widget_income">#A5E3BC</color>
+    <color name="widget_tile">#202E41</color>
+    <color name="widget_chart_panel">#101924</color>
+    <color name="widget_amber">#FFCF88</color>
+    <color name="widget_amber_chip">#493724</color>
+    <color name="widget_blue">#B8C7FF</color>
+    <color name="widget_blue_chip">#283858</color>
+    <color name="widget_bar_today">#83E9CB</color>
+    <color name="widget_bar_yesterday">#A9B9F5</color>
+    <color name="widget_bar_average">#94A8C2</color>
+    <color name="widget_divider">#39495E</color>
+    <color name="widget_icon">#83E9CB</color>
+</resources>
