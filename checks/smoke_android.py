@@ -9,17 +9,22 @@ def tree():
     return ET.fromstring(adb("exec-out","cat","/sdcard/workbench-ui.xml"))
 
 def wait_for(label):
-    for _ in range(8):
+    for _ in range(15):
         view = tree()
         if any(n.get("text")==label for n in view.iter("node")):
             return view
         time.sleep(1)
+    print(adb("logcat","-d","-b","crash"),flush=True)
+    print(ET.tostring(view, encoding="unicode")[:12000],flush=True)
     raise AssertionError("Screen did not display " + label)
 
 adb("shell","wm","size","640x1280")
 adb("shell","wm","density","320")
 adb("shell","settings","put","system","font_scale","1.50")
 pkg = "app.smsworkbench.reports"
+adb("shell","input","keyevent","KEYCODE_WAKEUP")
+adb("shell","wm","dismiss-keyguard")
+time.sleep(3)
 for dest in ("Analytics","Accounts","Trips"):
     adb("shell","am","start","-W","-n",pkg+"/app.smsworkbench.MainActivity","--es","app.smsworkbench.tab",dest)
     view=wait_for(dest)
