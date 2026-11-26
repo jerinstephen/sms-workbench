@@ -1,16 +1,52 @@
 plugins { id 'com.android.application' version '8.9.2' }
 android {
     namespace 'app.smsworkbench'
-    compileSdk 35
+    compileSdk 36
     defaultConfig {
         applicationId 'app.smsworkbench.reports'
         minSdk 26
         targetSdk 35
-        versionCode 19
-        versionName '0.16.0'
+        versionCode 59
+        versionName '0.27.4'
+    }
+    buildFeatures { buildConfig true }
+    flavorDimensions 'distribution'
+    def playPackage = providers.gradleProperty('playApplicationId').orElse('app.smsworkbench.reports.play').get()
+    def policyUrl = providers.gradleProperty('privacyPolicyUrl').orElse('').get()
+    if (policyUrl && !(policyUrl ==~ /https:\/\/[A-Za-z0-9._~:\/?#@!$&()*+,;=%-]+/)) {
+        throw new GradleException('privacyPolicyUrl must be an HTTPS URL.')
+    }
+    defaultConfig {
+        buildConfigField 'String', 'PRIVACY_POLICY_URL', '"' + policyUrl + '"'
+    }
+    productFlavors {
+        sideload {
+            dimension 'distribution'
+            buildConfigField 'boolean', 'FINANCE_ONLY', 'false'
+            buildConfigField 'boolean', 'PHONE_SMS', 'true'
+        }
+        play {
+            dimension 'distribution'
+            applicationId playPackage
+            targetSdk 36
+            buildConfigField 'boolean', 'FINANCE_ONLY', 'true'
+            buildConfigField 'boolean', 'PHONE_SMS', 'true'
+        }
+        playManual {
+            dimension 'distribution'
+            applicationId playPackage
+            targetSdk 36
+            buildConfigField 'boolean', 'FINANCE_ONLY', 'true'
+            buildConfigField 'boolean', 'PHONE_SMS', 'false'
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+}
+
+dependencies {
+    implementation 'androidx.room:room-runtime:2.6.1'
+    annotationProcessor 'androidx.room:room-compiler:2.6.1'
 }

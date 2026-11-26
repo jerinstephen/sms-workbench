@@ -15,7 +15,7 @@ final class Ledger {
         "Housing", "Education", "Insurance", "Subscriptions", "Loans & EMIs", "Household", "Payments", "Other"};
     static final String EXCLUDED = "Exclude from spending";
     private static final Pattern REMINDER = Pattern.compile("\\b(due on|appointment|reservation|booking|departs on|check-in)\\b");
-    private static final Pattern PROMOTION = Pattern.compile("\\b(promo|discount|offer|sale|coupon|unsubscribe)\\b");
+    private static final Pattern PROMOTION = Pattern.compile("\\b(promo(?:tion(?:al)?)?|discounts?|offers?|sales?|coupons?|unsubscribe|cashback)\\b");
     private static final Pattern[] CATEGORY_RULES = {
         Pattern.compile("\\b(swiggy(?! instamart)|zomato|restaurant|cafe|dominos)\\b"),
         Pattern.compile("\\b(zepto|blinkit|bigbasket|instamart|dmart|supermarket|grocer(?:y|ies))\\b"),
@@ -37,6 +37,14 @@ final class Ledger {
         final long date;
         final int type;
         boolean starred;
+        private volatile String fingerprint;
+        private volatile String label;
+        private volatile String category;
+
+        String fingerprint() {
+            if (fingerprint == null) fingerprint = CategoryReview.computeFingerprint(this);
+            return fingerprint;
+        }
         private final FinanceSms.Transaction financial;
         final String categoryOverride;
         final boolean toll;
@@ -84,6 +92,11 @@ final class Ledger {
     }
 
     static String label(Message message) {
+        if (message.label == null) message.label = classifyLabel(message);
+        return message.label;
+    }
+
+    private static String classifyLabel(Message message) {
         String body = message.body.toLowerCase(Locale.ROOT);
         if (OtpCode.isOtp(body)) return "OTP";
         if (message.toll) return "Toll";
@@ -102,6 +115,11 @@ final class Ledger {
     }
 
     static String category(Message message) {
+        if (message.category == null) message.category = classifyCategory(message);
+        return message.category;
+    }
+
+    private static String classifyCategory(Message message) {
         if (message.categoryOverride != null) return message.categoryOverride;
         if (message.toll) return "Transport";
         String body = message.body.toLowerCase(Locale.ROOT);
@@ -152,6 +170,6 @@ final class Ledger {
     }
 
     static boolean validOverride(String value) {
-        return value == null || EXCLUDED.equals(value) || java.util.Arrays.asList(CATEGORIES).contains(value);
+        return value == null || EXCLUDED.equals(value) || (!value.isEmpty() && value.length() <= 40 && value.equals(Trip.cleanName(value)));
     }
 }

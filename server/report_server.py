@@ -182,7 +182,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(413, error="Invalid request size.")
                 return
             payload = validator(json.loads(self.rfile.read(length)))
-        except (ValueError, TimeoutError):
+        except (ValueError, TimeoutError, RecursionError):
             self.reply(400, error="Invalid report payload.")
             return
 

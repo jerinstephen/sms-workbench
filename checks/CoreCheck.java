@@ -1,4 +1,5 @@
 package app.smsworkbench;
+import java.util.Map;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -11,11 +12,156 @@ import javax.crypto.AEADBadTagException;
 
 public final class CoreCheck {
     public static void main(String[] args) throws Exception {
+        if (ThemePalette.values().length != 8 || ThemePalette.saved(null) != ThemePalette.OCEAN
+                || ThemePalette.saved("PINE") != ThemePalette.EMERALD
+                || ThemePalette.saved("LAVENDER") != ThemePalette.MIDNIGHT
+                || ThemePalette.saved("AMBER") != ThemePalette.SUNSET)
+            throw new AssertionError("Theme defaults or migration failed.");
+        for (var palette : ThemePalette.values()) {
+            for (String mode : new String[]{"system", "light", "dark", "amoled"}) {
+                for (boolean deviceDark : new boolean[]{true, false}) {
+                    var theme = ThemeTokens.resolve(palette, mode, deviceDark, palette.primary, palette.secondary);
+                    if (ThemeTokens.contrast(theme.ink(), theme.surface()) < 4.5
+                            || ThemeTokens.contrast(theme.accent(), theme.tint()) < 4.5
+                            || ThemeTokens.contrast(theme.muted(), theme.tint()) < 4.5
+                            || ThemeTokens.contrast(theme.onHero(), theme.hero()) < 4.5
+                            || ThemeTokens.contrast(theme.income(), theme.surface()) < 4.5
+                            || ThemeTokens.contrast(theme.expense(), theme.surface()) < 4.5
+                            || "amoled".equals(mode) && theme.background() != 0xFF000000)
+                        throw new AssertionError("Theme contrast failed for " + palette + " " + mode);
+                }
+            }
+        }
+        long exampleReceipt = Instant.parse("2026-11-25T05:45:00Z").toEpochMilli();
+        var debit = new Ledger.Message("VM-HDFCBK",
+            "Sent Rs.40.00\nFrom HDFC Bank A/C *7642\nTo SAMPLE CAFE\nOn 24/11/26\nRef 123456780001\nSMS BLOCK UPI",
+            exampleReceipt, 1, false);
+        var exampleCredit = new Ledger.Message("VM-HDFCBK",
+            "Rs.154 credited to A/c XX7642 from Asha Rao on 25/11/26 at 09:30 AM via UPI.", exampleReceipt, 1, false);
+        var cardDebit = new Ledger.Message("VM-HDFCBK",
+            "INR 500 spent on credit card ending 9876 at SAMPLE MART on 2026-11-25 12:45.",
+            exampleReceipt, 1, false);
+        var unknown = new Ledger.Message("VM-HDFCBK", "Rs.100 credited to A/c XX7642 via UPI.", exampleReceipt, 1, false);
+        var detailZone = java.time.ZoneOffset.UTC;
+        if (!TransactionParties.from(debit, false).equals(new TransactionParties("HDFC Bank · •••• 7642", "SAMPLE CAFE"))
+                || !TransactionParties.from(exampleCredit, true).equals(new TransactionParties("Asha Rao", "HDFC Bank · •••• 7642"))
+                || !TransactionParties.from(cardDebit, false).equals(new TransactionParties("Card · •••• 9876", "SAMPLE MART"))
+                || !"Unknown".equals(TransactionParties.from(unknown, true).fromLabel())
+                || !Trip.time(debit, detailZone).received() || Trip.time(debit, detailZone).instant().toEpochMilli() != exampleReceipt
+                || Trip.time(exampleCredit, detailZone).received()
+                || !Trip.time(exampleCredit, detailZone).instant().equals(Instant.parse("2026-11-25T09:30:00Z")))
+            throw new AssertionError("Transaction details must preserve direction, masking and timestamp provenance.");
+        var compactCard = new Ledger.Message("VM-HDFCBK",
+            "Spent Rs.15.50 On HDFC Bank Card 7642 At SAMPLE CAFE On 2026-11-25:10:22:12. Not You?",
+            exampleReceipt, 1, false);
+        if (!TransactionParties.hasCardDetails(compactCard.body) || TransactionParties.hasCardDetails(debit.body)
+                || compactCard.transaction() == null || Trip.time(compactCard, detailZone).received()
+                || !Trip.time(compactCard, detailZone).instant().equals(Instant.parse("2026-11-25T10:22:12Z")))
+            throw new AssertionError("Bank-card details should recognize inline card numbers and timestamps.");
+        var bankNotice = new Ledger.Message("VM-HDFCBK", "Available Bal in HDFC Bank A/c XX7642 as on yesterday:24-NOV-26 is INR 304.25.", exampleReceipt, 1, false);
+        var promo = new Ledger.Message("VM-HDFCBK", "Exclusive offer. INR 100 credited to your A/c XX7642. Apply now.", exampleReceipt, 1, false);
+        var bankOtp = new Ledger.Message("VM-HDFCBK", "Your OTP is 728493 for a card transaction.", exampleReceipt, 1, false);
+        var personalAlert = new Ledger.Message("+919000000001", exampleCredit.body, exampleReceipt, 1, false);
+        var outgoing = new Ledger.Message(debit.sender, debit.body, exampleReceipt, 2, false);
+        var allowed = BankSmsScope.filter(new Archive.State(List.of(debit, exampleCredit, bankNotice, promo, bankOtp, personalAlert, outgoing), Set.of()));
+        if (!allowed.messages().equals(List.of(debit, exampleCredit, bankNotice)))
+            throw new AssertionError("Finance-only import must filter offers, OTPs, personal and sent SMS.");
+        var journal = DailyLedger.EMPTY.budget(YearMonth.of(2026,11), "Food", 5000)
+            .annotate(personalAlert, "Personal note", "", "").annotate(debit, "Bank note", "", "");
+        var scopedJournal = journal.withMessageDetailsFor(allowed.messages());
+        if (!scopedJournal.note(personalAlert).isEmpty() || !"Bank note".equals(scopedJournal.note(debit))
+                || scopedJournal.budget(YearMonth.of(2026,11), "Food") != 5000)
+            throw new AssertionError("Filtering an imported journal must keep budgets and only retained message details.");
+        var oldCardLimit = new Ledger.Message("VM-HDFCBK", "Available credit limit on Credit Card XX7642: INR 12,000.", exampleReceipt - 1, 1, false);
+        var currentCardLimit = new Ledger.Message("VM-HDFCBN", "Available credit limit on Credit Card XX7642: INR 7,500.", exampleReceipt + 1, 1, false);
+        var statement = new Ledger.Message("VM-HDFCBK", "Statement for Credit Card XX7642. Total amount due INR 325.10.", exampleReceipt + 2, 1, false);
+        var debitCard = new Ledger.Message("VM-HDFCBK", "Spent Rs.20 on debit card 7642 at SAMPLE SHOP.", exampleReceipt + 3, 1, false);
+        var dcFooter = new Ledger.Message("VM-HDFCBK", "Spent Rs.1000 From HDFC Bank Card x2179 At ..HIS GRACE AGENCI_ On 2026-09-16:22:07:30 Bal Rs.6491.45 Not You? Call 18002586161/SMS BLOCK DC  2179 to 7308080808", exampleReceipt, 1, false);
+        if (Trip.classify(dcFooter.body) != Trip.Method.DEBIT_CARD
+                || Ledger.expense(dcFooter).compareTo(new BigDecimal("1000")) != 0
+                || !CardAccounts.index(List.of(dcFooter), detailZone, FinanceAdjustments.EMPTY).isEmpty()
+                || CardAccounts.isDebitCard(dcFooter.body.replace("DC  2179", "DC  9999")))
+            throw new AssertionError("HDFC matching debit card footer must classify the purchase as debit card");
+        var cardData = CardAccounts.index(List.of(oldCardLimit, statement, compactCard, debitCard, currentCardLimit, exampleCredit),
+            detailZone, FinanceAdjustments.EMPTY);
+        if (cardData.size() != 1 || !cardData.get(0).credit() || cardData.get(0).available().source() != currentCardLimit
+                || cardData.get(0).outstanding() != null || cardData.get(0).statement().amount().compareTo(new BigDecimal("325.10")) != 0
+                || cardData.get(0).spending().get(YearMonth.of(2026, 11)).compareTo(new BigDecimal("15.50")) != 0
+                || BankBalances.latest(List.of(statement, currentCardLimit), detailZone).size() != 0
+                || !BankSmsScope.includes(currentCardLimit))
+            throw new AssertionError("Credit card SMS totals and reported balances must stay separate from bank accounts.");
+        var vpaDebit = new Ledger.Message("VM-HDFCBK", "HDFC Bank: Rs 3000.00 debited from a/c **6897 on 31-08-23 to VPA cc.1234567890123456@axisbank(UPI Ref No 123456789012). Not you? Call on 18002586161 to report", exampleReceipt, 1, false);
+        if (vpaDebit.transaction() == null || vpaDebit.transaction().kind != FinanceSms.Kind.EXPENSE
+            || vpaDebit.transaction().amount.compareTo(new BigDecimal("3000.00")) != 0
+            || Trip.classify(vpaDebit.body) != Trip.Method.UPI || TransactionParties.hasCardDetails(vpaDebit.body)
+            || !CardAccounts.index(List.of(vpaDebit), detailZone, FinanceAdjustments.EMPTY).isEmpty())
+            throw new AssertionError("A cc-prefixed payee VPA must stay a UPI debit and cannot identify a card");
+        String offer = "HDFC Bank Credit Card 9084 bill of Rs. %s can be paid in parts. Convert txns into EMIs. Check\neligibility:https://1.hdfc.bank.in/HDFCBK/s/example";
+        var firstBill = new Ledger.Message("VM-HDFCBK", String.format(offer, "54537.43"), exampleReceipt, 1, false);
+        var newerBill = new Ledger.Message("VM-HDFCBK", String.format(offer, "60085.28"), exampleReceipt+1, 1, false);
+        var offered = CardAccounts.index(List.of(newerBill, firstBill), detailZone, FinanceAdjustments.EMPTY).get(0);
+        if (offered.statement().source() != newerBill || !offered.spending().isEmpty() || newerBill.transaction() != null
+            || !offered.id().lastFour().equals("9084") || !BankSmsScope.includes(newerBill))
+            throw new AssertionError("Bill reminders must show the latest reported amount without recording a charge");
+        var cycle = CardAccounts.cycle(java.time.LocalDate.of(2026, 11, 19), 19, 8);
+        if (!cycle.start().toString().equals("2026-10-20") || !cycle.end().toString().equals("2026-11-19")
+            || !cycle.due().toString().equals("2026-12-08")
+            || !CardAccounts.cycle(cycle.end().plusDays(1),19,8).start().equals(cycle.end().plusDays(1)))
+            throw new AssertionError("Statement cycles must not overlap");
+        var closing = java.time.LocalDate.of(2026,11,19);
+        var billSms = new Ledger.Message("VM-HDFCBK", String.format(offer, "54537.43"),
+            closing.plusDays(4).atStartOfDay(detailZone).toInstant().toEpochMilli(), 1, false);
+        var estimateCard = new CardAccounts.Account(offered.id(), true, null, null,
+            new CardAccounts.Balance(new BigDecimal("54537.43"), billSms), Map.of(),
+            Map.of(closing, new BigDecimal("900"), closing.plusDays(1), new BigDecimal("1000")), List.of(), List.of());
+        var estimate = CardAccounts.estimate(estimateCard, new BigDecimal("732000"), 19, detailZone, closing.plusDays(6));
+        if (!estimate.closing().equals(closing) || estimate.available().compareTo(new BigDecimal("676462.57")) != 0)
+            throw new AssertionError("Subtract only purchases after statement close, including those before the reminder");
+        var purchase = new Ledger.Message("VM-HDFCBK", "Spent Rs.5000 on HDFC Bank Credit Card 9084 at TEST SHOP", exampleReceipt, 1, false);
+        var repayment = new Ledger.Message("VM-HDFCBK", "Payment of Rs.5000 received towards your HDFC Bank Credit Card 9084", exampleReceipt+1, 1, false);
+        var center = CardAccounts.index(List.of(purchase, repayment, firstBill), detailZone, FinanceAdjustments.EMPTY).get(0);
+        if (center.recent().size() != 1 || center.recent().get(0).amount().intValueExact() != 5000
+            || center.payments().size() != 1 || center.payments().get(0).amount().intValueExact() != 5000
+            || Ledger.expense(repayment) != null || Ledger.expense(firstBill) != null)
+            throw new AssertionError("Card repayment and EMI offer must not duplicate purchase spending.");
+        var links = SmsLinks.find("Pay at (https://example.com/pay?ref=3), or visit www.example.org/path! "
+            + "Avoid https://user@example.com and intent://example.com. Ignore id@www.example.net.");
+        if (!links.toString().equals("[https://example.com/pay?ref=3, https://www.example.org/path]"))
+            throw new AssertionError("SMS links must preserve HTTP(S) links and reject unsupported or misleading addresses: " + links);
+        estimatedBalances();
+        var balances = BankBalances.latest(java.util.Arrays.asList(
+            new Ledger.Message("VM-HDFCBK-S", "A/c XX1234 Avl Bal: INR 1,000.50", 3, 1, false),
+            new Ledger.Message("AX-HDFCBK", "A/c XX1234 Avl Bal INR 500", 1, 1, false),
+            new Ledger.Message("VM-KOTAKB", "Account XX9876 Available balance is Rs. 2,500", 4, 1, false),
+            new Ledger.Message("VM-HDFCBK", "Credit card X1234 Avl Bal INR 90000", 5, 1, false),
+            new Ledger.Message("1234567890", "HDFC account XX1234 Avl Bal INR 99999", 6, 1, false)), java.time.ZoneOffset.UTC);
+        var hdfcDaily = BankBalances.latest(java.util.Arrays.asList(
+            new Ledger.Message("VM-HDFCBK-S", "Available Bal in HDFC Bank A/c XX7642 as on yesterday:24-NOV-26 is INR 12,345.67. Cheques are subject to clearing.For updated A/C Bal dial 18000000000.",
+                java.time.Instant.parse("2026-11-25T05:00:00Z").toEpochMilli(), 1, false)), java.time.ZoneOffset.UTC);
+        var trend = BankBalances.history(java.util.Arrays.asList(
+            new Ledger.Message("VM-HDFCBK", "UPDATE: INR 123.00 debited from HDFC Bank XX7642 on 07-AUG-26. Info: EMI. Avl bal:INR 879.31",
+                java.time.Instant.parse("2026-11-25T06:00:00Z").toEpochMilli(), 1, false),
+            new Ledger.Message("VM-HDFCBK-S", "Available Bal in HDFC Bank A/c XX7642 as on yesterday:24-NOV-26 is INR 12,345.67.",
+                java.time.Instant.parse("2026-11-25T05:00:00Z").toEpochMilli(), 1, false)), java.time.ZoneOffset.UTC);
+        if (trend.size() != 1 || trend.get(0).points().size() != 2 || !trend.get(0).latest().amount().toPlainString().equals("12345.67")
+                || !trend.get(0).points().get(0).day().equals(java.time.LocalDate.of(2026, 8, 7)))
+            throw new AssertionError("HDFC debit and daily SMS must share one account and respect their balance dates.");
+        if (hdfcDaily.size() != 1 || !hdfcDaily.get(0).amount().toPlainString().equals("12345.67")
+                || !hdfcDaily.get(0).account().equals("7642") || !hdfcDaily.get(0).asOf().equals(java.time.LocalDate.of(2026, 11, 24)))
+            throw new AssertionError("HDFC daily balance format failed.");
+        if (balances.size() != 2 || balances.get(0).received() != 3 || !balances.get(0).account().equals("1234")
+                || !balances.get(0).amount().toPlainString().equals("1000.50")
+                || !balances.get(1).amount().toPlainString().equals("2500"))
+            throw new AssertionError("Latest bank balance, sender filtering or card exclusion failed.");
+        if (!"Promotions".equals(Ledger.label(new Ledger.Message("SHOP", "Weekend offers and coupons", 1, 1, false)))
+                || !"OTP".equals(Ledger.label(new Ledger.Message("SHOP", "Your OTP is 839214. See our offers.", 1, 1, false))))
+            throw new AssertionError("Offer classification must recognize plurals and preserve OTP precedence.");
         if (!"002854".equals(OtpCode.fromSms("Your verification code is 002854. Do not share."))
                 || !"0912".equals(OtpCode.fromSms("0912 is your OTP. Ref 12345678."))
                 || !"123456".equals(OtpCode.fromSms("OTP: 123456 for card ending 4824."))
                 || !"4682".equals(OtpCode.fromSms("Your OTP is: 4682.@www.zee5.com 4682 - ZEE5"))
                 || !"A4J9Q".equals(OtpCode.fromSms("Your security code is: A4J9Q."))
+                || !"001234".equals(OtpCode.fromSms("OTP: #001234."))
                 || !"6412".equals(OtpCode.fromSms("Sign in to Example.\n@example.com #6412"))
                 || !List.of("123456", "987654").equals(OtpCode.candidates("OTP: 123456 and new OTP: 987654"))
                 || OtpCode.fromSms("OTP: 123456 and new OTP: 987654") != null
@@ -23,6 +169,14 @@ public final class CoreCheck {
                 || OtpCode.fromSms("Your OTP is 123456789.") != null
                 || FinanceSms.parse(1, "Your login code is 123456. INR 600 debited from account.") != null) {
             throw new AssertionError("Verification code extraction must preserve leading zeroes and reject ambiguous or unrelated numbers.");
+        }
+        if (!OtpCode.isFresh("001234", 500, 500)
+                || !OtpCode.isFresh("001234", 500, 120499)
+                || OtpCode.isFresh("001234", 500, 120500)
+                || OtpCode.isFresh("001234", 500, 499)
+                || OtpCode.isFresh("001234", -1, 500)
+                || OtpCode.isFresh("not-a-code", 500, 500)) {
+            throw new AssertionError("Notification copy must reject stale, future, and invalid codes.");
         }
         if (!List.of("1,23,456.50", "0198", "+91 98765 43210", "23/11/2026").equals(SmsNumbers.find(
                     "INR 1,23,456.50 for ref 0198. Call +91 98765 43210 before 23/11/2026. Ref 0198. https://example.com/1234"))
@@ -229,6 +383,8 @@ public final class CoreCheck {
         if (!Ledger.allocations(combined).equals(java.util.Map.of("Groceries", new BigDecimal("375.00"), "Household", new BigDecimal("125.00")))) {
             throw new AssertionError("Combined split did not allocate the personal share proportionately.");
         }
+        checkUpiTrip(zone);
+        checkHdfcTrip(zone);
         checkTrip(zone);
         try {
             Vault.decrypt(backup, "wrong passphrase".toCharArray());
@@ -240,6 +396,93 @@ public final class CoreCheck {
             throw new AssertionError("Tampered backup accepted.");
         } catch (AEADBadTagException expected) {}
         System.out.println("Ledger, expense splitting, repayments, trip dates and settlement, and encrypted restore checks passed.");
+    }
+
+    private static void checkHdfcTrip(ZoneId zone) {
+        var day = LocalDate.of(2026, 11, 24);
+        long stamp = day.atTime(15, 0).atZone(zone).toInstant().toEpochMilli();
+        // Synthetic account suffix, payee and reference reproduce the multiline HDFC layout.
+        String payment = "Sent Rs.40.00\nFrom HDFC Bank A/C *1234\nTo SAMPLE CAFE\nOn 24/11/26\nRef 123456789012"
+            + "\nNot You?\nCall support/SMS BLOCK UPI to the bank";
+        for (String text : List.of(payment, payment.replace("\n", "\r\n"))) {
+            var sms = message(text, stamp);
+            if (sms.transaction() == null || sms.transaction().kind != FinanceSms.Kind.EXPENSE
+                    || CategorySplit.paise(sms.transaction().amount) != 4000 || Trip.classify(text) != Trip.Method.UPI) {
+                throw new AssertionError("The multiline HDFC alert was not recognized as a ₹40 UPI debit.");
+            }
+            var trip = Trip.create("HDFC example", day, day, zone);
+            var scan = trip.scan(List.of(sms));
+            if (scan.entries().size() != 1 || !scan.entries().get(0).display().equals("SAMPLE CAFE")
+                    || trip.summarize(scan.entries()).byMethod().get(Trip.Method.UPI).longValueExact() != 4000) {
+                throw new AssertionError("The HDFC UPI debit did not reach the trip and its UPI subtotal.");
+            }
+        }
+        for (String text : List.of(payment.replace("Sent", "Received"), payment.replace("BLOCK UPI", "BLOCK CARD"),
+                payment.replace("Not You?", "Payment failed. Not You?"))) {
+            var transaction = FinanceSms.parse(1, text);
+            if (transaction != null && transaction.kind == FinanceSms.Kind.EXPENSE && FinanceSms.isUpi(text)) {
+                throw new AssertionError("A credit, failed alert or unrelated HDFC rail was identified as UPI spending.");
+            }
+        }
+    }
+
+    private static void checkUpiTrip(ZoneId zone) throws Exception {
+        var first = LocalDate.of(2026, 11, 10);
+        long start = first.atStartOfDay(zone).toInstant().toEpochMilli();
+        var outgoing = new String[] {
+            "UPI/DR/123456789012/CAFE. Amount INR: 80.50. Avl Amt Rs. 1800.",
+            "Rs75.25 sent to cafe@ybl. If not initiated by you, call the bank.",
+            "UPI payment of Rs 35 to CAFE completed. UTR 123456789014.",
+            "Account XX402 DR by INR40. UPI ref 123456789015.",
+            "INR 10.00 debited from your A/c and credited to VPA cafe@okaxis on UPI.",
+            "INR 20 paid towards the cafe bill via UPI. Not you?"
+        };
+        var inbox = new java.util.ArrayList<Ledger.Message>();
+        long[] paise = {8050, 7525, 3500, 4000, 1000, 2000};
+        long sum = 0;
+        for (int i = 0; i < outgoing.length; i++) {
+            // The final fixture uses the bank phrasing that used to select the transfer branch.
+            String raw = i == 5 ? outgoing[i].replace("paid towards", "debited for payment towards") : outgoing[i];
+            var item = message(raw, start + i * 1000);
+            if (item.transaction() == null || item.transaction().kind != FinanceSms.Kind.EXPENSE
+                    || CategorySplit.paise(item.transaction().amount) != paise[i] || Trip.classify(raw) != Trip.Method.UPI) {
+                throw new AssertionError("An outgoing UPI notice was missed: " + raw);
+            }
+            inbox.add(item);
+            sum += paise[i];
+        }
+        for (String raw : List.of(
+                "UPI/CR/123456789099 Amount INR 90.",
+                "UPI: INR 75 sent to cafe@ybl. Payment failed.",
+                "UPI payment of INR 50 to cafe@ybl was not successful.",
+                "UPI collect request for INR 25 to cafe@ybl.",
+                "INR 500 debited for credit card payment via UPI.",
+                "A refund of INR 45 was credited to your account by UPI.",
+                "UPI notification sent to your mobile. Reward INR 20.")) {
+            var item = message(raw, start);
+            if (item.transaction() != null && item.transaction().kind == FinanceSms.Kind.EXPENSE) {
+                throw new AssertionError("An ineligible UPI notice was counted as spending: " + raw);
+            }
+            inbox.add(item);
+        }
+        var trip = Trip.create("UPI trip", first, first, zone);
+        var tripSum = trip.summarize(trip.scan(inbox).entries());
+        if (tripSum.included().size() != outgoing.length || tripSum.byMethod().get(Trip.Method.UPI).longValueExact() != sum) {
+            throw new AssertionError("Trip must show all outgoing UPI fixtures and total them in the UPI filter.");
+        }
+        var manual = Trip.ManualExpense.create("Cash", 1000L, Instant.ofEpochMilli(start), Trip.Method.CASH);
+        trip = trip.saveManual(manual).choose(trip.scan(inbox).entries().get(0), Trip.Choice.DEFAULT.included(false));
+        var later = trip.withDates(first.plusDays(1), first.plusDays(1));
+        later = TripBook.decode(TripBook.encode(List.of(later))).get(0);
+        if (!later.id().equals(trip.id()) || !later.choices().equals(trip.choices()) || !later.manual().containsKey(manual.id())
+                || !later.scan(inbox).entries().isEmpty()
+                || later.withDates(first, first).scan(inbox).entries().size() != outgoing.length + 1) {
+            throw new AssertionError("Changing trip dates must preserve edits and refresh the shown date range.");
+        }
+        try {
+            later.withDates(first.plusDays(1), first);
+            throw new AssertionError("An inverted trip date range was accepted.");
+        } catch (IllegalArgumentException expected) {}
     }
 
     private static void checkTrip(ZoneId zone) throws Exception {
@@ -273,8 +516,11 @@ public final class CoreCheck {
         }
         var original = trip.summarize(initial.entries());
         if (!original.byMethod().get(Trip.Method.UPI).equals(java.math.BigInteger.valueOf(20_002))
-                || !original.byMethod().get(Trip.Method.CARD).equals(java.math.BigInteger.valueOf(30_002))) {
-            throw new AssertionError("UPI and card subtotals must sum the included expenses.");
+                || !original.byMethod().get(Trip.Method.CARD).equals(java.math.BigInteger.valueOf(30_002))
+                || !"Food".equals(trip.category(cardItem)) || !"Other".equals(trip.category(upiItem))
+                || !"Petrol".equals(TripCategory.forVendor("Bharat Petroleum"))
+                || !"Hotel".equals(TripCategory.forVendor("Lakeside Resort"))) {
+            throw new AssertionError("Payment subtotals and automatic trip categories must use the included expenses.");
         }
         trip = trip.choose(unknownItem, Trip.Choice.DEFAULT.included(false))
             .choose(duplicateItem, Trip.Choice.DEFAULT.included(false))
@@ -300,8 +546,24 @@ public final class CoreCheck {
                 || report.contains("KIOSK") || report.contains(card.body)) {
             throw new AssertionError("Trip preferences, payment subtotals, settlements, or report privacy failed after reload.");
         }
+        var percent = new Trip.Choice(false, null, Trip.YOU, trip.travelers(),
+            java.util.Map.of(trip.travelers().get(0), 3333L, trip.travelers().get(1), 3333L, trip.travelers().get(2), 3334L), true);
+        var percentTrip = TripBook.decode(TripBook.encode(List.of(trip.choose(upiItem, percent)))).get(0);
+        if (!percentTrip.choice(upiItem).equals(percent) ||
+            percentTrip.shares(upiItem, percent).values().stream().mapToLong(Long::longValue).sum() != upiItem.amount())
+            throw new AssertionError("Percentage split must survive restore and reconcile to the paise.");
+        if (!percentTrip.reportShares(upiItem).get(2).endsWith("33.34%"))
+            throw new AssertionError("Export must display the saved percentage.");
+        var equalTrip = percentTrip.choose(upiItem, Trip.Choice.DEFAULT);
+        if (!equalTrip.reportShares(upiItem).isEmpty())
+            throw new AssertionError("Equal shares must omit export detail, including paise rounding.");
         byte[] currentBook = TripBook.encode(List.of(trip));
-        byte[] oldBook = java.util.Arrays.copyOf(currentBook, currentBook.length - 37);
+        byte[] versionFour = java.util.Arrays.copyOf(currentBook, currentBook.length - 4);
+        java.nio.ByteBuffer.wrap(versionFour).putInt(4);
+        if (!TripBook.decode(versionFour).get(0).extras().categories().isEmpty()) {
+            throw new AssertionError("An existing trip must start with automatic categories.");
+        }
+        byte[] oldBook = java.util.Arrays.copyOf(currentBook, currentBook.length - 41);
         java.nio.ByteBuffer.wrap(oldBook).putInt(1);
         var upgraded = TripBook.decode(oldBook).get(0);
         if (!upgraded.choices().equals(trip.choices()) || !upgraded.manual().isEmpty()
@@ -314,7 +576,7 @@ public final class CoreCheck {
         var manualTotal = java.math.BigInteger.valueOf(52_553);
         if (!manualSummary.total().equals(manualTotal) || !manualSummary.byMethod().get(Trip.Method.CASH).equals(java.math.BigInteger.valueOf(12_550))
                 || !entered.entry().isManual() || entered.entry().sms() != null
-                || !trip.report(manualSummary).contains("Roadside Café | Cash | ₹125.50 | Manual")
+                || !trip.report(manualSummary).contains("Roadside Café | Food | Cash | ₹125.50 | Manual")
                 || trip.report(manualSummary).contains(upi.body)) {
             throw new AssertionError("A manual expense must appear in the subtotals, split, and report without SMS data.");
         }
@@ -358,6 +620,8 @@ public final class CoreCheck {
             throw new AssertionError("Keeping separate same-amount purchases must preserve both charges.");
         }
         var reconciled = upgraded.reconciled(upgraded.reconciliation().link(upiItem, duplicateItem));
+        reconciled = reconciled.withExtras(reconciled.extras().category(upiItem.id(), "Petrol"));
+        reconciled = TripBook.decode(TripBook.encode(List.of(reconciled))).get(0);
         var refundSms = message("Refund of INR 40.00 credited to your account.", end + 86_400_000);
         var creditSms = message("INR 40.00 credited to your account from Ravi via UPI.", end + 90_000_000);
         reconciled = reconciled.reconciled(reconciled.reconciliation().refund(upiItem, refundSms));
@@ -367,6 +631,9 @@ public final class CoreCheck {
         var reconciledSummary = reconciled.summarize(reconciled.scan(inbox).entries());
         if (!reconciledSummary.total().equals(java.math.BigInteger.valueOf(36_003))
                 || !reconciledSummary.refunded().equals(java.math.BigInteger.valueOf(4_000))
+                || !reconciledSummary.byCategory().equals(java.util.Map.of("Petrol", java.math.BigInteger.valueOf(6_001),
+                    "Food", java.math.BigInteger.valueOf(30_002)))
+                || !reconciled.report(reconciledSummary).contains("Petrol: ₹60.01")
                 || !reconciledSummary.balances().get("Ravi").settled().equals(java.math.BigInteger.valueOf(4_000))) {
             throw new AssertionError("A post-trip refund and partial repayment must adjust trip balances.");
         }
@@ -381,7 +648,7 @@ public final class CoreCheck {
             throw new AssertionError("A refund after settlement must surface the overpayment and reverse the balance.");
         }
         byte[] observed = TripBook.encode(List.of(upgraded.saveManual(entered)));
-        byte[] previousRelease = java.util.Arrays.copyOf(observed, observed.length - 33);
+        byte[] previousRelease = java.util.Arrays.copyOf(observed, observed.length - 37);
         java.nio.ByteBuffer.wrap(previousRelease).putInt(2);
         if (!TripBook.decode(previousRelease).get(0).manual().containsKey(entered.id())) {
             throw new AssertionError("Existing 0.13 trip data must survive the upgrade.");
@@ -417,6 +684,23 @@ public final class CoreCheck {
                 || appointment == null || appointment.at().getHour() != 18 || appointment.at().getMinute() != 30
                 || DueReminder.from(message("Appointment 20 Nov 2026 without a time", start), daily) != null) {
             throw new AssertionError("Clear bill, EMI, and appointment reminders were not parsed correctly.");
+        }
+        LocalDate snoozedDay = LocalDate.of(2026, 11, 26);
+        var snoozed = daily.with("snooze:" + due.id(), Long.toString(snoozedDay.atTime(11, 0).atZone(zone).toInstant().toEpochMilli()));
+        var calendar = ReminderMonth.index(List.of(bill, bill, train), snoozed, zone);
+        if (calendar.get(snoozedDay).size() != 1 || calendar.containsKey(due.at().toLocalDate())
+                || ReminderMonth.effective(due, snoozed, zone).getHour() != 11
+                || !calendar.containsKey(appointment.at().toLocalDate())) {
+            throw new AssertionError("Reminder calendar must group by local effective date and deduplicate alerts.");
+        }
+        var done = snoozed.with("paid:" + due.id(), "1");
+        if (!ReminderMonth.index(List.of(bill), done, zone).containsKey(due.at().toLocalDate())) {
+            throw new AssertionError("Completed bills must remain visible on their original due dates.");
+        }
+        var emptyTrip = Trip.create("New weekend", first, first, zone);
+        if (!emptyTrip.summarize(emptyTrip.scan(List.of()).entries()).included().isEmpty()
+                || emptyTrip.scan(List.of(upi)).entries().size() != 1) {
+            throw new AssertionError("A trip can be created with or without matching SMS.");
         }
         var data = new WorkbenchData(new Archive.State(reconciledInbox, Set.of()), List.of(reconciled));
         var encoded = Vault.encrypt(data.encode(), "a test password".toCharArray());
@@ -471,5 +755,41 @@ public final class CoreCheck {
 
     private static Ledger.Message message(String body, long date) {
         return new Ledger.Message("BANK", body, date, 1, false);
+    }
+
+    private static void estimatedBalances() {
+        var india = ZoneId.of("Asia/Kolkata");
+        var morning = bankAlert("Available Bal in HDFC Bank A/c XX7642 as on yesterday:24-NOV-26 is INR 10,000.00.", "02:45:00");
+        var debit = bankAlert("Sent Rs.120.50\nFrom HDFC Bank A/C *7642\nTo SAMPLE CAFE\nOn 25/11/26\nRef 123456789012\nNot You? SMS BLOCK UPI", "03:01:00");
+        var repeat = bankAlert("UPI Rs.120.50 debited from A/c XX7642 to SAMPLE CAFE. UPI Ref 123456789012.", "03:38:00");
+        var sameAmount = bankAlert("UPI Rs.120.50 debited from A/c XX7642 to SAMPLE CAFE. UPI Ref 123456789013.", "03:39:00");
+        var credit = bankAlert("Rs.400 credited to A/c XX7642 from SAMPLE CUSTOMER via UPI.", "03:40:00");
+        var earlierToday = bankAlert("UPI Rs.9 debited from A/c XX7642 to SAMPLE MART.", "02:00:00");
+        var lateYesterday = bankAlert("UPI Rs.50 debited from A/c XX7642 to SAMPLE MART on 24/11/26.", "04:00:00");
+        var otherAccount = bankAlert("UPI Rs.999 debited from A/c XX3456.", "04:01:00");
+        var recipientOnly = bankAlert("UPI Rs.300 debited and sent to A/c XX7642.", "04:02:00");
+        var noAccount = bankAlert("UPI Rs.700 debited.", "04:02:00");
+        var card = bankAlert("Rs.700 spent on credit card XX7642.", "04:03:00");
+        var pending = bankAlert("Refund of INR 900 will be credited to A/c XX7642.", "04:04:00");
+        var alerts = new java.util.ArrayList<>(List.of(credit, repeat, lateYesterday, morning, otherAccount, debit,
+            earlierToday, noAccount, card, sameAmount, pending, recipientOnly));
+        var history = BankBalances.history(alerts, india).get(0);
+        if (history.latest().amount().compareTo(new BigDecimal("10000")) != 0 || history.points().size() != 1
+                || history.estimate().amount().compareTo(new BigDecimal("10150")) != 0 || history.estimate().movements() != 4
+                || history.estimate().updated() != credit.date)
+            throw new AssertionError("Balance estimate must apply only later same-account movements once: " + history);
+        var newReport = bankAlert("INR 400 credited to A/c XX7642 via UPI. Avl Bal: INR 10150.00.", "03:41:00");
+        var delayed = bankAlert("UPI Rs.111 debited from A/c XX7642 on 25/11/26 at 08:00.", "04:20:00");
+        var newDebit = bankAlert("UPI Rs.25.25 debited from A/c XX7642.", "04:25:00");
+        var freshRefund = bankAlert("Refund of INR 5.10 credited to A/c XX7642.", "04:26:00");
+        alerts.addAll(List.of(newReport, delayed, newDebit, freshRefund));
+        history = BankBalances.history(alerts, india).get(0);
+        if (history.latest().received() != newReport.date
+                || history.estimate().amount().compareTo(new BigDecimal("10129.85")) != 0 || history.estimate().movements() != 2)
+            throw new AssertionError("New bank balance must absorb prior movements and exclude old delayed alerts: " + history);
+    }
+
+    private static Ledger.Message bankAlert(String body, String utcTime) {
+        return new Ledger.Message("VM-HDFCBK", body, Instant.parse("2026-11-25T" + utcTime + "Z").toEpochMilli(), 1, false);
     }
 }
