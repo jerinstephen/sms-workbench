@@ -95,6 +95,26 @@ record WorkbenchData(Archive.State inbox, List<Trip> trips, DailyLedger daily) {
                 tripCredits.add(payment.sms());
             }
         }
+        var skippedTransfers = new HashSet<String>();
+        var reviewed = daily.confirmedReviews();
+        if (!reviewed.isEmpty()) {
+            var rows = new HashMap<String,Ledger.Message>();
+            for (var m : inbox.messages()) rows.put(m.fingerprint(),m);
+            for (String key : reviewed) {
+                String[] ids = key.split(":");
+                if (ids.length != 4 || !rows.containsKey(ids[2]) || !rows.containsKey(ids[3])) continue;
+                var first = rows.get(ids[2]).transaction();
+                var second = rows.get(ids[3]).transaction();
+                if (first == null || second == null || first.kind != FinanceSms.Kind.EXPENSE) continue;
+                if (ids[1].equals("Duplicate") && second.kind == FinanceSms.Kind.EXPENSE && first.amount.compareTo(second.amount)==0)
+                    duplicateLinks.putIfAbsent(ids[3],ids[2]);
+                if (ids[1].equals("Refund") && second.kind == FinanceSms.Kind.REFUND && claimedRefunds.add(ids[3]))
+                    refunds.merge(ids[2],CategorySplit.paise(second.amount),Math::addExact);
+                if (ids[1].equals("Own transfer") && second.kind == FinanceSms.Kind.CREDIT && first.amount.compareTo(second.amount)==0) {
+                    skippedTransfers.add(ids[2]); skippedTransfers.add(ids[3]);
+                }
+            }
+        }
         for (String primary : duplicateLinks.values()) {
             if (duplicateLinks.containsKey(primary)) throw new IllegalArgumentException("A linked alert cannot also be the primary alert.");
         }
@@ -111,6 +131,7 @@ record WorkbenchData(Archive.State inbox, List<Trip> trips, DailyLedger daily) {
             }
             duplicateLinks.values().removeIf(primary -> !present.contains(primary));
         }
-        return new FinanceAdjustments(duplicateLinks.keySet(), refunds, tripCredits, paymentMethods);
+        skippedTransfers.addAll(duplicateLinks.keySet());
+        return new FinanceAdjustments(skippedTransfers, refunds, tripCredits, paymentMethods);
     }
 }
