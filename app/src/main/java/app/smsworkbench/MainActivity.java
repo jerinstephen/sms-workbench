@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DatePickerDialog;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.ActivityNotFoundException;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
@@ -1248,6 +1249,7 @@ public final class MainActivity extends GateActivity {
         content.addView(actions);
         splitControl(actions, "Payments", false, () -> dailyScreen().reminders());
         splitControl(actions, "Reports", false, this::openMonthlyReport);
+        if (!BuildConfig.FINANCE_ONLY && !demo) supportReminder();
         if (history != null && showBalance) {
             var trend = card(content, SURFACE);
             text(trend, "Daily balance trend", 17, INK, true);
@@ -1269,6 +1271,52 @@ public final class MainActivity extends GateActivity {
         }
         var totals = spendingByMonth.getOrDefault(month, Collections.emptyMap());
         if (!totals.isEmpty()) categoryChart(new SpendingReport(month, totals, null, messages, zone, adjustments));
+    }
+
+    private SharedPreferences supportPreferences() {
+        return getSharedPreferences("support_reminders", MODE_PRIVATE);
+    }
+
+    private void supportReminder() {
+        var preferences = supportPreferences();
+        if (!preferences.getBoolean("enabled", true)) return;
+        long now = System.currentTimeMillis();
+        long next = preferences.getLong("eligible_at", 0);
+        long visibleUntil = preferences.getLong("visible_until", 0);
+        if (next == 0) {
+            preferences.edit().putLong("eligible_at", now + java.time.Duration.ofDays(7).toMillis()).apply();
+            return;
+        }
+        if (now >= next) {
+            visibleUntil = now + java.time.Duration.ofDays(1).toMillis();
+            preferences.edit().putLong("visible_until", visibleUntil)
+                .putLong("eligible_at", now + java.time.Duration.ofDays(30).toMillis()).apply();
+        }
+        if (now >= visibleUntil) return;
+
+        var reminder = card(content, SURFACE);
+        text(reminder, "Support SMS Workbench", 17, INK, true);
+        text(reminder, "If Workbench helps you make sense of your spending, an optional contribution helps fund Android compatibility updates and fixes.",
+            14, MUTED, false);
+        var actions = new LinearLayout(this);
+        reminder.addView(actions);
+        splitControl(actions, "Support", false, () -> {
+            dismissSupportReminder(preferences, reminder);
+            new AlertDialog.Builder(dialogContext())
+                .setTitle("Support SMS Workbench")
+                .setItems(new String[]{"Buy me a coffee", "UPI"}, (dialog, option) -> {
+                    if (option == 0) openCoffee();
+                    else openUpiSupport();
+                })
+                .setNegativeButton("Close", null)
+                .show();
+        });
+        splitControl(actions, "Maybe later", false, () -> dismissSupportReminder(preferences, reminder));
+    }
+
+    private void dismissSupportReminder(SharedPreferences preferences, View reminder) {
+        preferences.edit().remove("visible_until").apply();
+        reminder.setVisibility(View.GONE);
     }
 
     private boolean hasPeriodBounds(MonthAnalytics report, YearMonth period) {
@@ -2342,6 +2390,15 @@ public final class MainActivity extends GateActivity {
             content.addView(supportRow);
             splitControl(supportRow, "Buy me a coffee", false, this::openCoffee);
             splitControl(supportRow, "UPI", false, this::openUpiSupport);
+            var preferences = supportPreferences();
+            var reminders = new Switch(this);
+            reminders.setText("Occasional support reminders");
+            reminders.setTextColor(INK);
+            reminders.setMinHeight(dp(ThemeTokens.TOUCH));
+            reminders.setChecked(preferences.getBoolean("enabled", true));
+            content.addView(reminders);
+            reminders.setOnCheckedChangeListener((view, enabled) -> preferences.edit()
+                .putBoolean("enabled", enabled).remove("visible_until").apply());
         }
         if (BuildConfig.FINANCE_ONLY) button(content, "Workbench Pro", () -> ProBilling.show(this));
         button(content, "Appearance", () -> { page = "Appearance"; render(); });

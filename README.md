@@ -7,7 +7,7 @@ Monthly Analytics retains the compact toolbar. Personal spending includes purcha
 | Spending, balances, card tracking, existing cycle configuration, trip manual expenses, individual corrections, backup and existing records | Automated Spending review under Analytics → More |
 | Existing records remain accessible after cancellation or expiry | Weekly recap with evidence, recurring charge insights, and statement CSV matching with explicit import preview |
 
-Sideload includes Spending review as a preview and provides optional **Buy me a coffee** and **UPI** (open a UPI app or copy the ID) in Settings with or without PIN lock, and on the PIN screen when enabled. Support purchases do not grant Pro.
+Sideload includes Spending review as a preview and provides optional **Buy me a coffee** and **UPI** (open a UPI app or copy the ID) in Settings with or without PIN lock, and on the PIN screen when enabled. Support purchases do not grant Pro. Sideload can show an optional support card on Home after the first week, with at least 30 days between prompts. Use **Maybe later** to dismiss it or switch off **Occasional support reminders** in Settings.
 
 ### Play subscription setup
 

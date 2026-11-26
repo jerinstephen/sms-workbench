@@ -1,4 +1,8 @@
 # Changelog
+
+## 0.28.2
+
+- Added a dismissible Home card for optional support in sideload, with a Settings switch to turn reminders off.
 ## 0.27.1
 
 - Added reported credit card limits, outstanding amounts, statements and recent card expenses to Accounts.

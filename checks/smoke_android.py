@@ -46,3 +46,27 @@ x1, y1, x2, y2 = map(int, re.findall(r"\d+", upi.get("bounds")))
 adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
 dialog = wait_for("Support via UPI")
 assert any("stephen.bj@ybl" in n.get("text", "") for n in dialog.iter("node"))
+
+def open_home():
+    adb("shell", "am", "force-stop", pkg)
+    adb("shell", "am", "start", "-W", "-n", pkg+"/app.smsworkbench.MainActivity")
+    return wait_for("Available balance")
+
+def has_support_card(view):
+    return any(n.get("text") == "Support SMS Workbench" for n in view.iter("node"))
+
+adb("shell", "settings", "put", "system", "font_scale", "1.0")
+assert not has_support_card(open_home()), "First Home visit should start the grace period"
+adb("shell", "am", "force-stop", pkg)
+subprocess.run(
+    ["adb", "shell", f"run-as {pkg} sh -c 'mkdir -p shared_prefs && cat > shared_prefs/support_reminders.xml'"],
+    input='<map><long name="eligible_at" value="1" /></map>', text=True, check=True,
+)
+open_home()
+reminder = wait_for("Maybe later")
+later = next(n for n in reminder.iter("node") if n.get("text") == "Maybe later")
+x1, y1, x2, y2 = map(int, re.findall(r"\d+", later.get("bounds")))
+adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
+assert not has_support_card(tree()), "Dismissing should hide the support card"
+assert not has_support_card(open_home()), "Dismissal should survive an app restart"
+print("Support reminder honors the grace period and persists dismissal")
