@@ -1511,8 +1511,9 @@ public final class MainActivity extends GateActivity {
             var estimate = CardAccounts.estimate(cardAccount, new BigDecimal(limit),
                 cardPrefs().getInt("close:" + id, 19), zone, LocalDate.now(zone));
             financeRow(account, "Estimated available credit", "Calculated " + LocalDateTime.now(zone).format(TRANSACTION_TIME) + " · assumed close " + estimate.closing(), money(estimate.available()));
-            text(account, "Limit " + money(new BigDecimal(limit)) + " − bill " + money(cardAccount.statement().amount())
-                + " − later spending " + money(estimate.purchases()) + " + repayments " + money(estimate.payments()), 13, MUTED, false);
+            text(account, estimate.fromSnapshot() ? "Based on the latest bank credit snapshot and subsequent SMS activity."
+                : "Based on the statement and subsequent SMS purchases, repayments and posted refunds.", 13, MUTED, false);
+            text(account, "SMS coverage may be incomplete.", 13, MUTED, false);
         }
         cardBalance(account, "Last bank-reported credit", cardAccount.available());
         if (!cardAccount.payments().isEmpty()) {
@@ -1724,16 +1725,16 @@ public final class MainActivity extends GateActivity {
         var summary = card(content, DEEP);
         monthNavigation(summary);
         text(summary, "Personal spending", 14, ON_DEEP, false);
-        text(summary, money(Ledger.total(totals)), 36, Color.WHITE, true);
+        text(summary, debitText(Ledger.total(totals)), 36, ThemeTokens.accessible(theme.expense(), DEEP, 4.5), true);
         var metrics = new LinearLayout(this);
         metrics.setBaselineAligned(false);
         summary.addView(metrics);
         cashFlowMetric(metrics, "Identified income", selected.total.income);
-        cashFlowMetric(metrics, "Net flow", selected.total.incoming.subtract(selected.total.expenses));
+        cashFlowMetric(metrics, "Net flow", selected.total.bankIn.subtract(selected.total.bankOut));
         var movement = new LinearLayout(this);
         movement.setBaselineAligned(false);
         summary.addView(movement);
-        cashFlowMetric(movement, "Cash outflow", selected.total.expenses);
+        cashFlowMetric(movement, "Bank cash outflow", selected.total.bankOut.negate());
         cashFlowMetric(movement, "Other credits", selected.total.otherCredits());
         if (selected.total.repayments.signum() > 0) {
             text(summary, "Confirmed SMS repayments  " + money(selected.total.repayments), 13, ON_DEEP, false);
@@ -1758,6 +1759,7 @@ public final class MainActivity extends GateActivity {
                     render();
                 });
                 if (archiveReady) {
+                    menuAction(menu, "Spending review", this::spendingReview);
                     menuAction(menu, "Budgets", () -> dailyScreen().budgets());
                     menuAction(menu, "Original expense SMS", () -> dailyScreen().originalMessages());
                     menuAction(menu, "Reminder calendar", () -> dailyScreen().reminders());
@@ -1839,10 +1841,10 @@ public final class MainActivity extends GateActivity {
         var size = new LinearLayout.LayoutParams(0, -1, 1);
         size.setMargins(0, dp(6), dp(6), dp(6));
         row.addView(metric, size);
-        metric.setBackground(shape(0xFF224D43, 12));
+        metric.setBackground(shape(SURFACE, 12));
         metric.setPadding(dp(10), dp(7), dp(10), dp(7));
-        text(metric, label, 13, ON_DEEP, false);
-        text(metric, money(value), 17, Color.WHITE, true);
+        text(metric, label, 13, MUTED, false);
+        text(metric, value.signum() < 0 ? debitText(value.abs()) : money(value), 17, value.signum() < 0 ? theme.expense() : INK, true);
     }
 
     private void spendingCharts(MonthAnalytics selected) {
@@ -2331,6 +2333,7 @@ public final class MainActivity extends GateActivity {
     }
 
     private void workbenchSettings() {
+        if (BuildConfig.FINANCE_ONLY) button(content, "Workbench Pro", () -> ProBilling.show(this));
         button(content, "Appearance", () -> { page = "Appearance"; render(); });
         button(content, "Backup and restore", () -> { page = "Backup"; render(); });
         button(content, "Manage categories", () -> dailyScreen().manageCategories());
@@ -2678,6 +2681,31 @@ public final class MainActivity extends GateActivity {
         var dimensions = new LinearLayout.LayoutParams(0, dp(height), 1);
         dimensions.setMargins(dp(1), 0, dp(1), 0);
         pair.addView(bar, dimensions);
+    }
+
+    private void spendingReview() {
+        if (!ProBilling.enabled(this)) { ProBilling.show(this); return; }
+        var items = messages;
+        var period = month;
+        run(() -> SpendingReview.scan(items, period, zone), matches -> {
+            String[] labels = matches.stream().map(m -> m.type() + " · " + DailyLedger.vendor(m.first()) + " · " +
+                money(m.first().transaction().amount) + (daily.get(m.key()).isEmpty() ? "" : " · " + daily.get(m.key()))).toArray(String[]::new);
+            var list = new AlertDialog.Builder(dialogContext()).setTitle("Spending review · " + period.format(MONTH_SHORT));
+            if (matches.isEmpty()) list.setMessage("No matches for this month.");
+            else list.setItems(labels, (dlg,index) -> {
+                var m = matches.get(index);
+                var detail = new AlertDialog.Builder(dialogContext()).setTitle(m.type()).setMessage(m.evidence() + "\n\n" + m.first().body
+                    + (m.first()==m.second() ? "" : "\n\n" + m.second().body));
+                if (!daily.get(m.key()).isEmpty()) detail.setPositiveButton("Undo", (v,w) -> saveDaily(s -> s.with(m.key(),""),this::spendingReview));
+                else {
+                    if (m.type().equals("Category")) detail.setPositiveButton("Choose category",(v,w) -> editCategory(m.first(),this::spendingReview));
+                    else detail.setPositiveButton("Confirm",(v,w) -> saveDaily(s -> s.with(m.key(),"confirmed"),this::spendingReview));
+                    detail.setNeutralButton("Keep separate",(v,w) -> saveDaily(s -> s.with(m.key(),"separate"),this::spendingReview));
+                }
+                detail.setNegativeButton("Close",null).show();
+            });
+            list.setNegativeButton("Close",null).show();
+        });
     }
 
     private void menuAction(PopupMenu menu, String label, Runnable action) {

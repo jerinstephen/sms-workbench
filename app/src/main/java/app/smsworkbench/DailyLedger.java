@@ -44,11 +44,23 @@ final class DailyLedger {
         values.stringPropertyNames().forEach(key -> {
             int separator = key.indexOf(':');
             String field = separator < 0 ? key : key.substring(0, separator);
+            if ("review".equals(field)) {
+                String[] parts = key.split(":");
+                if (parts.length == 4 && ids.contains(parts[2]) && ids.contains(parts[3])) clean.setProperty(key,get(key));
+                return;
+            }
             if ("budget".equals(field) || "label".equals(field) || "name".equals(field)
                     || separator >= 0 && ids.contains(key.substring(separator + 1))
                         && (!"billmatch".equals(field) || ids.contains(get(key)))) clean.setProperty(key, get(key));
         });
         return new DailyLedger(clean);
+    }
+
+    Set<String> confirmedReviews() {
+        var confirmed = new HashSet<String>();
+        for (String key : values.stringPropertyNames())
+            if (key.startsWith("review:") && "confirmed".equals(get(key))) confirmed.add(key);
+        return confirmed;
     }
 
     DailyLedger merge(DailyLedger incoming) {

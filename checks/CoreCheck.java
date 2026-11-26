@@ -113,7 +113,7 @@ public final class CoreCheck {
             closing.plusDays(4).atStartOfDay(detailZone).toInstant().toEpochMilli(), 1, false);
         var estimateCard = new CardAccounts.Account(offered.id(), true, null, null,
             new CardAccounts.Balance(new BigDecimal("54537.43"), billSms), Map.of(),
-            Map.of(closing, new BigDecimal("900"), closing.plusDays(1), new BigDecimal("1000")), List.of(), List.of());
+            Map.of(closing, new BigDecimal("900"), closing.plusDays(1), new BigDecimal("1000")), List.of(), List.of(), List.of(new CardAccounts.Charge(billSms, new BigDecimal("-1000"))));
         var estimate = CardAccounts.estimate(estimateCard, new BigDecimal("732000"), 19, detailZone, closing.plusDays(6));
         if (!estimate.closing().equals(closing) || estimate.available().compareTo(new BigDecimal("676462.57")) != 0)
             throw new AssertionError("Subtract only purchases after statement close, including those before the reminder");
@@ -124,6 +124,22 @@ public final class CoreCheck {
             || center.payments().size() != 1 || center.payments().get(0).amount().intValueExact() != 5000
             || Ledger.expense(repayment) != null || Ledger.expense(firstBill) != null)
             throw new AssertionError("Card repayment and EMI offer must not duplicate purchase spending.");
+        long anchor = billSms.date;
+        var partial = new Ledger.Message("VM-HDFCBK", "Payment of Rs.2000 received towards your HDFC Bank Credit Card 9084 Ref 123456789012", anchor+1000, 1, false);
+        var secondNotice = new Ledger.Message("AD-HDFCBK", partial.body, anchor+2000, 1, false);
+        var refund = new Ledger.Message("VM-HDFCBK", "Refund of Rs.200 credited to HDFC Bank Credit Card 9084", anchor+3000, 1, false);
+        var other = new Ledger.Message("VM-HDFCBK", partial.body.replace("9084","4444"), anchor+4000, 1, false);
+        var bought = new Ledger.Message("VM-HDFCBK", purchase.body, anchor+500, 1, false);
+        var events = new java.util.ArrayList<>(List.of(billSms, partial, secondNotice, refund, other, bought));
+        for (boolean snapshot : new boolean[]{false,true}) {
+            if (snapshot) events.add(new Ledger.Message("VM-HDFCBK", "Available credit limit on Credit Card XX9084: INR 690000.",anchor+2500,1,false));
+            var cards = CardAccounts.index(events,detailZone,FinanceAdjustments.EMPTY);
+            var card = cards.stream().filter(c -> c.id().lastFour().equals("9084")).findFirst().orElseThrow();
+            var result = CardAccounts.estimate(card,new BigDecimal("732000"),19,detailZone,closing.plusDays(6));
+            if (cards.size()!=2 || result.payments().intValueExact()!=2000 || result.purchases().intValueExact()!=5000 ||
+                result.available().compareTo(new BigDecimal(snapshot ? "690200" : "674662.57"))!=0)
+                throw new AssertionError("Incorrect per-card estimate " + result);
+        }
         var links = SmsLinks.find("Pay at (https://example.com/pay?ref=3), or visit www.example.org/path! "
             + "Avoid https://user@example.com and intent://example.com. Ignore id@www.example.net.");
         if (!links.toString().equals("[https://example.com/pay?ref=3, https://www.example.org/path]"))

@@ -1,3 +1,18 @@
+## 0.28.0 release candidate
+
+Monthly Analytics retains the compact toolbar. Personal spending includes purchases and bank cash flow uses detected bank-account movements. The Credit Card Center uses the most recent eligible available-credit snapshot or a statement and configured limit. Subsequent purchases reduce available credit and posted refunds and confirmed repayments increase it. SMS coverage can be partial.
+
+| Free | Pro in the Play builds |
+| --- | --- |
+| Spending, balances, card tracking, existing cycle configuration, trip manual expenses, individual corrections, backup and existing records | Automated Spending review under Analytics → More |
+| Existing records remain accessible after cancellation or expiry | Recurring insights, weekly reports and CSV reconciliation are planned |
+
+Sideload includes Spending review as a preview and retains voluntary support on the PIN screen. Support purchases do not grant Pro.
+
+### Play subscription setup
+
+The default Play builds keep checkout unavailable. Set the real Play application ID, enable Android Publisher API access for the verification service, configure its application-default credentials and PLAY_PACKAGE, and serve the WSGI application server.play_entitlement:verify behind HTTPS. Install google-auth, requests and a WSGI server in the service environment. Provide its URL with -PproVerifierUrl=https://your-host/verify. The verifier receives only the purchase token. Configure workbench_pro, auto-renewing base plan india-monthly at ₹50/month in India, and first-month as an eligible one-month free trial in Play Console. The app displays the Play offer price before launching checkout. Use Settings → Workbench Pro to restore or manage a subscription. Entitlements cache for at most 24 hours and are capped at verified expiry. Use license testers to verify checkout, pending payment, cancellation, renewal, expiry, and reinstall before production.
+
 # SMS Workbench
 
 SMS Workbench is an Android app for organizing SMS, tracking spending from Indian bank and UPI alerts, and splitting trip expenses. Inbox search, categorization, charts, and trip calculations run on the phone.

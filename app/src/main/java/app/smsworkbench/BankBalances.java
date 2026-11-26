@@ -163,7 +163,7 @@ final class BankBalances {
         return estimates;
     }
 
-    private static BigDecimal signedAmount(FinanceSms.Transaction tx, String body) {
+    static BigDecimal signedAmount(FinanceSms.Transaction tx, String body) {
         return switch (tx.kind) {
             case CREDIT -> EXPECTED_CREDIT.matcher(body).find() ? null : tx.amount;
             case EXPENSE -> tx.amount.negate();

@@ -85,6 +85,7 @@ final class PinUnlockView {
         key(actions, "Close app", 14, "Close Workbench", host::finish);
         if (length == 0) unlock = key(actions, "Unlock", 14, "Unlock legacy PIN", () -> submit(true));
 
+        if (!BuildConfig.FINANCE_ONLY) {
         var support = new Button(host, null, android.R.attr.borderlessButtonStyle);
         support.setText("Buy me a coffee");
         support.setAllCaps(false);
@@ -105,6 +106,7 @@ final class PinUnlockView {
             }
         });
         center.addView(support, new LinearLayout.LayoutParams(-1, -2));
+        }
         label(center, "Version " + BuildConfig.VERSION_NAME, 13, muted, false);
         dialog.setContentView(scroll);
         dialog.setOnKeyListener((unused, keyCode, event) -> {

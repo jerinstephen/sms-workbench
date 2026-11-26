@@ -25,8 +25,8 @@ jobs:
           mkdir -p /tmp/workbench-check
           javac -d /tmp/workbench-check -sourcepath app/src/main/java checks/CoreCheck.java
           java -ea -cp /tmp/workbench-check app.smsworkbench.CoreCheck
-          PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. python3 -m unittest discover -s checks -p check_server.py
-          gradle --no-daemon :app:assembleSideloadRelease :app:bundlePlayRelease :app:bundlePlayManualRelease
+          PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. python3 -m unittest discover -s checks -p 'check_*.py'
+          gradle --no-daemon :app:assembleSideloadDebug :app:assembleSideloadRelease :app:bundlePlayRelease :app:bundlePlayManualRelease
           python3 checks/check_play_manifests.py
           mkdir -p release-artifacts
           cp "$ANDROID_HOME/build-tools/36.0.0/lib/apksigner.jar" release-artifacts/
@@ -35,6 +35,18 @@ jobs:
           cp app/build/outputs/bundle/playManualRelease/*.aab release-artifacts/
       - uses: actions/upload-artifact@v4
         with:
-          name: SMS-Workbench-0.27.7-release-candidates
+          name: SMS-Workbench-0.28.0-release-candidates
           path: release-artifacts/
           if-no-files-found: error
+
+      - name: Enable emulator acceleration
+        run: sudo chmod a+rw /dev/kvm
+      - name: Narrow-screen finance smoke test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_2
+          script: |
+            adb install app/build/outputs/apk/sideload/debug/app-sideload-debug.apk
+            python3 checks/smoke_android.py

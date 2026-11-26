@@ -10,6 +10,7 @@ import java.util.regex.Pattern;
 
 final class MonthAnalytics {
     static final class Flow {
+        BigDecimal bankIn = BigDecimal.ZERO, bankOut = BigDecimal.ZERO;
         BigDecimal incoming = BigDecimal.ZERO;
         BigDecimal income = BigDecimal.ZERO;
 
@@ -46,8 +47,16 @@ final class MonthAnalytics {
             boolean repayment = !matched.isEmpty() && item.transaction() != null
                 && item.transaction().kind == FinanceSms.Kind.CREDIT && matched.contains(CategoryReview.fingerprint(item));
             boolean includeCredit = !repayment || counted.add(CategoryReview.fingerprint(item));
-            result.computeIfAbsent(YearMonth.from(date), key -> new MonthAnalytics())
-                .add(item, date.getDayOfMonth(), repayment, includeCredit, adjustments.expense(item));
+            if (!adjustments.duplicates().isEmpty() && adjustments.duplicates().contains(item.fingerprint())) continue;
+            var stats = result.computeIfAbsent(YearMonth.from(date), key -> new MonthAnalytics());
+            stats.add(item, date.getDayOfMonth(), repayment, includeCredit, adjustments.expense(item));
+            var tx = item.transaction();
+            if (tx != null && !BankBalances.accountLabel(item).isEmpty()
+                    && !adjustments.duplicates().contains(CategoryReview.fingerprint(item))) {
+                var movement = BankBalances.signedAmount(tx, item.body);
+                if (movement != null && movement.signum() < 0) stats.total.bankOut = stats.total.bankOut.subtract(movement);
+                else if (movement != null) stats.total.bankIn = stats.total.bankIn.add(movement);
+            }
         }
         return result;
     }

@@ -46,9 +46,9 @@ final class CardAccounts {
     record Balance(BigDecimal amount, Ledger.Message source) {}
     record Charge(Ledger.Message message, BigDecimal amount) {}
     record Account(Id id, boolean credit, Balance available, Balance outstanding, Balance statement,
-                   Map<YearMonth, BigDecimal> spending, Map<LocalDate, BigDecimal> daily, List<Charge> recent, List<Charge> payments) {}
+                   Map<YearMonth, BigDecimal> spending, Map<LocalDate, BigDecimal> daily, List<Charge> recent, List<Charge> payments, List<Charge> events) {}
 
-    record Estimate(LocalDate closing, BigDecimal purchases, BigDecimal payments, BigDecimal available) {}
+    record Estimate(LocalDate closing, BigDecimal purchases, BigDecimal payments, BigDecimal available, boolean fromSnapshot) {}
     static LocalDate statementClose(LocalDate received, int closeDay) {
         var month = YearMonth.from(received);
         if (received.getDayOfMonth() < Math.min(closeDay, month.lengthOfMonth())) month = month.minusMonths(1);
@@ -65,10 +65,23 @@ final class CardAccounts {
             var day = Trip.time(payment.message(), zone).instant().atZone(zone).toLocalDate();
             return day.isAfter(closing) && !day.isAfter(today);
         }).map(Charge::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
-        return new Estimate(closing, purchases, payments, limit.subtract(card.statement().amount()).subtract(purchases).add(payments));
+        Instant end = today.plusDays(1).atStartOfDay(zone).toInstant();
+        Instant start = closing.plusDays(1).atStartOfDay(zone).toInstant();
+        boolean snapshot = card.available() != null && card.available().source().date >= start.toEpochMilli()
+            && card.available().source().date < end.toEpochMilli();
+        BigDecimal available = snapshot ? card.available().amount() : limit.subtract(card.statement().amount());
+        for (var event : card.events()) {
+            var when = Trip.time(event.message(), zone).instant();
+            if (when.isBefore(start) || !when.isBefore(end)) continue;
+            if (snapshot && (when.toEpochMilli() <= card.available().source().date ||
+                    event.message() == card.available().source())) continue;
+            available = available.add(event.amount());
+        }
+        return new Estimate(closing, purchases, payments, available, snapshot);
     }
 
     private static final class Running {
+        final List<Charge> events = new ArrayList<>();
         final List<Charge> payments = new ArrayList<>();
         boolean credit;
         Balance available, outstanding, statement;
@@ -110,17 +123,24 @@ final class CardAccounts {
                 continue;
             }
             var tx = item.transaction();
-            if (tx != null && tx.kind == FinanceSms.Kind.TRANSFER && FinanceSms.cardPayment(item.body)) {
-                var ref = REFERENCE.matcher(item.body);
-                if (!adjustments.duplicates().contains(CategoryReview.fingerprint(item)) &&
-                        (!ref.find() || running.references.add("payment:" + ref.group(1) + ":" + tx.amount.stripTrailingZeros())))
-                    running.payments.add(new Charge(item, tx.amount));
+            if (tx == null || adjustments.duplicates().contains(CategoryReview.fingerprint(item))) continue;
+            var ref = REFERENCE.matcher(item.body);
+            String identity = ref.find() ? ref.group(1) : CategoryReview.fingerprint(item);
+            if (!running.references.add(tx.kind + ":" + identity + ":" + tx.amount.stripTrailingZeros())) continue;
+            if (tx.kind == FinanceSms.Kind.TRANSFER && FinanceSms.cardPayment(item.body)) {
+                var payment = new Charge(item, tx.amount);
+                running.payments.add(payment);
+                running.events.add(payment);
                 continue;
             }
+            if (tx.kind == FinanceSms.Kind.REFUND) {
+                if (BankBalances.signedAmount(tx, item.body) != null) running.events.add(new Charge(item, tx.amount));
+                continue;
+            }
+            if (tx.kind != FinanceSms.Kind.EXPENSE || PAYMENT.matcher(item.body).find()) continue;
+            running.events.add(new Charge(item, tx.amount.negate()));
             var expense = adjustments.expense(item);
-            if (expense == null || expense.signum() <= 0 || PAYMENT.matcher(item.body).find()) continue;
-            var ref = REFERENCE.matcher(item.body);
-            if (ref.find() && !running.references.add(ref.group(1) + ":" + expense.stripTrailingZeros())) continue;
+            if (expense == null || expense.signum() <= 0) continue;
             var month = YearMonth.from(Instant.ofEpochMilli(item.date).atZone(zone));
             running.daily.merge(Trip.time(item, zone).instant().atZone(zone).toLocalDate(), expense, BigDecimal::add);
             running.spending.merge(month, expense, BigDecimal::add);
@@ -128,7 +148,7 @@ final class CardAccounts {
         }
         var accounts = new ArrayList<Account>();
         byId.forEach((id, running) -> accounts.add(new Account(id, running.credit, running.available, running.outstanding,
-            running.statement, Collections.unmodifiableMap(running.spending), Collections.unmodifiableMap(running.daily), Collections.unmodifiableList(running.recent), Collections.unmodifiableList(running.payments))));
+            running.statement, Collections.unmodifiableMap(running.spending), Collections.unmodifiableMap(running.daily), Collections.unmodifiableList(running.recent), Collections.unmodifiableList(running.payments), Collections.unmodifiableList(running.events))));
         return accounts;
     }
 

@@ -1,0 +1,27 @@
+"""Open each main finance destination on a narrow emulator at large font scale."""
+import subprocess, time, xml.etree.ElementTree as ET
+
+def adb(*args):
+    return subprocess.check_output(["adb", *args], text=True)
+
+def tree():
+    adb("shell","uiautomator","dump","/sdcard/workbench-ui.xml")
+    return ET.fromstring(adb("exec-out","cat","/sdcard/workbench-ui.xml"))
+
+def wait_for(label):
+    for _ in range(8):
+        view = tree()
+        if any(n.get("text")==label for n in view.iter("node")):
+            return view
+        time.sleep(1)
+    raise AssertionError("Screen did not display " + label)
+
+adb("shell","wm","size","640x1280")
+adb("shell","wm","density","320")
+adb("shell","settings","put","system","font_scale","1.50")
+pkg = "app.smsworkbench.reports"
+for dest in ("Analytics","Accounts","Trips"):
+    adb("shell","am","start","-W","-n",pkg+"/app.smsworkbench.MainActivity","--es","app.smsworkbench.tab",dest)
+    view=wait_for(dest)
+    assert "FATAL EXCEPTION" not in adb("logcat","-d","-b","crash"),dest
+    print("Opened",dest,"at 320dp, 150% text")
