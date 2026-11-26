@@ -81,6 +81,19 @@ final class WorkbenchStore {
         }
     }
 
+    WorkbenchData appendStatement(List<Ledger.Message> entries) throws Exception {
+        synchronized (LOCK) {
+            var previous=readLocked();
+            var refs=new java.util.HashSet<String>();
+            for(var m:previous.inbox().messages()) if(m.type==StatementCsv.TYPE && m.transaction()!=null)
+                refs.add(m.body.split("\n",-1)[3]);
+            var fresh=new ArrayList<Ledger.Message>();
+            for(var m:entries) if(refs.add(m.body.split("\n",-1)[3])) fresh.add(m);
+            var combined=Archive.merge(previous.inbox(),new Archive.State(fresh,Collections.emptySet()));
+            return write(previous,new WorkbenchData(combined,previous.trips(),previous.daily()));
+        }
+    }
+
     WorkbenchData putInbox(Archive.State state) throws Exception {
         synchronized (LOCK) {
             var previous = readLocked();
@@ -157,9 +170,11 @@ final class WorkbenchStore {
     WorkbenchData clearImportedSms() throws Exception {
         synchronized (LOCK) {
             var previous = readLocked();
+            var kept = new ArrayList<Ledger.Message>();
+            for (var m : previous.inbox().messages()) if (m.type == StatementCsv.TYPE) kept.add(m);
             return write(previous, new WorkbenchData(
-                new Archive.State(Collections.emptyList(), previous.inbox().deleted()),
-                previous.trips(), previous.daily().withMessageDetailsFor(Collections.emptyList())));
+                new Archive.State(kept, previous.inbox().deleted()),
+                previous.trips(), previous.daily().withMessageDetailsFor(kept)));
         }
     }
 

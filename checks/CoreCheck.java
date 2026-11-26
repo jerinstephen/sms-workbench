@@ -140,6 +140,23 @@ public final class CoreCheck {
                 result.available().compareTo(new BigDecimal(snapshot ? "690200" : "674662.57"))!=0)
                 throw new AssertionError("Incorrect per-card estimate " + result);
         }
+        {
+        var csv = "date,merchant,debit,credit,reference\n2026-11-20,Example store,123.00,,ref-1\n";
+        var imported = StatementCsv.preview(new java.io.StringReader(csv),List.of(),detailZone).get(0);
+        if (!imported.status().equals("Missing") || !BankSmsScope.includes(imported.entry()) ||
+            !StatementCsv.preview(new java.io.StringReader(csv),List.of(imported.entry()),detailZone).get(0).status().equals("Existing reference"))
+            throw new AssertionError("CSV preview and re-import protection");
+        var peer = new Ledger.Message("AD-HDFCBK",bought.body, bought.date+100,1,false);
+        var original = new Ledger.Message("VM-HDFCBK",bought.body+" Ref 123456789999",bought.date,1,false);
+        peer = new Ledger.Message("AD-HDFCBK",peer.body+" Ref 123456789999",peer.date,1,false);
+        var pair = List.of(original,peer);
+        var duplicate = SpendingReview.scan(pair,YearMonth.of(2026,11),detailZone).stream().filter(m->m.type().equals("Duplicate")).findFirst().orElseThrow();
+        var state = new WorkbenchData(new Archive.State(pair,Set.of()),List.of(),DailyLedger.EMPTY.with(duplicate.key(),"confirmed"));
+        var restored = WorkbenchData.decode(Vault.decrypt(Vault.encrypt(state.encode(),"review round trip".toCharArray()),"review round trip".toCharArray()));
+        if(restored.adjustments().duplicates().size()!=1 || !restored.daily().withMessageDetailsFor(pair).get(duplicate.key()).equals("confirmed")
+            || !new WorkbenchData(restored.inbox(),List.of(),restored.daily().with(duplicate.key(),"")).adjustments().duplicates().isEmpty())
+            throw new AssertionError("Review decision and undo after encrypted restore");
+        }
         var links = SmsLinks.find("Pay at (https://example.com/pay?ref=3), or visit www.example.org/path! "
             + "Avoid https://user@example.com and intent://example.com. Ignore id@www.example.net.");
         if (!links.toString().equals("[https://example.com/pay?ref=3, https://www.example.org/path]"))

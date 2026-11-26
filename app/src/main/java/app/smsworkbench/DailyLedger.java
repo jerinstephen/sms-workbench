@@ -96,6 +96,7 @@ final class DailyLedger {
     static String key(String value) { return value.trim().toLowerCase(Locale.ROOT); }
 
     static String vendor(Ledger.Message item) {
+        if (item.type == StatementCsv.TYPE && item.transaction() != null) return item.body.split("\n",-1)[1];
         String merchant = CategoryReview.merchant(item.body);
         return merchant.isEmpty() ? item.sender : merchant;
     }

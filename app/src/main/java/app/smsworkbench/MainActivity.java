@@ -46,6 +46,7 @@ public final class MainActivity extends GateActivity {
     private static final DateTimeFormatter MESSAGE_DATE = DateTimeFormatter.ofPattern("dd MMM");
     private static final DateTimeFormatter MONTH_TITLE = DateTimeFormatter.ofPattern("MMMM yyyy");
     private static final DateTimeFormatter MONTH_SHORT = DateTimeFormatter.ofPattern("MMM");
+    private static final int STATEMENT_CSV = 21;
     private static final int IMPORT = 10;
     private static final int BACKUP = 11;
     private static final int RESTORE = 12;
@@ -1759,6 +1760,9 @@ public final class MainActivity extends GateActivity {
                     render();
                 });
                 if (archiveReady) {
+                    menuAction(menu, "Weekly money recap", () -> moneyInsights(true));
+                    menuAction(menu, "Recurring charges", () -> moneyInsights(false));
+                    menuAction(menu, "Reconcile statement CSV", () -> { if (ProBilling.enabled(this)) choose(STATEMENT_CSV,false); else ProBilling.show(this); });
                     menuAction(menu, "Spending review", this::spendingReview);
                     menuAction(menu, "Budgets", () -> dailyScreen().budgets());
                     menuAction(menu, "Original expense SMS", () -> dailyScreen().originalMessages());
@@ -1970,7 +1974,7 @@ public final class MainActivity extends GateActivity {
         }
 
         var original = screen.card(body, palette.surface());
-        screen.text(original, "Original SMS", 17, palette.ink(), true);
+        screen.text(original, message.type == StatementCsv.TYPE ? "Imported statement entry" : "Original SMS", 17, palette.ink(), true);
         var smsHeader = screen.row();
         original.addView(smsHeader);
         smsActions(smsHeader, message);
@@ -2333,6 +2337,7 @@ public final class MainActivity extends GateActivity {
     }
 
     private void workbenchSettings() {
+        if (!BuildConfig.FINANCE_ONLY) button(content, "Buy me a coffee", this::openCoffee);
         if (BuildConfig.FINANCE_ONLY) button(content, "Workbench Pro", () -> ProBilling.show(this));
         button(content, "Appearance", () -> { page = "Appearance"; render(); });
         button(content, "Backup and restore", () -> { page = "Backup"; render(); });
@@ -2681,6 +2686,26 @@ public final class MainActivity extends GateActivity {
         var dimensions = new LinearLayout.LayoutParams(0, dp(height), 1);
         dimensions.setMargins(dp(1), 0, dp(1), 0);
         pair.addView(bar, dimensions);
+    }
+
+    private void moneyInsights(boolean weekly) {
+        if (!ProBilling.enabled(this)) { ProBilling.show(this); return; }
+        var rows = messages;
+        var journal = daily;
+        var adjusted = adjustments;
+        run(() -> weekly ? MoneyInsights.weekly(rows,adjusted,journal,LocalDate.now(zone),zone) : MoneyInsights.recurring(rows,adjusted,zone), figures -> {
+            var panel = new AlertDialog.Builder(dialogContext()).setTitle(weekly ? "Weekly money recap" : "Likely recurring charges");
+            if (figures.isEmpty()) panel.setMessage("No merchant has three qualifying monthly charges.");
+            else panel.setItems(figures.stream().map(f -> f.title()+" · "+money(f.amount())).toArray(String[]::new), (v,i) -> {
+                var evidence = figures.get(i).evidence();
+                var details = new AlertDialog.Builder(dialogContext()).setTitle(figures.get(i).title());
+                if (evidence.isEmpty()) details.setMessage("No matching transactions detected.");
+                else details.setItems(evidence.stream().map(m -> transactionWhen(m)+" · "+DailyLedger.vendor(m)).toArray(String[]::new),
+                    (dialog,index) -> showMessage(evidence.get(index)));
+                details.setNegativeButton("Close",null).show();
+            });
+            panel.setNegativeButton("Close",null).show();
+        });
     }
 
     private void spendingReview() {
@@ -3989,6 +4014,7 @@ public final class MainActivity extends GateActivity {
         if (result != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
         whenUnlocked(() -> {
+            if (action == STATEMENT_CSV) { previewStatement(uri); return; }
             if (action == BACKUP_FOLDER) {
                 scheduleBackups(uri, data.getFlags());
             } else if (action == IMPORT) {
@@ -3996,6 +4022,33 @@ public final class MainActivity extends GateActivity {
             } else if (action == RESTORE || action == BACKUP) {
                 passphrase(action, uri);
             }
+        });
+    }
+
+    private void previewStatement(Uri uri) {
+        var existing=messages;
+        run(() -> {
+            try(var stream=getContentResolver().openInputStream(uri)) {
+                if(stream==null) throw new IOException("Cannot read statement.");
+                return StatementCsv.preview(new InputStreamReader(new ByteArrayInputStream(Archive.readBounded(stream)),StandardCharsets.UTF_8),existing,zone);
+            }
+        }, rows -> {
+            boolean[] chosen=new boolean[rows.size()];
+            String[] labels=new String[rows.size()];
+            for(int i=0;i<rows.size();i++) {
+                var r=rows.get(i); var m=r.entry();
+                labels[i]=r.status()+" · "+DailyLedger.vendor(m)+" · "+money(m.transaction().amount)+" · "+Instant.ofEpochMilli(m.date).atZone(zone).toLocalDate();
+            }
+            new AlertDialog.Builder(dialogContext()).setTitle("Statement preview · select missing entries")
+                .setMultiChoiceItems(labels,chosen,(dialog,index,checked)->{
+                    if(checked && !rows.get(index).status().equals("Missing")) {
+                        ((AlertDialog)dialog).getListView().setItemChecked(index,false); chosen[index]=false;
+                    }
+                }).setNegativeButton("Cancel",null).setPositiveButton("Import selected",(dialog,w)->{
+                    var entries=new ArrayList<Ledger.Message>();
+                    for(int i=0;i<chosen.length;i++) if(chosen[i] && rows.get(i).status().equals("Missing")) entries.add(rows.get(i).entry());
+                    if(!entries.isEmpty()) run(()->new InboxData(store.appendStatement(entries)), result->{setInbox(result);render();toast("Statement imported.");});
+                }).show();
         });
     }
 

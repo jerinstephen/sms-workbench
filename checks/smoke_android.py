@@ -25,3 +25,8 @@ for dest in ("Analytics","Accounts","Trips"):
     view=wait_for(dest)
     assert "FATAL EXCEPTION" not in adb("logcat","-d","-b","crash"),dest
     print("Opened",dest,"at 320dp, 150% text")
+
+adb("shell","am","start","-W","-n",pkg+"/app.smsworkbench.MainActivity","--es","app.smsworkbench.tab","Settings")
+support = wait_for("Buy me a coffee")
+assert any(n.get("text")=="Buy me a coffee" and n.get("enabled")=="true" for n in support.iter("node"))
+print("Optional support is available in Settings with PIN disabled")

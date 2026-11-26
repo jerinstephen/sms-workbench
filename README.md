@@ -5,9 +5,9 @@ Monthly Analytics retains the compact toolbar. Personal spending includes purcha
 | Free | Pro in the Play builds |
 | --- | --- |
 | Spending, balances, card tracking, existing cycle configuration, trip manual expenses, individual corrections, backup and existing records | Automated Spending review under Analytics → More |
-| Existing records remain accessible after cancellation or expiry | Recurring insights, weekly reports and CSV reconciliation are planned |
+| Existing records remain accessible after cancellation or expiry | Weekly recap with evidence, recurring charge insights, and statement CSV matching with explicit import preview |
 
-Sideload includes Spending review as a preview and retains voluntary support on the PIN screen. Support purchases do not grant Pro.
+Sideload includes Spending review as a preview and provides optional **Buy me a coffee** in Settings with or without PIN lock, and on the PIN screen when enabled. Support purchases do not grant Pro.
 
 ### Play subscription setup
 
@@ -113,3 +113,5 @@ javac -d /tmp/sms-workbench-check -sourcepath app/src/main/java checks/CoreCheck
 java -ea -cp /tmp/sms-workbench-check app.smsworkbench.CoreCheck
 PYTHONPATH=. python3 -m unittest discover -s checks -p check_server.py
 ```
+
+CSV import supports UTF-8 with the header date,merchant,debit,credit,reference. Dates use YYYY-MM-DD, with a positive INR value in exactly one amount column and a unique reference per row. Review possible matches and amount mismatches before selecting missing records.

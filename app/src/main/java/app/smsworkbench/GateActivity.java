@@ -16,6 +16,16 @@ import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 
 abstract class GateActivity extends Activity {
+    final void openCoffee() {
+        if (BuildConfig.FINANCE_ONLY) return;
+        try {
+            startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                android.net.Uri.parse("https://buymeacoffee.com/stephenbj")));
+        } catch (android.content.ActivityNotFoundException unavailable) {
+            Toast.makeText(this, "No browser available", Toast.LENGTH_SHORT).show();
+        }
+    }
+
     private static boolean unlocked;
     private static int visible;
     private static final Handler clock = new Handler(Looper.getMainLooper());

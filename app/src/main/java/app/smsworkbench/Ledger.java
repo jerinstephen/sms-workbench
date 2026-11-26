@@ -72,7 +72,7 @@ final class Ledger {
             this.type = type;
             this.starred = starred;
             this.categoryOverride = categoryOverride;
-            this.financial = FinanceSms.parse(type, body);
+            this.financial = type == StatementCsv.TYPE ? StatementCsv.transaction(sender,body) : FinanceSms.parse(type, body);
             this.toll = type == 1 && FinanceSms.isTollAlert(body);
             this.split = split == null ? null : java.util.Collections.unmodifiableList(new java.util.ArrayList<>(split));
             if (split != null) CategorySplit.validate(split, expense(this));

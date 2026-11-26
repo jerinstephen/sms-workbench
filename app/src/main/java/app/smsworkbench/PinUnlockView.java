@@ -86,26 +86,21 @@ final class PinUnlockView {
         if (length == 0) unlock = key(actions, "Unlock", 14, "Unlock legacy PIN", () -> submit(true));
 
         if (!BuildConfig.FINANCE_ONLY) {
-        var support = new Button(host, null, android.R.attr.borderlessButtonStyle);
-        support.setText("Buy me a coffee");
-        support.setAllCaps(false);
-        support.setTextColor(ThemeTokens.accessible(android.graphics.Color.WHITE, accent, 4.5));
-        support.setBackground(new android.graphics.drawable.RippleDrawable(
-            android.content.res.ColorStateList.valueOf(outline), shape(accent, 16), null));
-        label(center, "Help fund the next Workbench update", 14, muted, false);
-        support.setMinimumHeight(dp(48));
-        support.setOnClickListener(v -> {
-            if (checking) return;
-            typed.setLength(0);
-            update();
-            try {
-                host.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
-                    android.net.Uri.parse("https://buymeacoffee.com/stephenbj")));
-            } catch (android.content.ActivityNotFoundException e) {
-                Toast.makeText(host, "No browser available", Toast.LENGTH_SHORT).show();
-            }
-        });
-        center.addView(support, new LinearLayout.LayoutParams(-1, -2));
+            var support = new Button(host, null, android.R.attr.borderlessButtonStyle);
+            support.setText("Buy me a coffee");
+            support.setAllCaps(false);
+            support.setTextColor(ThemeTokens.accessible(android.graphics.Color.WHITE, accent, 4.5));
+            support.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(outline), shape(accent, 16), null));
+            label(center, "Help fund the next Workbench update", 14, muted, false);
+            support.setMinimumHeight(dp(48));
+            support.setOnClickListener(v -> {
+                if (checking) return;
+                typed.setLength(0);
+                update();
+                host.openCoffee();
+            });
+            center.addView(support, new LinearLayout.LayoutParams(-1, -2));
         }
         label(center, "Version " + BuildConfig.VERSION_NAME, 13, muted, false);
         dialog.setContentView(scroll);
