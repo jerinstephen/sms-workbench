@@ -1,0 +1,62 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_details"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="5dp"
+    android:orientation="vertical"
+    android:visibility="gone">
+
+    <TextView
+        android:id="@+id/widget_trend"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:includeFontPadding="false"
+        android:maxLines="4"
+        android:ellipsize="end"
+        android:textSize="10sp"
+        android:textColor="@color/widget_text" />
+
+    <LinearLayout
+        android:id="@+id/widget_category_section"
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:layout_marginTop="3dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:id="@+id/widget_pie"
+            android:layout_width="43dp"
+            android:layout_height="43dp"
+            android:layout_marginEnd="5dp"
+            android:importantForAccessibility="no"
+            android:scaleType="fitCenter" />
+
+        <TextView
+            android:id="@+id/widget_legend"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:autoSizeTextType="uniform"
+            android:autoSizeMinTextSize="7sp"
+            android:autoSizeMaxTextSize="11sp"
+            android:autoSizeStepGranularity="1sp"
+            android:gravity="center_vertical"
+            android:includeFontPadding="false"
+            android:maxLines="4"
+            android:ellipsize="end"
+            android:textColor="@color/widget_text" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/widget_budget_alert"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="3dp"
+        android:includeFontPadding="false"
+        android:maxLines="2"
+        android:ellipsize="end"
+        android:textSize="10sp"
+        android:textStyle="bold"
+        android:textColor="@color/widget_spending" />
+</LinearLayout>
