@@ -368,7 +368,7 @@ public final class MainActivity extends GateActivity {
         menu.show();
     }
 
-    private void inboxIcon(LinearLayout host, int drawable, String label, boolean selected, Runnable action) {
+    private ImageButton inboxIcon(LinearLayout host, int drawable, String label, boolean selected, Runnable action) {
         var icon = new ImageButton(this);
         icon.setImageResource(drawable);
         icon.setColorFilter(selected ? PINE : INK);
@@ -381,6 +381,7 @@ public final class MainActivity extends GateActivity {
         var placed = new LinearLayout.LayoutParams(dp(48), dp(48));
         placed.setMarginStart(dp(2));
         host.addView(icon, placed);
+        return icon;
     }
 
     private void inbox() {
@@ -1742,27 +1743,28 @@ public final class MainActivity extends GateActivity {
         content.addView(actions);
         text(actions, selected.messages + " SMS analyzed", 14, MUTED, false)
             .setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-        if (!month.equals(YearMonth.now(zone))) control(actions, "This month", false, "chip", () -> {
-            month = YearMonth.now(zone);
-            render();
-        });
         if (!demo && (!BuildConfig.FINANCE_ONLY || canReadSms()))
-            control(actions, canReadSms() ? "Refresh" : "Connect SMS", false, "chip", this::connectSms)
-                .setContentDescription(smsActionLabel());
+            inboxIcon(actions, R.drawable.trip_refresh, smsActionLabel(), false, this::connectSms);
         if (BuildConfig.FINANCE_ONLY && !demo && !canReadSms()) button(content, smsActionLabel(), this::connectSms);
-        if (archiveReady) {
-            var finance = new LinearLayout(this);
-            content.addView(finance);
-            splitControl(finance, "Search expenses", false, () -> dailyScreen().search());
-            splitControl(finance, "Budgets", false, () -> dailyScreen().budgets());
-            var tools = new LinearLayout(this);
-            content.addView(tools);
-            splitControl(tools, "Original expense SMS", false, () -> dailyScreen().originalMessages());
-            splitControl(tools, "Reminder calendar", false, () -> dailyScreen().reminders());
-            button(content, "Owed to me", this::showOwed);
-        }
-        if (archiveReady && (!messages.isEmpty() || canReadSms())) {
-            button(content, "Analyze and apply categories", this::applyAllCategories);
+        if (archiveReady)
+            inboxIcon(actions, R.drawable.finance_search, "Search expenses", false, () -> dailyScreen().search());
+        if (archiveReady || !month.equals(YearMonth.now(zone))) {
+            var more = inboxIcon(actions, R.drawable.finance_more, "Analytics options", false, () -> {});
+            more.setOnClickListener(anchor -> {
+                var menu = new PopupMenu(dialogContext(), anchor);
+                if (!month.equals(YearMonth.now(zone))) menuAction(menu, "This month", () -> {
+                    month = YearMonth.now(zone);
+                    render();
+                });
+                if (archiveReady) {
+                    menuAction(menu, "Budgets", () -> dailyScreen().budgets());
+                    menuAction(menu, "Original expense SMS", () -> dailyScreen().originalMessages());
+                    menuAction(menu, "Reminder calendar", () -> dailyScreen().reminders());
+                    menuAction(menu, "Owed to me", this::showOwed);
+                    if (!messages.isEmpty() || canReadSms()) menuAction(menu, "Analyze and apply categories", this::applyAllCategories);
+                }
+                menu.show();
+            });
         }
         if (totals.isEmpty()) {
             var empty = card(content, SURFACE);
@@ -2677,9 +2679,30 @@ public final class MainActivity extends GateActivity {
         pair.addView(bar, dimensions);
     }
 
+    private void menuAction(PopupMenu menu, String label, Runnable action) {
+        menu.getMenu().add(label).setOnMenuItemClickListener(item -> {
+            action.run();
+            return true;
+        });
+    }
+
     private void categoryChart(SpendingReport report) {
         var chart = card(content, SURFACE);
-        text(chart, "Spending by category", 19, INK, true);
+        var heading = new LinearLayout(this);
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        chart.addView(heading);
+        text(heading, "Spending by category", 19, INK, true)
+            .setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        var options = inboxIcon(heading, R.drawable.finance_more, "Category chart options", false, () -> {});
+        options.setOnClickListener(anchor -> {
+            var menu = new PopupMenu(dialogContext(), anchor);
+            menuAction(menu, donutView ? "Show category bars" : "Show category donut", () -> { donutView = !donutView; render(); });
+            if (!BuildConfig.FINANCE_ONLY && !demo && (report.totals.containsKey("Other") || report.totals.containsKey("Payments")))
+                menuAction(menu, "Categorize with ChatGPT", this::prepareCategoryReview);
+            if (!BuildConfig.FINANCE_ONLY && !demo && !categoryReviewState().getString("batch", "").isEmpty())
+                menuAction(menu, "Paste GPT categories", this::pasteCategoryReview);
+            menu.show();
+        });
         String largest = report.largestKnownCategory();
         if (largest != null) text(chart, "Largest identified category: " + daily.displayName(largest), 14, MINT_INK, true);
         text(chart, "Tap any category, then tap an expense to change its category.", 13, MUTED, false);
@@ -2689,13 +2712,6 @@ public final class MainActivity extends GateActivity {
             SpendingReport.percent(report.total.subtract(unresolved), report.total),
             ratio(report.total.subtract(unresolved), report.total), PINE);
         if (unresolved.signum() > 0) text(chart, money(unresolved) + " in Other and Payments to review.", 13, MUTED, false);
-        if (!BuildConfig.FINANCE_ONLY && !demo && (report.totals.containsKey("Other") || report.totals.containsKey("Payments"))) {
-            button(chart, "Categorize with ChatGPT", this::prepareCategoryReview);
-        }
-        if (!BuildConfig.FINANCE_ONLY && !demo && !categoryReviewState().getString("batch", "").isEmpty()) {
-            button(chart, "Paste GPT categories", this::pasteCategoryReview);
-        }
-        button(chart, donutView ? "Show category bars" : "Show category donut", () -> { donutView = !donutView; render(); });
         int slice = 0;
         if (donutView && report.total.signum() > 0 && !report.ranked.isEmpty())
             chart.addView(new SpendingPie(this, report, name -> categoryExpenses(name, 0), PINE, SURFACE), new LinearLayout.LayoutParams(-1, dp(190)));
