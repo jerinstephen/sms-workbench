@@ -1,0 +1,1 @@
+Improved transaction alerts for supported bank messages, updated spending widgets and added incremental SMS storage. Available features depend on the distribution and permissions granted.
