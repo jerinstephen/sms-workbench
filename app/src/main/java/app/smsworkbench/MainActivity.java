@@ -4298,6 +4298,8 @@ public final class MainActivity extends GateActivity {
             }
         }
         inboxForeground = true;
+        SmsSyncJob.prefs(this).registerOnSharedPreferenceChangeListener(syncFinished);
+        if (canReadSms() && !demo) { SmsSyncJob.schedule(this); askSyncNotifications(); }
         refreshContacts();
         watchRecentSms();
     }
@@ -4315,6 +4317,7 @@ public final class MainActivity extends GateActivity {
 
     @Override protected void onStop() {
         inboxForeground = false;
+        SmsSyncJob.prefs(this).unregisterOnSharedPreferenceChangeListener(syncFinished);
         super.onStop();
         mainHandler.removeCallbacks(refreshRecent);
         if (watchingSms) {
@@ -4334,14 +4337,27 @@ public final class MainActivity extends GateActivity {
         }
     }
 
+    private final android.content.SharedPreferences.OnSharedPreferenceChangeListener syncFinished = (prefs,key) -> {
+        if (SmsSyncJob.COMPLETED.equals(key)) mainHandler.post(this::readSyncedInbox);
+    };
+
     private void refreshRecentSms() {
+        if (!inboxForeground || demo || !canReadSms()) return;
+        SmsSyncJob.schedule(this);
+        readSyncedInbox();
+    }
+
+    private final Runnable readAfterSync = this::readSyncedInbox;
+
+    private void readSyncedInbox() {
         if (!inboxForeground || !archiveReady || demo || !canReadSms() || !liveFinancePage()) return;
         if (busy) {
-            scheduleRecentSms();
+            mainHandler.removeCallbacks(readAfterSync);
+            mainHandler.postDelayed(readAfterSync,500);
             return;
         }
         run(() -> {
-            var data = store.syncNewSms();
+            var data = store.read();
             return data.inbox().messages() == messages ? null : new InboxData(data);
         }, updated -> {
             if (updated == null || demo) return;
@@ -4369,6 +4385,7 @@ public final class MainActivity extends GateActivity {
     @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] grants) {
         super.onRequestPermissionsResult(request, permissions, grants);
         if (grants.length == 0) return;
+        if (request == 902) { SmsSyncJob.showCompletion(this); return; }
         if (request == 901) { render(); return; }
         if (request == PHONE_CONTACTS) {
             if (canReadContacts()) refreshContacts();
@@ -4418,14 +4435,21 @@ public final class MainActivity extends GateActivity {
                     Uri.fromParts("package", getPackageName(), null)))).show();
     }
 
+    private void askSyncNotifications() {
+        var prefs = SmsSyncJob.prefs(this);
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+            !prefs.getBoolean("asked_sync_notifications",false)) {
+            prefs.edit().putBoolean("asked_sync_notifications",true).apply();
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},902);
+        } else SmsSyncJob.showCompletion(this);
+    }
+
     private void syncSms() {
-        if (busy || !archiveReady) return;
-        importingFirstInbox = messages.isEmpty();
-        stageStart = android.os.SystemClock.elapsedRealtime();
-        if (importingFirstInbox) render();
-        progressStage="Opening phone inbox"; progressPercent=-1; displaySmsProgress();
-        ingest(() -> PhoneInbox.read(getContentResolver(),Integer.MAX_VALUE,Collections.emptySet(),-1,null,store.progress), "Phone SMS synced.", "No SMS found on this phone.",
-            "Spending".equals(page) ? "Spending" : "Inbox");
+        if (!canReadSms()) return;
+        SmsSyncJob.enqueue(this,true);
+        askSyncNotifications();
+        toast("Syncing SMS in the background. You can leave the app.");
     }
 
     private final class InboxData {
