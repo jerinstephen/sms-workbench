@@ -147,6 +147,7 @@ public final class MainActivity extends GateActivity {
             setInbox(result);
             archiveReady = true;
             render();
+            openNoticeIfReady();
             scheduleRecentSms();
             offerPhoneImport();
         });
@@ -159,8 +160,26 @@ public final class MainActivity extends GateActivity {
             clearSelection();
             visible = RECENT_MESSAGES;
             render();
+            openNoticeIfReady();
             scheduleRecentSms();
         }
+    }
+
+    private void openNoticeIfReady() {
+        var intent=getIntent();
+        var uri=intent.getData();
+        if (!archiveReady || !FinanceAlerts.OPEN_SPENDING.equals(intent.getAction()) || uri==null
+                || !"notice".equals(uri.getHost()) || uri.getPathSegments().size()!=2) return;
+        intent.setData(null);
+        var path=uri.getPathSegments();
+        whenUnlocked(() -> run(() -> new InboxData(canReadSms()?store.syncNewSms():store.read()), data -> {
+            setInbox(data);
+            for(var message:messages) if(message.fingerprint().equals(path.get(1))){
+                if("category".equals(path.get(0))) editCategory(message); else showMessage(message);
+                return;
+            }
+            toast("Connect SMS or import this message to open the transaction.");
+        }));
     }
 
     private boolean selectIntentTab(Intent intent) {

@@ -1,0 +1,14 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:background="@drawable/notif_surface" android:padding="3dp">
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+    <ImageView android:layout_width="16dp" android:layout_height="16dp" android:src="@drawable/nav_accounts" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#9AA0A6" android:textSize="13sp" android:includeFontPadding="false" android:singleLine="true" android:ellipsize="end" android:layout_marginStart="8dp" android:id="@+id/notif_header" />
+  </LinearLayout>
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:orientation="vertical" android:layout_weight="1">
+      <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#F28B82" android:textSize="22sp" android:includeFontPadding="false" android:singleLine="true" android:ellipsize="end" android:textStyle="bold" android:id="@+id/notif_amount" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="end" android:id="@+id/notif_side">
+      <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#81C995" android:textSize="14sp" android:includeFontPadding="false" android:singleLine="true" android:ellipsize="end" android:id="@+id/notif_metric" />
+    </LinearLayout>
+  </LinearLayout>
+</LinearLayout>

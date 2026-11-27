@@ -1,4 +1,17 @@
 ## 0.28.0 release candidate
+ 
+## Run and preview the notification designs
+
+Open this project in Android Studio with JDK 17, Android SDK 36 and Gradle 8.11.1. Select the sideloadDebug variant and run on an Android 8+ device or emulator. From a terminal with those tools installed, run `gradle :app:installSideloadDebug`.
+
+In Settings enable financial alerts and OTP alerts. Grant the requested SMS and notification permissions. Connect SMS import to enable transaction detail and category editing. Use the OTP test in Settings or send these fictional SMS to an emulator with Extended Controls → Phone:
+
+- HDFC: “Your HDFC Bank A/c XX1234 debited INR 140.00 via UPI to Ranjth Paraman on 27-Nov. Ref 123456789012. Avl Bal INR 1,246.88.”
+- SBI: “INR 2,150.00 spent on SBI Credit Card ending 3456 at Zomato India. Outstanding INR 38,540. Ref 223456789012.”
+- HDFC: “OTP 687192 for Flipkart of INR 4,999.00. Never share this OTP.”
+
+Expand a notification to use its buttons. Missing balances and references are hidden. The OTP timer measures the 60-second notification lifetime. Android controls the system shell, relative time, lock-screen presentation and collapsed height. Existing channel importance is controlled by the user in Android Settings. The system countdown and timeout continue if the app process exits; the custom progress bar refreshes while it runs.
+
 
 Monthly Analytics retains the compact toolbar. Personal spending includes purchases and bank cash flow uses detected bank-account movements. The Credit Card Center uses the most recent eligible available-credit snapshot or a statement and configured limit. Subsequent purchases reduce available credit and posted refunds and confirmed repayments increase it. SMS coverage can be partial.
 

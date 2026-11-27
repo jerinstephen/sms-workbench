@@ -1,0 +1,21 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:background="@drawable/notif_surface" android:padding="16dp">
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+    <ImageView android:layout_width="16dp" android:layout_height="16dp" android:src="@drawable/notif_shield" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#9AA0A6" android:textSize="13sp" android:includeFontPadding="false" android:singleLine="true" android:ellipsize="end" android:layout_marginStart="8dp" android:id="@+id/notif_header" />
+  </LinearLayout>
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:orientation="vertical" android:layout_weight="1">
+      <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#E8EAED" android:textSize="30sp" android:includeFontPadding="false" android:singleLine="true" android:ellipsize="end" android:fontFamily="monospace" android:letterSpacing="0.08" android:id="@+id/notif_amount" />
+      <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#E8EAED" android:textSize="14sp" android:includeFontPadding="false" android:singleLine="true" android:ellipsize="end" android:id="@+id/notif_party" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="end" android:id="@+id/notif_side">
+      <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#9AA0A6" android:textSize="13sp" android:includeFontPadding="false" android:singleLine="true" android:ellipsize="end" android:text="Alert expires in" android:id="@+id/notif_metric_label" />
+      <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#FDD663" android:textSize="14sp" android:includeFontPadding="false" android:singleLine="true" android:ellipsize="end" android:id="@+id/notif_metric" />
+    </LinearLayout>
+  </LinearLayout>
+  <ProgressBar android:layout_width="match_parent" android:layout_height="4dp" android:progressDrawable="@drawable/notif_progress" android:indeterminate="false" android:max="60" android:progress="60" android:layout_marginTop="8dp" android:id="@+id/notif_progress" style="?android:attr/progressBarStyleHorizontal" />
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:gravity="center_vertical">
+    <TextView android:layout_width="wrap_content" android:layout_height="40dp" android:text="Copy code" android:textColor="#14161A" android:gravity="center" android:paddingHorizontal="16dp" android:background="@drawable/notif_primary" android:id="@+id/notif_copy" />
+    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="8dp" android:text="Never share this code with anyone." android:textSize="13sp" android:textColor="#9AA0A6" />
+  </LinearLayout>
+</LinearLayout>

@@ -64,10 +64,10 @@ public final class FinanceAlerts extends BroadcastReceiver {
 
     static void createChannel(Context context, boolean otp) {
         var manager = context.getSystemService(NotificationManager.class);
-        var channel = new NotificationChannel(channel(otp), otp ? "OTP SMS" : "Financial SMS",
-            otp ? NotificationManager.IMPORTANCE_LOW : NotificationManager.IMPORTANCE_DEFAULT);
+        var channel = new NotificationChannel(channel(otp), otp ? "OTP" : "Transactions",
+            otp ? NotificationManager.IMPORTANCE_HIGH : NotificationManager.IMPORTANCE_DEFAULT);
         channel.setDescription(otp ? "Copy codes from recognized verification texts" : "Recognized financial texts and bill notices");
-        channel.setLockscreenVisibility(Notification.VISIBILITY_SECRET);
+        channel.setLockscreenVisibility(otp ? Notification.VISIBILITY_PRIVATE : Notification.VISIBILITY_SECRET);
         manager.createNotificationChannel(channel);
     }
 
@@ -93,21 +93,21 @@ public final class FinanceAlerts extends BroadcastReceiver {
                 sender, message, parts[0].getTimestampMillis(), 1, false))) return;
         int id = Objects.hash(sender, parts[0].getTimestampMillis(), message);
         if (OtpCode.isOtp(message)) {
-            if (otpEnabled) sendOtp(context, OtpCode.fromSms(message), id, senderId, false);
+            if (otpEnabled) sendOtp(context, OtpCode.fromSms(message), id, senderId, false,message);
         } else {
             var parsed = FinanceSms.parse(1, message);
             if (parsed == null) return;
-            if (financeEnabled) sendFinancial(context, parsed, message, sender, id);
+            if (financeEnabled) sendFinancial(context, parsed, message, sender, id,parts[0].getTimestampMillis());
             if (location && parsed.kind == FinanceSms.Kind.EXPENSE) ExpenseLocation.capture(context, sender, message, parts[0].getTimestampMillis(), goAsync());
         }
     }
 
     static boolean testOtp(Context context) {
         if (!optedIn(context, true) || !canReceive(context) || !canNotify(context, true)) return false;
-        return sendOtp(context, "001234", 0, "", true);
+        return sendOtp(context, "001234", 0, "HDFC", true,"OTP for Flipkart of INR 4,999.00");
     }
 
-    private static boolean sendOtp(Context context, String code, int id, String sender, boolean test) {
+    private static boolean sendOtp(Context context, String code, int id, String sender, boolean test,String body) {
         var notice = new Notification.Builder(context, OTP_CHANNEL)
             .setSmallIcon(android.R.drawable.ic_lock_lock)
             .setCategory(Notification.CATEGORY_MESSAGE)
@@ -134,15 +134,23 @@ public final class FinanceAlerts extends BroadcastReceiver {
                 .putExtra(OtpCopyActivity.SENDER, sender);
             var launch = PendingIntent.getActivity(context, id, copy,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_ONE_SHOT);
-            var action = new Notification.Action.Builder(null, "Copy OTP", launch);
-            if (Build.VERSION.SDK_INT >= 31) action.setAuthenticationRequired(true);
-            notice.setContentText(test ? "Copy a sample code to try this action." : "Tap to copy after unlocking.")
-                .setContentIntent(launch).addAction(action.build());
+            if (!GateActivity.pinEnabled(context)) launch = NotificationFactory.copy(context,"otp",code,java.util.UUID.randomUUID().toString());
+            String bank = BankBalances.bankFor(new Ledger.Message(sender,body,System.currentTimeMillis(),1,false));
+            var data = new NotificationFactory.Otp((bank == null || bank.isEmpty() ? sender : bank)+" OTP",code,
+                NotificationFactory.otpContext(body),System.currentTimeMillis()+60000);
+            boolean posted = post(context,tag,id,NotificationFactory.otp(context,data,launch));
+            if (posted) NotificationFactory.tick(context,tag,id,data,launch);
+            return posted;
         }
         return post(context, tag, id, notice.build());
     }
 
-    private void sendFinancial(Context context, FinanceSms.Transaction parsed, String message, String sender, int id) {
+    private void sendFinancial(Context context, FinanceSms.Transaction parsed, String message, String sender, int id,long timestamp) {
+        boolean card = CardAccounts.isCreditCard(message) || Trip.classify(message)==Trip.Method.CARD;
+        if (parsed.kind==FinanceSms.Kind.EXPENSE && (card || FinanceSms.isUpi(message))) {
+            post(context,FINANCE_CHANNEL,id,NotificationFactory.transaction(context,new Ledger.Message(sender,message,timestamp,1,false),card));
+            return;
+        }
         var open = new Intent(context, MainActivity.class).setAction(OPEN_SPENDING)
             .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         var launch = PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
@@ -171,7 +179,16 @@ public final class FinanceAlerts extends BroadcastReceiver {
 
     private static boolean post(Context context, String tag, int id, Notification notice) {
         try {
-            context.getSystemService(NotificationManager.class).notify(tag, id, notice);
+            var manager=context.getSystemService(NotificationManager.class);
+            manager.notify(tag, id, notice);
+            if (NotificationFactory.GROUP.equals(notice.getGroup())) {
+                var summary=new Notification.Builder(context,notice.getChannelId()).setSmallIcon(R.drawable.nav_spending)
+                    .setContentTitle("SMS Workbench").setContentText("Money notifications").setGroup(NotificationFactory.GROUP)
+                    .setGroupSummary(true).setOnlyAlertOnce(true).setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
+                    .setVisibility(Notification.VISIBILITY_PRIVATE);
+                if (OTP_CHANNEL.equals(notice.getChannelId())) summary.setTimeoutAfter(60000);
+                manager.notify("money-summary",809,summary.build());
+            }
             return true;
         } catch (SecurityException ignored) {
             // Android may revoke notification access between the check and delivery.
