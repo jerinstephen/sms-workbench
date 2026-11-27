@@ -53,8 +53,7 @@ public class SpendingWidget extends AppWidgetProvider {
     }
 
     private void refreshFromBroadcast(Context context) {
-        var pending = goAsync();
-        refreshOnMain(context.getApplicationContext(), pending == null ? () -> {} : pending::finish);
+        WidgetRefreshJob.enqueue(context);
     }
 
     static void refresh(Context context) {
@@ -78,7 +77,7 @@ public class SpendingWidget extends AppWidgetProvider {
     private record Snapshot(LocalDate day, BigDecimal income, DailyWidgetTotals daily, CardWidgetSummary card,
             WidgetSpendingInsights insights, ExpenseForecast forecast, CardComparison cardForecast, MonthlyOutlook outlook, String allowance) {}
 
-    private static void refreshOnMain(Context context, Runnable finished) {
+    static void refreshOnMain(Context context, Runnable finished) {
         long request = ++refreshId;
         var hosts = Hosts.of(context);
         int spendingPrivacy = hiddenMessage(context, false);

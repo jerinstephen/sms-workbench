@@ -153,6 +153,7 @@ public final class MainActivity extends GateActivity {
     private int progressPercent = -1;
     private String postedStage = "";
     private int postedPercent = -1;
+    private boolean importingFirstInbox;
     private long stageStart;
     private final Runnable progressTick = this::displaySmsProgress;
     private void reportSmsProgress(String stage,int done,int total) {
@@ -203,6 +204,7 @@ public final class MainActivity extends GateActivity {
         }, result -> {
             setInbox(result);
             archiveReady = true;
+            getPreferences(MODE_PRIVATE).edit().putBoolean("opened_inbox",true).apply();
             render();
             openNoticeIfReady();
             scheduleRecentSms();
@@ -321,11 +323,29 @@ public final class MainActivity extends GateActivity {
             return insets;
         });
         setContentView(root);
-        smsStatus = text(root,"",13,MUTED,true);
+        boolean setup = !archiveReady || importingFirstInbox;
+        LinearLayout progressHost = root;
+        if (setup) {
+            var scroll = new ScrollView(this);
+            scroll.setFillViewport(true);
+            root.addView(scroll,new LinearLayout.LayoutParams(-1,-1));
+            var center = column();
+            center.setGravity(Gravity.CENTER_VERTICAL);
+            center.setPadding(dp(20),dp(24),dp(20),dp(24));
+            scroll.addView(center);
+            progressHost = card(center,SURFACE);
+            boolean openedBefore = getPreferences(MODE_PRIVATE).getBoolean("opened_inbox",false);
+            text(progressHost,importingFirstInbox ? "Importing your SMS" : openedBefore ?
+                "Opening your inbox" : "Setting up your inbox",26,INK,true);
+            text(progressHost,"Your messages are processed on this device.",15,MUTED,false);
+            currentScroll = null;
+        }
+        smsStatus = text(progressHost,"",setup ? 16 : 13,MUTED,true);
         smsStatus.setPadding(dp(16),dp(4),dp(16),0);
         smsBar = new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
-        root.addView(smsBar,new LinearLayout.LayoutParams(-1,dp(6)));
+        progressHost.addView(smsBar,new LinearLayout.LayoutParams(-1,dp(6)));
         displaySmsProgress();
+        if (setup) return;
 
         var header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -4400,6 +4420,9 @@ public final class MainActivity extends GateActivity {
 
     private void syncSms() {
         if (busy || !archiveReady) return;
+        importingFirstInbox = messages.isEmpty();
+        stageStart = android.os.SystemClock.elapsedRealtime();
+        if (importingFirstInbox) render();
         progressStage="Opening phone inbox"; progressPercent=-1; displaySmsProgress();
         ingest(() -> PhoneInbox.read(getContentResolver(),Integer.MAX_VALUE,Collections.emptySet(),-1,null,store.progress), "Phone SMS synced.", "No SMS found on this phone.",
             "Spending".equals(page) ? "Spending" : "Inbox");
@@ -4639,6 +4662,7 @@ public final class MainActivity extends GateActivity {
             if (BuildConfig.FINANCE_ONLY) incoming = BankSmsScope.filter(incoming);
             if (incoming.messages().isEmpty() && incoming.deleted().isEmpty()) throw new IOException(empty);
             var merged = Archive.merge(source, incoming);
+            reportSmsProgress("Preparing spending summaries",0,0);
             var data = new InboxData(merged);
             save(merged);
             return data;
@@ -4810,17 +4834,22 @@ public final class MainActivity extends GateActivity {
         worker.execute(() -> {
             try {
                 T value = task.run();
-                runOnUiThread(() -> { busy = false; if (!isDestroyed()) { finishSmsProgress(); done.accept(value); } });
+                runOnUiThread(() -> { busy = false; if (!isDestroyed()) { importingFirstInbox = false; finishSmsProgress(); done.accept(value); } });
             } catch (Exception error) {
                 runOnUiThread(() -> {
                     busy = false;
                     if (!isDestroyed()) {
+                        boolean failedImport = importingFirstInbox;
+                        importingFirstInbox = false;
                         finishSmsProgress();
+                        if (failedImport) render();
                         String detail = error instanceof javax.crypto.AEADBadTagException
                             ? "Wrong passphrase or damaged backup."
                             : error instanceof IOException ? error.getMessage() : "Check the file format or connection and retry.";
                         var problem = new AlertDialog.Builder(dialogContext()).setTitle(archiveReady ? "Could not complete the operation" : "Could not load saved SMS")
                             .setMessage(detail).setNegativeButton("Close",null);
+                        if (!archiveReady) problem.setNegativeButton("Exit",(d,w)->finish());
+                        if (failedImport) problem.setPositiveButton("Retry",(d,w)->syncSms());
                         if (!archiveReady) problem.setPositiveButton("Retry",(d,w)->loadSavedSms());
                         problem.show();
                     }

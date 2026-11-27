@@ -65,6 +65,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <service android:name="app.smsworkbench.WidgetRefreshJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false" />
         <service android:name="app.smsworkbench.SmsSyncJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false" />
         <receiver android:name="app.smsworkbench.MoneyCopyReceiver" android:exported="false"/>
     </application>
