@@ -1,0 +1,38 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/outlook_surface" android:padding="12dp" android:orientation="vertical">
+    <TextView android:id="@id/focus_status" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="@string/widget_outlook_label" android:textColor="#EEEEEE"/>
+    <LinearLayout android:id="@id/focus_content" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:orientation="vertical" android:visibility="gone">
+        <TextView android:id="@+id/outlook_title" android:textStyle="bold" android:layout_width="match_parent" android:layout_height="wrap_content" android:includeFontPadding="false" android:textSize="16sp" android:textColor="#FFFFFF"/>
+        <TextView android:id="@+id/outlook_result_label" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:includeFontPadding="false" android:textSize="12sp" android:textColor="#E8E8E9"/>
+        <TextView android:id="@+id/outlook_result" android:textStyle="bold" android:layout_width="match_parent" android:layout_height="wrap_content" android:includeFontPadding="false" android:textSize="32sp" android:textColor="#A2E6BE"/>
+        <TextView android:id="@+id/outlook_caption" android:layout_width="match_parent" android:layout_height="wrap_content" android:includeFontPadding="false" android:textSize="12sp" android:textColor="#DDDDDF"/>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:background="@drawable/outlook_actions" android:padding="8dp" android:orientation="vertical">
+            <TextView android:id="@+id/outlook_where" android:text="Your spending target" android:textStyle="bold" android:layout_width="match_parent" android:layout_height="wrap_content" android:includeFontPadding="false" android:textSize="14sp" android:textColor="#FFFFFF"/>
+            <TextView android:id="@+id/outlook_limit" android:layout_width="match_parent" android:layout_height="wrap_content" android:includeFontPadding="false" android:textSize="12sp" android:textColor="#FFFFFF"/>
+            <TextView android:id="@+id/outlook_example" android:textStyle="bold" android:layout_width="match_parent" android:layout_height="wrap_content" android:includeFontPadding="false" android:textSize="12sp" android:textColor="#A2E6BE"/>
+            <TextView android:id="@+id/outlook_review" android:text="Review spending categories  ›" android:textStyle="bold" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingTop="5dp" android:paddingBottom="3dp" android:includeFontPadding="false" android:textSize="12sp" android:textColor="#A2E6BE"/>
+        </LinearLayout>
+        <TextView android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginTop="6dp" android:layout_marginBottom="5dp" android:background="#55565B" android:importantForAccessibility="no"/>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:paddingBottom="3dp">
+            <TextView android:text="Take-home income" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:includeFontPadding="false" android:textSize="12sp" android:textColor="#EEEEEF"/>
+            <TextView android:id="@+id/outlook_income" android:textStyle="bold" android:layout_width="wrap_content" android:layout_marginStart="4dp" android:layout_height="wrap_content" android:includeFontPadding="false" android:textSize="12sp" android:textColor="#FFFFFF"/>
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:paddingBottom="3dp">
+            <TextView android:text="EMIs, bills &amp; utilities" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:includeFontPadding="false" android:textSize="12sp" android:textColor="#EEEEEF"/>
+            <TextView android:id="@+id/outlook_fixed" android:textStyle="bold" android:layout_width="wrap_content" android:layout_marginStart="4dp" android:layout_height="wrap_content" android:includeFontPadding="false" android:textSize="12sp" android:textColor="#FFFFFF"/>
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:paddingBottom="3dp">
+            <TextView android:text="Everyday spending forecast" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:includeFontPadding="false" android:textSize="12sp" android:textColor="#EEEEEF"/>
+            <TextView android:id="@+id/outlook_spend" android:textStyle="bold" android:layout_width="wrap_content" android:layout_marginStart="4dp" android:layout_height="wrap_content" android:includeFontPadding="false" android:textSize="12sp" android:textColor="#FFFFFF"/>
+        </LinearLayout>
+
+        <TextView android:id="@+id/outlook_current" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:includeFontPadding="false" android:textSize="12sp" android:textColor="#DDDDDF"/>
+        <LinearLayout android:id="@+id/outlook_extra" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:orientation="vertical">
+            <TextView android:id="@+id/outlook_commitments" android:layout_width="match_parent" android:layout_height="wrap_content" android:includeFontPadding="false" android:textSize="11sp" android:textColor="#D1D1D4"/>
+            <TextView android:id="@+id/outlook_note" android:layout_width="match_parent" android:layout_height="wrap_content" android:includeFontPadding="false" android:textSize="11sp" android:textColor="#D1D1D4"/>
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

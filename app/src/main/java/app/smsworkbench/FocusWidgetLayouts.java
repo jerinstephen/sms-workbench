@@ -1,0 +1,158 @@
+package app.smsworkbench;
+
+import android.app.PendingIntent;
+import android.appwidget.AppWidgetManager;
+import android.content.Context;
+import android.os.Build;
+import android.util.SizeF;
+import android.view.View;
+import android.widget.RemoteViews;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.Map;
+
+final class FocusWidgetLayouts {
+    static final int SPENT_RED = 0xffff9399;
+
+    static CharSequence spent(Context context, BigDecimal amount) {
+        if (amount == null || amount.signum() == 0) return money(context, amount);
+        var text = new android.text.SpannableString(money(context, amount.abs().negate()));
+        text.setSpan(new android.text.style.ForegroundColorSpan(SPENT_RED), 0, text.length(),
+            android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return text;
+    }
+
+    static void daily(Context context, AppWidgetManager manager, int[] ids, PendingIntent click,
+            DailyWidgetTotals methods, WidgetSpendingInsights insights, LocalDate day, ExpenseForecast forecast, int status) {
+        boolean active = status == 0 && methods != null && insights != null;
+        var summary = base(context, R.layout.daily_spending_widget, click, active, status);
+        float density = context.getResources().getDisplayMetrics().density;
+        int horizontal = Math.round(14 * density);
+        int vertical = Math.round(8 * density);
+        summary.setViewPadding(R.id.widget_root, horizontal, vertical, horizontal, vertical);
+        summary.setViewVisibility(R.id.daily_reference, View.VISIBLE);
+        summary.setViewVisibility(R.id.daily_methods, View.VISIBLE);
+        summary.setViewVisibility(R.id.daily_forecast, View.GONE);
+        if (active) {
+            summary.setTextViewText(R.id.focus_amount, spent(context, insights.today()));
+            summary.setTextViewText(R.id.daily_yesterday, spent(context, insights.yesterday()));
+            var other = insights.today().subtract(methods.card()).subtract(methods.upi());
+            summary.setTextViewText(R.id.daily_methods, android.text.TextUtils.concat("UPI ", spent(context, methods.upi()),
+                " · Credit card ", spent(context, methods.card()), other.signum() > 0 ? " · Other " + spent(context,other) : ""));
+            var comparison = SpendingComparison.from(insights.today(), insights.yesterday());
+            var percent = comparison.percent();
+            String change = comparison.change().signum() == 0 ? "Same so far" : percent == null
+                ? "Yesterday ₹0" : percent.abs().stripTrailingZeros().toPlainString()
+                    + (comparison.change().signum() < 0 ? "% lower so far" : "% higher so far");
+            summary.setTextViewText(R.id.daily_change, change);
+            summary.setTextColor(R.id.daily_change, comparison.change().signum() < 0 ? 0xff8ce0c6 : comparison.change().signum() > 0 ? SPENT_RED : 0xffc4c8ca);
+        }
+        var small = new RemoteViews(summary);
+        small.setViewVisibility(R.id.daily_reference, View.GONE);
+        var tiny = new RemoteViews(small);
+        tiny.setViewVisibility(R.id.daily_methods, View.GONE);
+        tiny.setViewPadding(R.id.widget_root, 0, 0, 0, 0);
+        var expanded = new RemoteViews(summary);
+        if (active) {
+            expanded.setViewVisibility(R.id.daily_forecast, View.VISIBLE);
+            String label = "Monthly daily average   ";
+            var footer = new android.text.SpannableString(android.text.TextUtils.concat(label, spent(context, insights.monthAverage())));
+            footer.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), label.length(), footer.length(), 0);
+            expanded.setTextViewText(R.id.daily_average, footer);
+            WidgetComparisonChart.bind(context, expanded, day, forecast);
+        }
+        publishSizes(manager, ids, tiny, small, summary, expanded);
+    }
+
+    private static void publishSizes(AppWidgetManager manager, int[] ids, RemoteViews tiny,
+            RemoteViews small, RemoteViews summary, RemoteViews expanded) {
+        if (Build.VERSION.SDK_INT >= 31) {
+            manager.updateAppWidget(ids, new RemoteViews(Map.of(new SizeF(100, 48), tiny,
+                new SizeF(100, 90), small, new SizeF(240, 90), summary, new SizeF(240, 232), expanded)));
+            return;
+        }
+        for (int id : ids) {
+            var options = manager.getAppWidgetOptions(id);
+            var portrait = dailySize(options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH),
+                options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT), tiny, small, summary, expanded);
+            int width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH);
+            var landscape = width == 0 ? portrait : dailySize(width,
+                options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT), tiny, small, summary, expanded);
+            manager.updateAppWidget(id, portrait == landscape ? portrait : new RemoteViews(landscape, portrait));
+        }
+    }
+
+    private static RemoteViews dailySize(int width, int height, RemoteViews tiny, RemoteViews small,
+            RemoteViews summary, RemoteViews expanded) {
+        if (height < 90) return tiny;
+        if (width < 240) return small;
+        return height >= 232 ? expanded : summary;
+    }
+
+    static void cards(Context context, AppWidgetManager manager, int[] ids, PendingIntent click,
+            LocalDate today, CardWidgetSummary cards, CardComparison forecast, int status) {
+        boolean active = status == 0 && cards != null && cards.cards() > 0;
+        var summary = base(context, R.layout.credit_card_widget_initial, click, active, status);
+        if (active) {
+            String dueLabel = cards.remaining() == null ? "Payment due unavailable"
+                : cards.rawBill() && !cards.quoted() ? "Latest bill amount" : "Estimated payment due";
+            summary.setTextViewText(R.id.cc_due_label, dueLabel);
+            summary.setTextViewText(R.id.focus_amount, money(context, cards.remaining()));
+            summary.setTextViewText(R.id.daily_methods, cards.paymentDue() == null ? "Due date unavailable"
+                : "Due · " + countdown(today, cards.paymentDue()));
+            var spending = forecast.postStatement();
+            summary.setTextViewText(R.id.cc_cycle_label, spending.label(cards.cards()));
+            summary.setTextViewText(R.id.daily_yesterday, spent(context, spending.amount()));
+            String statement = cards.cards() > 1 ? "Earliest statement" : "Next statement";
+            summary.setTextViewText(R.id.daily_change, cards.nextBill() == null ? "Statement date unavailable"
+                : statement + " · " + countdown(today, cards.nextBill()));
+        }
+        var small = new RemoteViews(summary);
+        small.setViewVisibility(R.id.daily_reference, View.GONE);
+        var tiny = new RemoteViews(small);
+        tiny.setViewVisibility(R.id.daily_methods, View.GONE);
+        tiny.setViewPadding(R.id.widget_root, 0, 0, 0, 0);
+        var expanded = base(context, R.layout.cc_comparison, click, active, status);
+        if (active) {
+            String suffix = forecast.suffix();
+            String identity = cards.cards() > 1 ? cards.cards() + " cards" :
+                suffix != null && suffix.matches("[0-9]{4}") ? "•••• " + suffix : "";
+            expanded.setTextViewText(R.id.cc_identity, identity);
+            String label = cards.remaining() == null ? "Payment due unavailable" : cards.quoted() ? "Estimated due · EMI offer" : cards.rawBill() ? "Latest bill amount" : "Statement due";
+            if (cards.bills() < cards.cards()) label += " · " + cards.bills() + "/" + cards.cards() + " bills";
+            expanded.setTextViewText(R.id.cc_due_label, label);
+            expanded.setTextViewText(R.id.focus_amount, money(context, cards.remaining()));
+            expanded.setTextViewText(R.id.cc_date, cards.paymentDue() == null ? "Due date unavailable"
+                : (cards.cards() > 1 ? "Earliest due " : "Due ") + cards.paymentDue().format(java.time.format.DateTimeFormatter.ofPattern("d MMM")));
+            var spending = forecast.postStatement();
+            expanded.setTextViewText(R.id.cc_post_statement, android.text.TextUtils.concat(spending.label(cards.cards()), "   ",
+                spending.amount() == null ? "Bill date unavailable" : spent(context, spending.amount())));
+            forecast.bind(context, expanded, today);
+        }
+        publishSizes(manager, ids, tiny, small, summary, expanded);
+    }
+
+    private static RemoteViews base(Context context, int layout, PendingIntent click, boolean active, int status) {
+        var views = new RemoteViews(context.getPackageName(), layout);
+        views.setOnClickPendingIntent(R.id.widget_root, click);
+        views.setViewVisibility(R.id.focus_status, active ? View.GONE : View.VISIBLE);
+        views.setViewVisibility(R.id.focus_content, active ? View.VISIBLE : View.GONE);
+        views.setTextViewText(R.id.focus_status, active ? "" : context.getString(status));
+        return views;
+    }
+
+    private static String countdown(LocalDate today, LocalDate date) {
+        long days = ChronoUnit.DAYS.between(today, date);
+        String unit = Math.abs(days) == 1 ? " day" : " days";
+        if (days < 0) return Math.abs(days) + unit + " overdue";
+        return days == 0 ? "Today" : "In " + days + unit;
+    }
+
+    private static String money(Context context, BigDecimal amount) {
+        return SpendingWidget.money(context, amount);
+    }
+
+    private FocusWidgetLayouts() {}
+}

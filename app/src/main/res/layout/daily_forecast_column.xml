@@ -1,0 +1,42 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="0dp"
+    android:layout_height="match_parent"
+    android:layout_weight="1"
+    android:gravity="bottom|center_horizontal"
+    android:orientation="vertical"
+    android:paddingHorizontal="3dp">
+  <TextView
+      android:layout_width="match_parent"
+      android:layout_height="17dp"
+      android:id="@+id/daily_estimate"
+      android:text=""
+      android:maxLines="1"
+      android:gravity="center"
+      android:includeFontPadding="false"
+      android:textColor="#F7F8F8"
+      android:autoSizeTextType="uniform"
+      android:autoSizeMinTextSize="9sp"
+      android:autoSizeMaxTextSize="12sp"
+      android:autoSizeStepGranularity="1sp"
+      android:textStyle="bold" />
+  <LinearLayout
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:orientation="vertical"
+      android:id="@+id/daily_bar"
+      android:background="@drawable/daily_bar"
+      android:importantForAccessibility="no" />
+  <TextView
+      android:layout_width="match_parent"
+      android:layout_height="18dp"
+      android:id="@+id/daily_day"
+      android:text=""
+      android:maxLines="1"
+      android:gravity="center"
+      android:includeFontPadding="false"
+      android:textColor="#C4C8CA"
+      android:autoSizeTextType="uniform"
+      android:autoSizeMinTextSize="9sp"
+      android:autoSizeMaxTextSize="12sp"
+      android:autoSizeStepGranularity="1sp" />
+</LinearLayout>

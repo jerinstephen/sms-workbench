@@ -84,8 +84,12 @@ final class Archive {
     }
 
     static byte[] encode(State state) throws IOException {
+        PeopleSplit.validateLinks(state.messages());
+        return encodeRows(state);
+    }
+
+    static byte[] encodeRows(State state) throws IOException {
         var messages = state.messages();
-        PeopleSplit.validateLinks(messages);
         if (messages.size() > MAX_MESSAGES || state.deleted().size() > MAX_MESSAGES) {
             throw new IOException("Too many archive entries.");
         }
@@ -125,6 +129,12 @@ final class Archive {
     }
 
     static State decodeState(byte[] bytes) throws IOException {
+        var state = decodeRows(bytes);
+        PeopleSplit.validateLinks(state.messages());
+        return state;
+    }
+
+    static State decodeRows(byte[] bytes) throws IOException {
         try (var input = new DataInputStream(new ByteArrayInputStream(bytes))) {
             int version = input.readInt();
             if (version < 1 || version > VERSION) throw new IOException("Unsupported archive version.");
@@ -143,7 +153,7 @@ final class Archive {
                 List<CategorySplit.Part> split = null;
                 if (version >= 4) {
                     int parts = input.readByte();
-                    if (parts < -1 || parts > Ledger.CATEGORIES.length) throw new IOException("Invalid split size.");
+                    if (parts < -1 || parts > 127) throw new IOException("Invalid split size.");
                     if (parts >= 0) {
                         split = new ArrayList<>(parts);
                         for (int part = 0; part < parts; part++) {
@@ -170,7 +180,6 @@ final class Archive {
                 }
             }
             if (input.read() != -1) throw new IOException("Unexpected data in the archive.");
-            PeopleSplit.validateLinks(messages);
             return new State(messages, deleted);
         }
     }

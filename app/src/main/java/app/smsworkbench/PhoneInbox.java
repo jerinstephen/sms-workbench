@@ -10,22 +10,24 @@ import java.util.Set;
 
 final class PhoneInbox {
     static List<Ledger.Message> read(ContentResolver resolver) throws IOException {
-        return read(resolver, Integer.MAX_VALUE, Collections.emptySet());
+        return read(resolver, Integer.MAX_VALUE, Collections.emptySet(),-1,null);
     }
 
     static List<Ledger.Message> latest(ContentResolver resolver, int limit, Set<String> deleted) throws IOException {
-        return read(resolver, limit, deleted);
+        return read(resolver, limit, deleted,-1,null);
     }
 
-    private static List<Ledger.Message> read(ContentResolver resolver, int limit, Set<String> deleted) throws IOException {
+    static List<Ledger.Message> read(ContentResolver resolver, int limit, Set<String> deleted,long afterId,long[] highest) throws IOException {
         String[] fields = {
-            Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE, Telephony.Sms.TYPE
+            Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE, Telephony.Sms.TYPE, Telephony.Sms._ID
         };
-        String selection = Telephony.Sms.TYPE + " IN (?, ?)";
+        String selection = Telephony.Sms.TYPE + (BuildConfig.FINANCE_ONLY ? " = ?" : " IN (?, ?)");
         String[] types = {
             Integer.toString(Telephony.Sms.MESSAGE_TYPE_INBOX),
             Integer.toString(Telephony.Sms.MESSAGE_TYPE_SENT)
         };
+        if (BuildConfig.FINANCE_ONLY) types = new String[]{types[0]};
+        if (afterId >= 0) { selection += " AND _id > ?"; types = java.util.Arrays.copyOf(types,types.length+1); types[types.length-1]=Long.toString(afterId); }
         var messages = new ArrayList<Ledger.Message>();
         // Query only after the user grants the app read access.
         try (var cursor = resolver.query(Telephony.Sms.CONTENT_URI, fields, selection, types,
@@ -33,11 +35,13 @@ final class PhoneInbox {
             if (cursor == null) throw new IOException("Android did not return an SMS inbox.");
             long estimatedBytes = 8;
             while (messages.size() < limit && cursor.moveToNext()) {
+                if (highest != null) highest[0]=Math.max(highest[0],cursor.getLong(4));
                 String body = cursor.getString(1);
                 if (body == null) continue;
                 String address = cursor.getString(0);
                 String sender = address == null ? "" : address;
                 var message = new Ledger.Message(sender, body, cursor.getLong(2), cursor.getInt(3), false);
+                if (BuildConfig.FINANCE_ONLY && !BankSmsScope.includes(message)) continue;
                 if (!deleted.isEmpty() && deleted.contains(CategoryReview.fingerprint(message))) continue;
                 estimatedBytes += 21L + 3L * (sender.length() + body.length());
                 if (messages.size() >= Archive.MAX_MESSAGES || estimatedBytes > 2L * Vault.LIMIT) {

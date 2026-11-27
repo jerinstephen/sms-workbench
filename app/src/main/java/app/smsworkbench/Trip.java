@@ -18,18 +18,24 @@ record Trip(String id, String name, LocalDate from, LocalDate through, ZoneId zo
     static final int MAX_TRAVELERS = PeopleSplit.MAX_PEOPLE;
 
     enum Method {
-        UPI("UPI"), CARD("Credit card"), UNKNOWN("Unknown"), CASH("Cash");
+        UPI("UPI"), CARD("Credit card"), UNKNOWN("Unknown"), CASH("Cash"), DEBIT_CARD("Debit card");
         final String label;
         Method(String label) { this.label = label; }
     }
 
-    record Choice(boolean excluded, Method method, String payer, List<String> participants, Map<String, Long> custom) {
+    record Choice(boolean excluded, Method method, String payer, List<String> participants, Map<String, Long> custom, boolean percentage) {
+        Choice(boolean excluded, Method method, String payer, List<String> participants, Map<String, Long> custom) {
+            this(excluded, method, payer, participants, custom, false);
+        }
         static final Choice DEFAULT = new Choice(false, null, YOU, Collections.emptyList(), Collections.emptyMap());
         Choice {
+            if (percentage && (custom.values().stream().anyMatch(v -> v < 0 || v > 10000)
+                    || custom.values().stream().mapToLong(Long::longValue).sum() != 10000))
+                throw new IllegalArgumentException("Selected percentages must total 100%.");
             participants = Collections.unmodifiableList(new ArrayList<>(participants));
             custom = Collections.unmodifiableMap(new LinkedHashMap<>(custom));
         }
-        Choice included(boolean included) { return new Choice(!included, method, payer, participants, custom); }
+        Choice included(boolean included) { return new Choice(!included, method, payer, participants, custom, percentage); }
     }
 
     record ManualExpense(String id, String vendor, long amount, Instant time, Method method) {
@@ -45,11 +51,11 @@ record Trip(String id, String name, LocalDate from, LocalDate through, ZoneId zo
             return new ManualExpense("manual:" + UUID.randomUUID(), vendor, amount, time, method);
         }
 
-        Entry entry() { return new Entry(id, vendor, vendor, amount, time, false, method, null); }
+        Entry entry() { return new Entry(id, vendor, vendor, amount, time, false, method, TripCategory.forVendor(vendor), null); }
     }
 
     record Entry(String id, String display, String reportName, long amount, Instant time, boolean received,
-                 Method method, String sms) {
+                 Method method, String category, String sms) {
         boolean isManual() { return sms == null; }
     }
     record Scan(List<Entry> entries, Map<String, Set<String>> duplicatePeers) {
@@ -64,17 +70,17 @@ record Trip(String id, String name, LocalDate from, LocalDate through, ZoneId zo
     }
     record Transfer(String from, String to, BigInteger amount) {}
     record Summary(BigInteger total, BigInteger purchases, BigInteger refunded, List<Entry> included, Map<Method, BigInteger> byMethod,
+                   Map<String, BigInteger> byCategory,
                    Map<String, Balance> balances, List<Transfer> transfers) {}
 
-    private record ParsedTime(Instant instant, boolean received) {}
+    record ParsedTime(Instant instant, boolean received) {}
     private record Candidate(Entry entry, String sender) {}
     private static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
     private static final Pattern MANUAL_ID = Pattern.compile("manual:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}");
-    private static final Pattern UPI = Pattern.compile("(?i)\\b(?:upi|vpa)\\b");
     private static final Pattern CARD = Pattern.compile("(?i)\\b(?:credit[ -]?card|cc ending|credit limit)\\b");
     private static final Pattern DATE_TIME = Pattern.compile(
         "(?i)\\bon\\s+(?:(\\d{4})-(\\d{2})-(\\d{2})|(\\d{2})[-/](\\d{2})[-/](\\d{2}(?:\\d{2})?))"
-        + "(?:\\s+at\\s+|[ T]+)(\\d{1,2}):(\\d{2})(?::(\\d{2}))?(?:\\s*(AM|PM))?(?![0-9:])");
+        + "(?:\\s+at\\s+|[ T:]+)(\\d{1,2}):(\\d{2})(?::(\\d{2}))?(?:\\s*(AM|PM))?(?![0-9:])");
     private static final Pattern REFERENCE = Pattern.compile(
         "(?i)\\b(?:upi(?:\\s+(?:ref(?:erence)?|rrn))|utr|rrn)\\s*[:#-]?\\s*([0-9]{10,22})\\b");
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.ENGLISH);
@@ -95,10 +101,7 @@ record Trip(String id, String name, LocalDate from, LocalDate through, ZoneId zo
         }
         for (var item : manual.entrySet()) {
             var expense = item.getValue();
-            var date = expense.time().atZone(zone).toLocalDate();
-            if (!item.getKey().equals(expense.id()) || date.isBefore(from) || date.isAfter(through)) {
-                throw new IllegalArgumentException("Choose a date within the trip.");
-            }
+            if (!item.getKey().equals(expense.id())) throw new IllegalArgumentException("Invalid manual expense.");
         }
         for (var item : choices.entrySet()) {
             Choice value = item.getValue();
@@ -111,6 +114,9 @@ record Trip(String id, String name, LocalDate from, LocalDate through, ZoneId zo
             }
         }
         if (!travelers.containsAll(extras.weights().keySet())) throw new IllegalArgumentException("Share defaults include an unknown traveler.");
+        for (String key : extras.categories().keySet()) {
+            if (!SHA256.matcher(key).matches() && !manual.containsKey(key)) throw new IllegalArgumentException("Invalid categorized expense.");
+        }
         for (var entry : extras.exchanges().entrySet()) {
             var expense = manual.get(entry.getKey());
             if (expense == null || expense.amount() != entry.getValue().paise()) throw new IllegalArgumentException("Foreign amount must match its INR settlement.");
@@ -148,14 +154,20 @@ record Trip(String id, String name, LocalDate from, LocalDate through, ZoneId zo
         return new Trip(id, name, from, through, zone, travelers, next, manual, reconciliation, extras);
     }
 
+    Trip withDates(LocalDate first, LocalDate last) {
+        return new Trip(id, name, first, last, zone, travelers, choices, manual, reconciliation, extras);
+    }
+
     Trip saveManual(ManualExpense expense) {
+        var date = day(expense.entry());
+        if (date.isBefore(from) || date.isAfter(through)) throw new IllegalArgumentException("Choose a date within the trip.");
         var items = new LinkedHashMap<>(manual);
         var previous = items.put(expense.id(), expense);
         var updatedChoices = new LinkedHashMap<>(choices);
         var selection = updatedChoices.get(expense.id());
         if (previous != null && selection != null) {
-            var custom = previous.amount() == expense.amount() ? selection.custom() : Collections.<String, Long>emptyMap();
-            updatedChoices.put(expense.id(), new Choice(selection.excluded(), null, selection.payer(), selection.participants(), custom));
+            var custom = selection.percentage() || previous.amount() == expense.amount() ? selection.custom() : Collections.<String, Long>emptyMap();
+            updatedChoices.put(expense.id(), new Choice(selection.excluded(), null, selection.payer(), selection.participants(), custom, selection.percentage()));
         }
         return new Trip(id, name, from, through, zone, travelers, updatedChoices, items, reconciliation,
             previous != null && previous.amount() != expense.amount() ? extras.exchange(expense.id(), null) : extras);
@@ -167,7 +179,7 @@ record Trip(String id, String name, LocalDate from, LocalDate through, ZoneId zo
         var updatedChoices = new LinkedHashMap<>(choices);
         updatedChoices.remove(id);
         return new Trip(this.id, name, from, through, zone, travelers, updatedChoices, items, reconciliation,
-            extras.equal(id, false).receipt(id, null).exchange(id, null));
+            extras.equal(id, false).receipt(id, null).exchange(id, null).category(id, null));
     }
 
     Trip reconciled(TripReconciliation next) {
@@ -184,6 +196,7 @@ record Trip(String id, String name, LocalDate from, LocalDate through, ZoneId zo
 
     Choice choice(Entry item) { return choices.getOrDefault(item.id(), Choice.DEFAULT); }
     Method method(Entry item) { return choice(item).method() == null ? item.method() : choice(item).method(); }
+    String category(Entry item) { return extras.categories().getOrDefault(item.id(), item.category()); }
     String dateRange() { return DATE.format(from) + " – " + DATE.format(through); }
     LocalDate day(Entry entry) { return entry.time().atZone(zone).toLocalDate(); }
 
@@ -215,7 +228,8 @@ record Trip(String id, String name, LocalDate from, LocalDate through, ZoneId zo
             if (display.isEmpty()) display = "Unknown sender";
             String reportName = merchant.isEmpty() && !display.matches("[A-Za-z][A-Za-z _-]{1,31}") ? "SMS expense" : display;
             var source = classify(message.body);
-            var entry = new Entry(id, display, reportName, paise, parsed.instant(), parsed.received(), source, message.body);
+            var entry = new Entry(id, display, reportName, paise, parsed.instant(), parsed.received(), source,
+                TripCategory.forSms(message, merchant), message.body);
             entries.add(entry);
             var reference = REFERENCE.matcher(message.body);
             if (reference.find()) {
@@ -241,7 +255,9 @@ record Trip(String id, String name, LocalDate from, LocalDate through, ZoneId zo
                 }
             }
         }
-        manual.values().forEach(expense -> entries.add(expense.entry()));
+        for (var expense : manual.values()) {
+            if (!expense.time().isBefore(start) && expense.time().isBefore(end)) entries.add(expense.entry());
+        }
         entries.sort(Comparator.comparing(Entry::time).reversed().thenComparing(Entry::id));
         return new Scan(entries, possible);
     }
@@ -254,12 +270,13 @@ record Trip(String id, String name, LocalDate from, LocalDate through, ZoneId zo
     }
 
     static Method classify(String body) {
-        if (UPI.matcher(body).find()) return Method.UPI;
+        if (FinanceSms.isUpi(body)) return Method.UPI;
+        if (CardAccounts.isDebitCard(body)) return Method.DEBIT_CARD;
         if (CARD.matcher(body).find()) return Method.CARD;
         return Method.UNKNOWN;
     }
 
-    private static ParsedTime time(Ledger.Message item, ZoneId zone) {
+    static ParsedTime time(Ledger.Message item, ZoneId zone) {
         var matcher = DATE_TIME.matcher(item.body);
         if (matcher.find()) {
             try {
@@ -286,8 +303,9 @@ record Trip(String id, String name, LocalDate from, LocalDate through, ZoneId zo
     Map<String, Long> shares(Entry item, Choice choice) {
         List<String> use = choice.participants().isEmpty() ? travelers : choice.participants();
         var result = new LinkedHashMap<String, Long>();
-        if (choice.custom().isEmpty()) {
-            long[] amounts = PeopleSplit.apportioned(item.amount(), extras.weights(item.id(), use));
+        if (choice.custom().isEmpty() || choice.percentage()) {
+            long[] weights = choice.percentage() ? use.stream().mapToLong(choice.custom()::get).toArray() : extras.weights(item.id(), use);
+            long[] amounts = PeopleSplit.apportioned(item.amount(), weights);
             for (int i = 0; i < use.size(); i++) result.put(use.get(i), amounts[i]);
         } else {
             long left = item.amount();
@@ -307,6 +325,7 @@ record Trip(String id, String name, LocalDate from, LocalDate through, ZoneId zo
         var paid = zeros();
         var shares = zeros();
         var methods = new EnumMap<Method, BigInteger>(Method.class);
+        var categories = new LinkedHashMap<String, BigInteger>();
         BigInteger total = BigInteger.ZERO;
         BigInteger purchases = BigInteger.ZERO;
         var settled = zeros();
@@ -324,6 +343,7 @@ record Trip(String id, String name, LocalDate from, LocalDate through, ZoneId zo
             var amount = BigInteger.valueOf(net);
             total = total.add(amount);
             methods.merge(method(entry), amount, BigInteger::add);
+            categories.merge(category(entry), amount, BigInteger::add);
             paid.merge(choice.payer(), amount, BigInteger::add);
             var original = shares(entry, choice);
             long[] weights = original.values().stream().mapToLong(Long::longValue).toArray();
@@ -333,7 +353,10 @@ record Trip(String id, String name, LocalDate from, LocalDate through, ZoneId zo
         }
         var balances = new LinkedHashMap<String, Balance>();
         for (String traveler : travelers) balances.put(traveler, new Balance(paid.get(traveler), shares.get(traveler), settled.get(traveler)));
-        return new Summary(total, purchases, purchases.subtract(total), included, methods, balances, transfers(balances));
+        var sortedCategories = new LinkedHashMap<String, BigInteger>();
+        categories.entrySet().stream().sorted(Map.Entry.<String, BigInteger>comparingByValue().reversed()
+            .thenComparing(Map.Entry.comparingByKey())).forEach(entry -> sortedCategories.put(entry.getKey(), entry.getValue()));
+        return new Summary(total, purchases, purchases.subtract(total), included, methods, sortedCategories, balances, transfers(balances));
     }
 
     private Map<String, BigInteger> zeros() {
@@ -365,17 +388,42 @@ record Trip(String id, String name, LocalDate from, LocalDate through, ZoneId zo
         return result;
     }
 
-    String report(Summary summary) {
+    List<String> reportShares(Entry item) {
+        var selection = choice(item);
+        var participants = selection.participants().isEmpty() ? travelers : selection.participants();
+        long[] weights = selection.custom().isEmpty() ? extras.weights(item.id(), participants)
+            : participants.stream().mapToLong(selection.custom()::get).toArray();
+        boolean equal = Arrays.stream(weights).allMatch(weight -> weight == weights[0]);
+        if (equal && participants.size() == travelers.size()) return Collections.emptyList();
+        var percentages = PeopleSplit.apportioned(10000, weights);
+        var labels = new ArrayList<String>();
+        for (int i = 0; i < participants.size(); i++) {
+            String percent = BigDecimal.valueOf(percentages[i], 2).stripTrailingZeros().toPlainString();
+            labels.add(reportTraveler(participants.get(i)) + " " + percent + "%");
+        }
+        return labels;
+    }
+
+    String report(Summary summary) { return report(summary, DailyLedger.EMPTY); }
+
+    String report(Summary summary, DailyLedger catalog) {
         var text = new StringBuilder(name).append("\n").append(dateRange()).append(" (").append(zone).append(")\n")
             .append("SMS-detected expenses and manual entries · Unrecorded payments may be missing.\n\n")
             .append(summary.included().size()).append(" included expenses · ").append(money(summary.total())).append("\n");
-        summary.included().forEach(item -> text.append("\n").append(timestamp(item)).append(" | ").append(item.reportName())
-            .append(" | ").append(method(item).label).append(" | ").append(money(item.amount()))
+        summary.included().forEach(item -> {
+            text.append("\n").append(timestamp(item)).append(" | ").append(item.reportName())
+            .append(" | ").append(catalog.displayName(category(item))).append(" | ").append(method(item).label).append(" | ").append(money(netAmount(item)))
             .append(item.isManual() ? " | Manual" : "")
-            .append(extras.exchanges().containsKey(item.id()) ? " | " + extras.exchanges().get(item.id()).label() : ""));
+            .append(extras.exchanges().containsKey(item.id()) ? " | " + extras.exchanges().get(item.id()).label() : "");
+            var shares = reportShares(item);
+            if (!shares.isEmpty()) text.append("\n  Split: ").append(String.join(" · ", shares));
+        });
         text.append("\n\nPurchases ").append(money(summary.purchases())).append(" · Refunds ")
             .append(money(summary.refunded())).append(" · Net spending ").append(money(summary.total()));
         text.append("\nSettlement currency INR");
+        text.append("\n\nNet spending by category");
+        if (summary.byCategory().isEmpty()) text.append("\nNo included expenses");
+        summary.byCategory().forEach((category, amount) -> text.append("\n").append(catalog.displayName(category)).append(": ").append(money(amount)));
         text.append("\n\nNet payment totals");
         for (var method : Method.values()) {
             text.append("\n").append(method.label).append(": ").append(money(summary.byMethod().getOrDefault(method, BigInteger.ZERO)));
@@ -397,7 +445,7 @@ record Trip(String id, String name, LocalDate from, LocalDate through, ZoneId zo
         return text.toString();
     }
 
-    private String reportTraveler(String name) { return YOU.equals(name) ? "Trip organizer" : name; }
+    String reportTraveler(String name) { return YOU.equals(name) ? "Trip organizer" : name; }
 
     static String money(long paise) { return money(BigInteger.valueOf(paise)); }
     static String money(BigInteger paise) {

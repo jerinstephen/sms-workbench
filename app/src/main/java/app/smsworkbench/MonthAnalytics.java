@@ -10,6 +10,7 @@ import java.util.regex.Pattern;
 
 final class MonthAnalytics {
     static final class Flow {
+        BigDecimal bankIn = BigDecimal.ZERO, bankOut = BigDecimal.ZERO;
         BigDecimal incoming = BigDecimal.ZERO;
         BigDecimal income = BigDecimal.ZERO;
 
@@ -27,7 +28,10 @@ final class MonthAnalytics {
     final Flow[] weeks = {new Flow(), new Flow(), new Flow(), new Flow(), new Flow()};
     final Map<String, Integer> inboxCounts = new TreeMap<>();
     final Map<String, BigDecimal> incomingSources = new TreeMap<>();
-    int messages;
+    final Map<Integer, BigDecimal> expenseByDay = new TreeMap<>();
+    record Movement(Ledger.Message message, String creditCategory, BigDecimal amount) {}
+    final Map<Integer, java.util.List<Movement>> movementsByDay = new TreeMap<>();
+    int messages, incomeCount, expenseCount;
 
     static Map<YearMonth, MonthAnalytics> index(Iterable<Ledger.Message> messages, ZoneId zone) {
         return index(messages, zone, FinanceAdjustments.EMPTY);
@@ -43,16 +47,28 @@ final class MonthAnalytics {
             boolean repayment = !matched.isEmpty() && item.transaction() != null
                 && item.transaction().kind == FinanceSms.Kind.CREDIT && matched.contains(CategoryReview.fingerprint(item));
             boolean includeCredit = !repayment || counted.add(CategoryReview.fingerprint(item));
-            result.computeIfAbsent(YearMonth.from(date), key -> new MonthAnalytics())
-                .add(item, (date.getDayOfMonth() - 1) / 7, repayment, includeCredit, adjustments.expense(item));
+            if (!adjustments.duplicates().isEmpty() && adjustments.duplicates().contains(item.fingerprint())) continue;
+            var stats = result.computeIfAbsent(YearMonth.from(date), key -> new MonthAnalytics());
+            stats.add(item, date.getDayOfMonth(), repayment, includeCredit, adjustments.expense(item));
+            var tx = item.transaction();
+            if (tx != null && !BankBalances.accountLabel(item).isEmpty()
+                    && !adjustments.duplicates().contains(CategoryReview.fingerprint(item))) {
+                var movement = BankBalances.signedAmount(tx, item.body);
+                if (movement != null && movement.signum() < 0) stats.total.bankOut = stats.total.bankOut.subtract(movement);
+                else if (movement != null) stats.total.bankIn = stats.total.bankIn.add(movement);
+            }
         }
         return result;
     }
 
-    private void add(Ledger.Message item, int week, boolean repayment, boolean includeCredit, BigDecimal expense) {
+    private void add(Ledger.Message item, int day, boolean repayment, boolean includeCredit, BigDecimal expense) {
+        int week = (day - 1) / 7;
         messages++;
         inboxCounts.merge(Ledger.label(item), 1, Integer::sum);
-        if (expense != null) {
+        if (expense != null && expense.signum() > 0) {
+            movementsByDay.computeIfAbsent(day, key -> new java.util.ArrayList<>()).add(new Movement(item, null, expense));
+            expenseCount++;
+            expenseByDay.merge(day, expense, BigDecimal::add);
             total.expenses = total.expenses.add(expense);
             weeks[week].expenses = weeks[week].expenses.add(expense);
         }
@@ -61,11 +77,13 @@ final class MonthAnalytics {
         total.incoming = total.incoming.add(parsed.amount);
         weeks[week].incoming = weeks[week].incoming.add(parsed.amount);
         String type = repayment ? "Repayments" : source(item.body);
+        movementsByDay.computeIfAbsent(day, key -> new java.util.ArrayList<>()).add(new Movement(item, type, parsed.amount));
         incomingSources.merge(type, parsed.amount, BigDecimal::add);
         if (repayment) {
             total.repayments = total.repayments.add(parsed.amount);
             weeks[week].repayments = weeks[week].repayments.add(parsed.amount);
         } else if (!"Unclassified credits".equals(type)) {
+            incomeCount++;
             total.income = total.income.add(parsed.amount);
             weeks[week].income = weeks[week].income.add(parsed.amount);
         }
@@ -73,7 +91,7 @@ final class MonthAnalytics {
 
     static boolean isUnclassifiedCredit(Ledger.Message item) { return "Unclassified credits".equals(source(item.body)); }
 
-    private static String source(String body) {
+    static String source(String body) {
         if (SALARY.matcher(body).find()) return "Salary";
         if (INTEREST.matcher(body).find()) return "Interest or dividend";
         if (PENSION.matcher(body).find()) return "Pension";

@@ -1,16 +1,58 @@
 plugins { id 'com.android.application' version '8.9.2' }
 android {
     namespace 'app.smsworkbench'
-    compileSdk 35
+    compileSdk 36
     defaultConfig {
         applicationId 'app.smsworkbench.reports'
         minSdk 26
         targetSdk 35
-        versionCode 19
-        versionName '0.16.0'
+        versionCode 89
+        versionName '0.29.23'
+    }
+    buildFeatures { buildConfig true }
+    flavorDimensions 'distribution'
+    def playPackage = providers.gradleProperty('playApplicationId').orElse('app.smsworkbench.reports.play').get()
+    def policyUrl = providers.gradleProperty('privacyPolicyUrl').orElse('').get()
+    if (policyUrl && !(policyUrl ==~ /https:\/\/[A-Za-z0-9._~:\/?#@!$&()*+,;=%-]+/)) {
+        throw new GradleException('privacyPolicyUrl must be an HTTPS URL.')
+    }
+    defaultConfig {
+        buildConfigField 'String', 'PRIVACY_POLICY_URL', '"' + policyUrl + '"'
+    }
+    def verifier = providers.gradleProperty('proVerifierUrl').orElse('').get()
+    if (verifier && !(verifier ==~ /https:\/\/[A-Za-z0-9.-]+(\/[A-Za-z0-9_-]+)*\/?/)) throw new GradleException("Invalid verifier URL")
+    defaultConfig { buildConfigField 'String', 'PRO_VERIFY_URL', '"' + verifier + '"' }
+    sourceSets { play.java.srcDir 'src/store/java'; playManual.java.srcDir 'src/store/java' }
+    productFlavors {
+        sideload {
+            dimension 'distribution'
+            buildConfigField 'boolean', 'FINANCE_ONLY', 'false'
+            buildConfigField 'boolean', 'PHONE_SMS', 'true'
+        }
+        play {
+            dimension 'distribution'
+            applicationId playPackage
+            targetSdk 36
+            buildConfigField 'boolean', 'FINANCE_ONLY', 'true'
+            buildConfigField 'boolean', 'PHONE_SMS', 'true'
+        }
+        playManual {
+            dimension 'distribution'
+            applicationId playPackage
+            targetSdk 36
+            buildConfigField 'boolean', 'FINANCE_ONLY', 'true'
+            buildConfigField 'boolean', 'PHONE_SMS', 'false'
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+}
+
+dependencies {
+    playImplementation 'com.android.billingclient:billing:8.3.0'
+    playManualImplementation 'com.android.billingclient:billing:8.3.0'
+    implementation 'androidx.room:room-runtime:2.6.1'
+    annotationProcessor 'androidx.room:room-compiler:2.6.1'
 }
