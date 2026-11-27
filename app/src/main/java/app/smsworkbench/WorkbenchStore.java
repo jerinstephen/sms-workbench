@@ -58,7 +58,7 @@ final class WorkbenchStore {
         if (cached != null) return cached;
         if (!db.parts().exists("order")) {
             var legacy = readLegacy();
-            db.runInTransaction(() -> {
+            return cached = db.runInTransaction(() -> {
                 writeSections(null, legacy);
                 var recovered = readDatabase();
                 if (!equivalent(legacy, recovered))
@@ -250,7 +250,7 @@ final class WorkbenchStore {
                 var legacy = Archive.decodeState(db.get("inbox"));
                 writeInboxRows(null,legacy);
                 var checked = readInboxRows();
-                if (!Arrays.equals(Archive.encode(legacy),Archive.encode(checked))) throw new IOException("SMS migration failed");
+                if (!sameInbox(legacy, checked)) throw new IOException("SMS migration failed");
                 db.parts().remove("inbox");
                 return checked;
             });
@@ -297,8 +297,19 @@ final class WorkbenchStore {
 
     private static Trip base(Trip trip) { return compose(trip, Collections.emptyMap(), Collections.emptyMap()); }
 
+    private static boolean sameInbox(Archive.State a, Archive.State b) throws IOException {
+        if (!a.deleted().equals(b.deleted()) || a.messages().size() != b.messages().size()) return false;
+        PeopleSplit.validateLinks(b.messages());
+        for (int i = 0; i < a.messages().size(); i++) {
+            var x = new Archive.State(Collections.singletonList(a.messages().get(i)), Collections.emptySet());
+            var y = new Archive.State(Collections.singletonList(b.messages().get(i)), Collections.emptySet());
+            if (!Arrays.equals(Archive.encodeRows(x), Archive.encodeRows(y))) return false;
+        }
+        return true;
+    }
+
     private static boolean equivalent(WorkbenchData a, WorkbenchData b) throws IOException {
-        if (!Arrays.equals(Archive.encode(a.inbox()), Archive.encode(b.inbox())) ||
+        if (!sameInbox(a.inbox(), b.inbox()) ||
             !Arrays.equals(a.daily().encode(), b.daily().encode()) || a.trips().size() != b.trips().size()) return false;
         for (int i = 0; i < a.trips().size(); i++) {
             Trip x = a.trips().get(i), y = b.trips().get(i);

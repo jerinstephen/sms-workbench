@@ -153,13 +153,16 @@ public final class MainActivity extends GateActivity {
     private int progressPercent = -1;
     private String postedStage = "";
     private int postedPercent = -1;
+    private long stageStart;
+    private final Runnable progressTick = this::displaySmsProgress;
     private void reportSmsProgress(String stage,int done,int total) {
-        int percent = total == 0 ? 0 : (int)(100L * done / total);
+        int percent = total <= 0 ? -1 : (int)(100L * done / total);
         if (stage.equals(postedStage) && percent == postedPercent) return;
         postedStage = stage;
         postedPercent = percent;
         runOnUiThread(() -> {
             if (isDestroyed()) return;
+            if (!stage.equals(progressStage)) stageStart = android.os.SystemClock.elapsedRealtime();
             progressStage = stage;
             progressPercent = percent;
             displaySmsProgress();
@@ -172,7 +175,16 @@ public final class MainActivity extends GateActivity {
         smsStatus.setVisibility(show ? View.VISIBLE : View.GONE);
         smsBar.setIndeterminate(progressPercent < 0);
         smsBar.setProgress(progressPercent);
-        smsStatus.setText(progressStage + (progressPercent < 0 ? "" : " · "+progressPercent+"%"));
+        mainHandler.removeCallbacks(progressTick);
+        if (!show) return;
+        long seconds = (android.os.SystemClock.elapsedRealtime() - stageStart) / 1000;
+        String timing = "Estimating · " + seconds + "s elapsed";
+        if (progressPercent > 0 && progressPercent < 100 && seconds > 0) {
+            long left = Math.max(1, Math.round(seconds * (100.0 - progressPercent) / progressPercent));
+            timing = "About " + (left < 60 ? left + "s" : ((left + 59) / 60) + " min") + " left in this step";
+        } else if (progressPercent == 100) timing = "Finishing step";
+        smsStatus.setText(progressStage + (progressPercent < 0 ? "" : " · "+progressPercent+"%") + "\n" + timing);
+        mainHandler.postDelayed(progressTick, 1000);
     }
     private void finishSmsProgress() {
         progressStage = postedStage = "";
@@ -180,10 +192,15 @@ public final class MainActivity extends GateActivity {
         displaySmsProgress();
     }
     private void loadSavedSms() {
+        stageStart = android.os.SystemClock.elapsedRealtime();
         progressStage = "Opening SMS database";
         progressPercent = -1;
         displaySmsProgress();
-        run(() -> new InboxData(store.read()), result -> {
+        run(() -> {
+            var saved = store.read();
+            reportSmsProgress("Preparing spending summaries",0,0);
+            return new InboxData(saved);
+        }, result -> {
             setInbox(result);
             archiveReady = true;
             render();
@@ -4812,7 +4829,7 @@ public final class MainActivity extends GateActivity {
         });
     }
 
-    @Override protected void onDestroy() { worker.shutdown(); super.onDestroy(); }
+    @Override protected void onDestroy() { mainHandler.removeCallbacks(progressTick); worker.shutdown(); super.onDestroy(); }
 
     private LinearLayout column() {
         LinearLayout layout = new LinearLayout(this);
