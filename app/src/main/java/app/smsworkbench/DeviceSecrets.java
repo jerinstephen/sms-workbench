@@ -43,16 +43,22 @@ final class DeviceSecrets {
         return cipher.doFinal(value, HEADER.length + IV_LENGTH, value.length - HEADER.length - IV_LENGTH);
     }
 
+    private static final java.util.Map<String,SecretKey> keys = new java.util.HashMap<>();
+
     private static synchronized SecretKey key(String alias, boolean create) throws Exception {
+        var cached = keys.get(alias);
+        if (cached != null) return cached;
         var store = KeyStore.getInstance("AndroidKeyStore");
         store.load(null);
         var key = store.getKey(alias, null);
-        if (key instanceof SecretKey) return (SecretKey) key;
+        if (key instanceof SecretKey secret) { keys.put(alias,secret); return secret; }
         if (!create) throw new GeneralSecurityException("Device encryption key is unavailable.");
         var generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
         generator.init(new KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setKeySize(256).build());
-        return generator.generateKey();
+        var generated = generator.generateKey();
+        keys.put(alias,generated);
+        return generated;
     }
 }

@@ -20,6 +20,8 @@ final class WorkbenchStore {
     boolean tripHadCurrentSnapshot;
     private long savedGeneration = -1;
     private WorkbenchData savedTripData;
+    interface Progress { void report(String stage,int done,int total); }
+    Progress progress = (stage,done,total) -> {};
     private final Context context;
     private final WorkbenchDatabase db;
     private final AtomicFile inbox;
@@ -106,7 +108,7 @@ final class WorkbenchStore {
             var prefs = context.getSharedPreferences("phone_sms",Context.MODE_PRIVATE);
             long last = prefs.getLong("last_provider_id",-1);
             long[] highest = {last};
-            var latest = PhoneInbox.read(context.getContentResolver(),Integer.MAX_VALUE,data.inbox().deleted(),last,highest);
+            var latest = PhoneInbox.read(context.getContentResolver(),Integer.MAX_VALUE,data.inbox().deleted(),last,highest,progress);
             if (highest[0] == last) return data;
             var result = latest.isEmpty() ? data : mergeIncoming(latest);
             prefs.edit().putLong("last_provider_id",highest[0]).apply();
@@ -228,10 +230,12 @@ final class WorkbenchStore {
         var bytes = new ByteArrayOutputStream();
         try (var index = new DataOutputStream(bytes)) {
             index.writeInt(next.messages().size());
+            int completed = 0;
             for (var m : next.messages()) {
                 String id = m.fingerprint();
                 index.writeUTF(id);
                 if (prior.remove(id) != m) db.put("sms:" + id, Archive.encodeRows(new Archive.State(Collections.singletonList(m),Collections.emptySet())));
+                progress.report("Saving SMS",++completed,next.messages().size());
             }
         }
         for (String id : prior.keySet()) db.parts().remove("sms:" + id);
@@ -253,6 +257,7 @@ final class WorkbenchStore {
         }
         var byId = new HashMap<String,Ledger.Message>();
         try (var cursor = db.parts().smsChunks()) {
+            int count = cursor.getCount();
             boolean more = cursor.moveToFirst();
             while (more) {
                 String owner = cursor.getString(0);
@@ -262,6 +267,7 @@ final class WorkbenchStore {
                     more = cursor.moveToNext();
                 } while (more && owner.equals(cursor.getString(0)));
                 var clear = DeviceSecrets.decrypt(DeviceSecrets.INBOX_KEY,bytes.toByteArray());
+                progress.report("Loading saved SMS",Math.min(count,cursor.getPosition()),count);
                 byId.put(owner.substring(4),Archive.decodeRows(clear).messages().get(0));
             }
         }
