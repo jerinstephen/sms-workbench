@@ -51,6 +51,6 @@ jobs:
           profile: pixel_2
           script: |
             adb install app/build/outputs/apk/sideload/debug/app-sideload-debug.apk
-            python3 checks/check_device_sync.py
+            python3 checks/device_sync.py
             adb shell pm clear app.smsworkbench.reports
             python3 checks/smoke_android.py
