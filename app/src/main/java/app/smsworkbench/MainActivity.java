@@ -1353,11 +1353,6 @@ public final class MainActivity extends GateActivity {
 
     private void homeScreen() {
         if (!archiveReady) { loadingCards(); return; }
-        var payday = card(content, DEEP);
-        text(payday, "Safe to spend until payday", 16, ON_DEEP, true);
-        text(payday, PaydayWidget.allowance(daily, messages, adjustments, LocalDate.now(zone), zone), 23, ON_DEEP, true);
-        button(payday, "Edit payday plan", this::paydayPlan);
-        button(payday, "Add home screen widget", () -> addSpendingWidget(PaydayWidget.class, R.string.payday_label));
         var hero = card(content, DEEP);
         var heading = new LinearLayout(this);
         heading.setGravity(Gravity.CENTER_VERTICAL);
@@ -1416,7 +1411,16 @@ public final class MainActivity extends GateActivity {
                 12, MUTED, false);
         }
         var totals = spendingByMonth.getOrDefault(month, Collections.emptyMap());
-        if (!totals.isEmpty()) categoryChart(new SpendingReport(month, totals, null, messages, zone, adjustments));
+        if (!totals.isEmpty()) {
+            var report = new SpendingReport(month, totals, null, messages, zone, adjustments);
+            categoryChart(report);
+            if (totals.containsKey("Other") || totals.containsKey("Payments")) button(content, "Review uncategorized spending", this::spendingReview);
+        }
+        var payday = card(content, DEEP);
+        text(payday, "Safe to spend until payday", 16, ON_DEEP, true);
+        text(payday, PaydayWidget.allowance(daily, messages, adjustments, LocalDate.now(zone), zone), 23, ON_DEEP, true);
+        button(payday, "Edit payday plan", this::paydayPlan);
+        button(payday, "Add home screen widget", () -> addSpendingWidget(PaydayWidget.class, R.string.payday_label));
     }
 
     private SharedPreferences supportPreferences() {
