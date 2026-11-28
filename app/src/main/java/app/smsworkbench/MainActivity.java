@@ -148,7 +148,9 @@ public final class MainActivity extends GateActivity {
     }
 
     private ProgressBar smsBar;
-    private TextView smsStatus;
+    private TextView smsStatus, smsDetail;
+    private int progressDone, progressTotal;
+    private long lastSample;
     private String progressStage = "";
     private int progressPercent = -1;
     private String postedStage = "";
@@ -164,6 +166,9 @@ public final class MainActivity extends GateActivity {
         runOnUiThread(() -> {
             if (isDestroyed()) return;
             if (!stage.equals(progressStage)) stageStart = android.os.SystemClock.elapsedRealtime();
+            lastSample = android.os.SystemClock.elapsedRealtime();
+            progressDone = done;
+            progressTotal = total;
             progressStage = stage;
             progressPercent = percent;
             displaySmsProgress();
@@ -177,14 +182,23 @@ public final class MainActivity extends GateActivity {
         smsBar.setIndeterminate(progressPercent < 0);
         smsBar.setProgress(progressPercent);
         mainHandler.removeCallbacks(progressTick);
-        if (!show) return;
-        long seconds = (android.os.SystemClock.elapsedRealtime() - stageStart) / 1000;
-        String timing = "Estimating · " + seconds + "s elapsed";
-        if (progressPercent > 0 && progressPercent < 100 && seconds > 0) {
-            long left = Math.max(1, Math.round(seconds * (100.0 - progressPercent) / progressPercent));
-            timing = "About " + (left < 60 ? left + "s" : ((left + 59) / 60) + " min") + " left in this step";
-        } else if (progressPercent == 100) timing = "Finishing step";
-        smsStatus.setText(progressStage + (progressPercent < 0 ? "" : " · "+progressPercent+"%") + "\n" + timing);
+        if (!show) { smsDetail.setVisibility(View.GONE); return; }
+        long now = android.os.SystemClock.elapsedRealtime();
+        long elapsed = (now - stageStart) / 1000;
+        long measured = lastSample - stageStart;
+        String heading = progressStage;
+        String detail = "Time estimate available once progress is measured";
+        if (progressPercent >= 0 && progressTotal > 0) {
+            detail = String.format(Locale.getDefault(), "%s · %,d of %,d · %d%%", progressStage, progressDone, progressTotal, progressPercent);
+            if (progressDone >= progressTotal) heading = "Finishing this step";
+            else if (progressDone > 0 && measured >= 1000 && now - lastSample < 15000) {
+                long left = Math.max(1L, Math.round(measured / 1000.0 * (progressTotal - progressDone) / progressDone));
+                heading = "About " + (left < 60 ? left + "s" : (left + 59) / 60 + " min") + " left in this step";
+            }
+        }
+        smsStatus.setText(heading);
+        smsDetail.setVisibility(View.VISIBLE);
+        smsDetail.setText(detail + "  ·  " + elapsed + "s elapsed");
         mainHandler.postDelayed(progressTick, 1000);
     }
     private void finishSmsProgress() {
@@ -336,17 +350,25 @@ public final class MainActivity extends GateActivity {
             center.setGravity(Gravity.CENTER_VERTICAL);
             center.setPadding(dp(20),dp(24),dp(20),dp(24));
             scroll.addView(center);
+            text(center, "SMS Workbench", 16, PINE, true);
+            text(center, "Preparing your inbox", 30, INK, true);
             progressHost = card(center,SURFACE);
-            boolean openedBefore = getPreferences(MODE_PRIVATE).getBoolean("opened_inbox",false);
-            text(progressHost,importingFirstInbox ? "Importing your SMS" : openedBefore ?
-                "Opening your inbox" : "Setting up your inbox",26,INK,true);
-            text(progressHost,"Your messages are processed on this device.",15,MUTED,false);
             currentScroll = null;
         }
-        smsStatus = text(progressHost,"",setup ? 16 : 13,MUTED,true);
-        smsStatus.setPadding(dp(16),dp(4),dp(16),0);
+        smsStatus = text(progressHost,"",setup ? 22 : 14,INK,true);
         smsBar = new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
-        progressHost.addView(smsBar,new LinearLayout.LayoutParams(-1,dp(6)));
+        smsBar.setProgressTintList(ColorStateList.valueOf(PINE));
+        smsBar.setIndeterminateTintList(ColorStateList.valueOf(PINE));
+        progressHost.addView(smsBar,new LinearLayout.LayoutParams(-1,dp(8)));
+        smsDetail = text(progressHost,"",14,MUTED,false);
+        if (setup) {
+            var center = (LinearLayout) progressHost.getParent();
+            button(center, "Continue in background", () -> {
+                if (BuildConfig.PHONE_SMS && PhoneSmsConsent.canRead(this)) SmsSyncJob.enqueue(this,true);
+                moveTaskToBack(true);
+            });
+            text(center, "Messages stay on this device", 13, MUTED, false);
+        }
         displaySmsProgress();
         if (setup) return;
 
