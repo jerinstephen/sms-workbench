@@ -1474,7 +1474,7 @@ public final class MainActivity extends GateActivity {
         }
         var payday = card(content, DEEP);
         text(payday, "Safe to spend until payday", 16, ON_DEEP, true);
-        text(payday, PaydayWidget.allowance(daily, messages, adjustments, LocalDate.now(zone), zone), 23, ON_DEEP, true);
+        text(payday, PaydayWidget.allowance(daily, messages, adjustments, LocalDate.now(zone), zone, bankBalances), 23, ON_DEEP, true);
         button(payday, "Edit payday plan", this::paydayPlan);
         button(payday, "Add home screen widget", () -> addSpendingWidget(PaydayWidget.class, R.string.payday_label));
     }
@@ -2005,6 +2005,10 @@ public final class MainActivity extends GateActivity {
         var target = planInput(panel,"Savings to protect ₹",daily.get("payday:goal"),numeric);
         var bills = planInput(panel,"Other confirmed bills before payday ₹",daily.get("payday:bills"),numeric);
         var date = planInput(panel,"Payday override YYYY-MM-DD (blank for salary estimate)",daily.get("payday:date"),InputType.TYPE_CLASS_DATETIME);
+        var detected = PaydayWidget.detectedBalance(messages, zone, bankBalances);
+        var predicted = PaydayWidget.predictedPayday(messages, LocalDate.now(zone), zone);
+        text(panel, "Detected balance: " + (detected == null ? "Unavailable" : money(detected))
+            + " · Estimated payday: " + (predicted == null ? "Insufficient salary history" : predicted), 14, MUTED, false);
         var confirmed = new LinkedHashMap<String,CheckBox>();
         for (var m : messages) {
             var bill = DueReminder.from(m,daily);
