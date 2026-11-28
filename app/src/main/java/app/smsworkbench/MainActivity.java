@@ -148,7 +148,9 @@ public final class MainActivity extends GateActivity {
     }
 
     private ProgressBar smsBar;
-    private TextView smsStatus;
+    private TextView smsStatus, smsDetail;
+    private int progressDone, progressTotal;
+    private long lastSample;
     private String progressStage = "";
     private int progressPercent = -1;
     private String postedStage = "";
@@ -164,6 +166,9 @@ public final class MainActivity extends GateActivity {
         runOnUiThread(() -> {
             if (isDestroyed()) return;
             if (!stage.equals(progressStage)) stageStart = android.os.SystemClock.elapsedRealtime();
+            lastSample = android.os.SystemClock.elapsedRealtime();
+            progressDone = done;
+            progressTotal = total;
             progressStage = stage;
             progressPercent = percent;
             displaySmsProgress();
@@ -177,14 +182,23 @@ public final class MainActivity extends GateActivity {
         smsBar.setIndeterminate(progressPercent < 0);
         smsBar.setProgress(progressPercent);
         mainHandler.removeCallbacks(progressTick);
-        if (!show) return;
-        long seconds = (android.os.SystemClock.elapsedRealtime() - stageStart) / 1000;
-        String timing = "Estimating · " + seconds + "s elapsed";
-        if (progressPercent > 0 && progressPercent < 100 && seconds > 0) {
-            long left = Math.max(1, Math.round(seconds * (100.0 - progressPercent) / progressPercent));
-            timing = "About " + (left < 60 ? left + "s" : ((left + 59) / 60) + " min") + " left in this step";
-        } else if (progressPercent == 100) timing = "Finishing step";
-        smsStatus.setText(progressStage + (progressPercent < 0 ? "" : " · "+progressPercent+"%") + "\n" + timing);
+        if (!show) { smsDetail.setVisibility(View.GONE); return; }
+        long now = android.os.SystemClock.elapsedRealtime();
+        long elapsed = (now - stageStart) / 1000;
+        long measured = lastSample - stageStart;
+        String heading = progressStage;
+        String detail = "Time estimate available once progress is measured";
+        if (progressPercent >= 0 && progressTotal > 0) {
+            detail = String.format(Locale.getDefault(), "%s · %,d of %,d · %d%%", progressStage, progressDone, progressTotal, progressPercent);
+            if (progressDone >= progressTotal) heading = "Finishing this step";
+            else if (progressDone > 0 && measured >= 1000 && now - lastSample < 15000) {
+                long left = Math.max(1L, Math.round(measured / 1000.0 * (progressTotal - progressDone) / progressDone));
+                heading = "About " + (left < 60 ? left + "s" : (left + 59) / 60 + " min") + " left in this step";
+            }
+        }
+        smsStatus.setText(heading);
+        smsDetail.setVisibility(View.VISIBLE);
+        smsDetail.setText(detail + "  ·  " + elapsed + "s elapsed");
         mainHandler.postDelayed(progressTick, 1000);
     }
     private void finishSmsProgress() {
@@ -198,7 +212,7 @@ public final class MainActivity extends GateActivity {
         progressPercent = -1;
         displaySmsProgress();
         run(() -> {
-            var saved = store.read();
+            var saved = store.startupSnapshot();
             reportSmsProgress("Preparing spending summaries",0,0);
             return new InboxData(saved);
         }, result -> {
@@ -336,17 +350,25 @@ public final class MainActivity extends GateActivity {
             center.setGravity(Gravity.CENTER_VERTICAL);
             center.setPadding(dp(20),dp(24),dp(20),dp(24));
             scroll.addView(center);
+            text(center, "SMS Workbench", 16, PINE, true);
+            text(center, "Preparing your inbox", 30, INK, true);
             progressHost = card(center,SURFACE);
-            boolean openedBefore = getPreferences(MODE_PRIVATE).getBoolean("opened_inbox",false);
-            text(progressHost,importingFirstInbox ? "Importing your SMS" : openedBefore ?
-                "Opening your inbox" : "Setting up your inbox",26,INK,true);
-            text(progressHost,"Your messages are processed on this device.",15,MUTED,false);
             currentScroll = null;
         }
-        smsStatus = text(progressHost,"",setup ? 16 : 13,MUTED,true);
-        smsStatus.setPadding(dp(16),dp(4),dp(16),0);
+        smsStatus = text(progressHost,"",setup ? 22 : 14,INK,true);
         smsBar = new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
-        progressHost.addView(smsBar,new LinearLayout.LayoutParams(-1,dp(6)));
+        smsBar.setProgressTintList(ColorStateList.valueOf(PINE));
+        smsBar.setIndeterminateTintList(ColorStateList.valueOf(PINE));
+        progressHost.addView(smsBar,new LinearLayout.LayoutParams(-1,dp(8)));
+        smsDetail = text(progressHost,"",14,MUTED,false);
+        if (setup) {
+            var center = (LinearLayout) progressHost.getParent();
+            button(center, "Continue in background", () -> {
+                if (BuildConfig.PHONE_SMS && PhoneSmsConsent.canRead(this)) SmsSyncJob.enqueue(this,true);
+                moveTaskToBack(true);
+            });
+            text(center, "Messages stay on this device", 13, MUTED, false);
+        }
         displaySmsProgress();
         if (setup) return;
 
@@ -1452,7 +1474,7 @@ public final class MainActivity extends GateActivity {
         }
         var payday = card(content, DEEP);
         text(payday, "Safe to spend until payday", 16, ON_DEEP, true);
-        text(payday, PaydayWidget.allowance(daily, messages, adjustments, LocalDate.now(zone), zone), 23, ON_DEEP, true);
+        text(payday, PaydayWidget.allowance(daily, messages, adjustments, LocalDate.now(zone), zone, bankBalances), 23, ON_DEEP, true);
         button(payday, "Edit payday plan", this::paydayPlan);
         button(payday, "Add home screen widget", () -> addSpendingWidget(PaydayWidget.class, R.string.payday_label));
     }
@@ -1675,6 +1697,7 @@ public final class MainActivity extends GateActivity {
         limit.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         limit.setText(cardPrefs().getString("limit:" + id, ""));
         form.addView(limit);
+        var cap = planInput(form, "Personal spending cap per billing cycle (₹)", cardPrefs().getString("cap:" + id, ""), InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         var scroll = new ScrollView(this);
         scroll.addView(form);
         var dialog = new AlertDialog.Builder(this).setTitle("Billing cycle and limit").setView(scroll)
@@ -1686,7 +1709,11 @@ public final class MainActivity extends GateActivity {
                 limit.setError("Enter a positive limit with up to two decimal places");
                 return;
             }
-            cardPrefs().edit().putInt(keys[0] + id, fields.get(0).getValue())
+            String budget = cap.getText().toString().trim();
+            if (!budget.isEmpty() && (!budget.matches("[0-9]{1,12}([.][0-9]{1,2})?") || new BigDecimal(budget).signum() <= 0)) {
+                cap.setError("Enter a positive spending cap"); return;
+            }
+            cardPrefs().edit().putString("cap:" + id, budget).putInt(keys[0] + id, fields.get(0).getValue())
                 .putInt(keys[1] + id, fields.get(1).getValue()).putString("limit:" + id, value).apply();
             SpendingWidget.refresh(this);
             dialog.dismiss();
@@ -1715,7 +1742,11 @@ public final class MainActivity extends GateActivity {
             : cycle.start().format(MESSAGE_DATE) + " – " + cycle.end().format(MESSAGE_DATE);
         text(account, "Detected spending · " + period, 13, MUTED, true);
         text(account, showBalance ? debitText(billing.spending()) : "₹ ••••••", 24, theme.expense(), true);
-        button(account, "Billing cycle", () -> configureCard(id));
+        button(account, "Billing cycle and spending cap", () -> configureCard(id));
+        if (showBalance && cardAccount.credit()) {
+            String allowance = billing.allowance(cardAccount, cardPrefs().getString("cap:" + id, ""), cardPrefs().getString("limit:" + id, ""), cardPrefs().getInt("close:" + id, 19), LocalDate.now(zone), zone);
+            if (!allowance.isEmpty()) text(account, "Cycle safe to spend · " + allowance, 16, INK, true);
+        }
         button(account, "Hide card", () -> new AlertDialog.Builder(this).setTitle("Remove card from Accounts?")
             .setMessage("Expense history stays available. You can restore this card from Accounts.")
             .setNegativeButton("Cancel", null).setPositiveButton("Hide", (dialog, which) -> {
@@ -1970,10 +2001,14 @@ public final class MainActivity extends GateActivity {
     private void paydayPlan() {
         var panel = column();
         int numeric = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL;
-        var balance = planInput(panel,"Available balance now ₹",daily.get("payday:balance"),numeric);
+        var balance = planInput(panel,"Balance override ₹ (blank for detected balance)",daily.get("payday:balance"),numeric);
         var target = planInput(panel,"Savings to protect ₹",daily.get("payday:goal"),numeric);
         var bills = planInput(panel,"Other confirmed bills before payday ₹",daily.get("payday:bills"),numeric);
-        var date = planInput(panel,"Next payday (YYYY-MM-DD)",daily.get("payday:date"),InputType.TYPE_CLASS_DATETIME);
+        var date = planInput(panel,"Payday override YYYY-MM-DD (blank for salary estimate)",daily.get("payday:date"),InputType.TYPE_CLASS_DATETIME);
+        var detected = PaydayWidget.detectedBalance(messages, zone, bankBalances);
+        var predicted = PaydayWidget.predictedPayday(messages, LocalDate.now(zone), zone);
+        text(panel, "Detected balance: " + (detected == null ? "Unavailable" : money(detected))
+            + " · Estimated payday: " + (predicted == null ? "Insufficient salary history" : predicted), 14, MUTED, false);
         var confirmed = new LinkedHashMap<String,CheckBox>();
         for (var m : messages) {
             var bill = DueReminder.from(m,daily);
@@ -1990,9 +2025,9 @@ public final class MainActivity extends GateActivity {
         var dlg = new AlertDialog.Builder(dialogContext()).setTitle("Payday plan").setView(scroller).setPositiveButton("Save",null).setNegativeButton("Cancel",null).show();
         dlg.getButton(-1).setOnClickListener(v -> {
             try {
-                var b = planAmount(balance); var g = planAmount(target); var f = planAmount(bills);
-                var payday = LocalDate.parse(date.getText().toString().trim());
-                if (!payday.isAfter(LocalDate.now(zone))) throw new IllegalArgumentException();
+                String b = balance.getText().toString().trim().isEmpty() ? "" : planAmount(balance).toPlainString(); var g = target.length() == 0 ? BigDecimal.ZERO : planAmount(target); var f = bills.length() == 0 ? BigDecimal.ZERO : planAmount(bills);
+                String payday = date.getText().toString().trim();
+                if (!payday.isEmpty() && !LocalDate.parse(payday).isAfter(LocalDate.now(zone))) throw new IllegalArgumentException();
                 long now = System.currentTimeMillis();
                 dlg.dismiss();
                 var checked = new HashSet<String>();
@@ -3639,14 +3674,17 @@ public final class MainActivity extends GateActivity {
     }
 
     private void categoryExpenses(String category, int offset) {
+        var amounts = new HashMap<Ledger.Message,BigDecimal>();
         var matches = new ArrayList<Ledger.Message>();
         for (var message : messages) {
-            if (adjustments.allocations(message).containsKey(category)
-                    && month.equals(YearMonth.from(Instant.ofEpochMilli(message.date).atZone(zone)))) {
+            if (!month.equals(YearMonth.from(Instant.ofEpochMilli(message.date).atZone(zone)))) continue;
+            var amount = daily.allocations(adjustments, message).get(category);
+            if (amount != null) {
+                amounts.put(message, amount);
                 matches.add(message);
             }
         }
-        matches.sort((left, right) -> adjustments.allocations(right).get(category).compareTo(adjustments.allocations(left).get(category)));
+        matches.sort((left, right) -> amounts.get(right).compareTo(amounts.get(left)));
         if (matches.isEmpty()) return;
         final int start = Math.min(offset, ((matches.size() - 1) / 40) * 40);
         int end = Math.min(matches.size(), start + 40);
@@ -3665,18 +3703,86 @@ public final class MainActivity extends GateActivity {
                 String merchant = CategoryReview.merchant(item.body);
                 text(labels, merchant.isEmpty() ? sender(item) : merchant, 15, INK, true);
                 text(labels, MESSAGE_DATE.format(Instant.ofEpochMilli(item.date).atZone(zone)), 13, MUTED, false);
-                text(row, money(adjustments.allocations(item).get(category)), 15, INK, true);
+                text(row, money(amounts.get(item)), 15, INK, true);
                 return row;
             }
         });
+        var panel = column();
+        var select = control(panel, "Select expenses", false, "chip", () -> {});
+        select.setMinHeight(dp(48));
+        panel.addView(list, new LinearLayout.LayoutParams(-1, -2));
         var dialog = new AlertDialog.Builder(dialogContext()).setTitle(daily.displayName(category) + " · " + matches.size() + " expenses")
-            .setView(list).setNeutralButton("Close", null);
+            .setView(panel).setNeutralButton("Close", null);
         if (start > 0) dialog.setNegativeButton("Previous", (view, index) -> categoryExpenses(category, start - 40));
         if (end < matches.size()) dialog.setPositiveButton("More", (view, index) -> categoryExpenses(category, end));
         var opened = dialog.show();
+        select.setOnClickListener(v -> {
+            opened.dismiss();
+            selectCategoryExpenses(category, start, matches, amounts);
+        });
         list.setOnItemClickListener((parent, row, pos, id) -> {
             opened.dismiss();
             editCategory(matches.get(start + pos), () -> categoryExpenses(category, start));
+        });
+    }
+
+
+    private void selectCategoryExpenses(String source, int start, List<Ledger.Message> matches,
+            Map<Ledger.Message, BigDecimal> amounts) {
+        var eligible = new ArrayList<Ledger.Message>();
+        for (var row : matches) if (!row.hasSplit()) eligible.add(row);
+        if (eligible.isEmpty()) {
+            toast("These expenses have category splits. Open one to edit its split.");
+            categoryExpenses(source, start);
+            return;
+        }
+        var labels = new String[eligible.size()];
+        for (int i = 0; i < eligible.size(); i++) {
+            var row = eligible.get(i);
+            labels[i] = DailyLedger.vendor(row) + " · " + money(amounts.get(row)) + "\n" + transactionWhen(row);
+        }
+        var selected = new HashSet<String>();
+        var checked = new boolean[eligible.size()];
+        String title = daily.displayName(source) + " · Select expenses";
+        var dialog = new AlertDialog.Builder(dialogContext()).setTitle(title)
+            .setMultiChoiceItems(labels, checked, (view, i, on) -> {
+                String key = eligible.get(i).fingerprint();
+                if (on) selected.add(key); else selected.remove(key);
+                var list = (AlertDialog)view;
+                list.setTitle(selected.size() + " selected");
+                list.getButton(-1).setEnabled(!selected.isEmpty());
+                list.getButton(-3).setText(selected.size() == eligible.size() ? "Clear all" : "Select all");
+            }).setNegativeButton("Back", (v,w) -> categoryExpenses(source,start))
+            .setNeutralButton("Select all", null).setPositiveButton("Change category", null).show();
+        dialog.getButton(-1).setEnabled(false);
+        dialog.getButton(-3).setOnClickListener(v -> {
+            boolean on = selected.size() != eligible.size();
+            selected.clear();
+            for (int i = 0; i < eligible.size(); i++) {
+                dialog.getListView().setItemChecked(i,on);
+                if (on) selected.add(eligible.get(i).fingerprint());
+            }
+            dialog.setTitle(selected.size() + " selected");
+            dialog.getButton(-1).setEnabled(on);
+            dialog.getButton(-3).setText(on ? "Clear all" : "Select all");
+        });
+        if (eligible.size() < matches.size()) toast("Split expenses can be edited individually.");
+        dialog.getButton(-1).setOnClickListener(v -> {
+            var targets = new ArrayList<>(daily.categories());
+            targets.remove(source);
+            new AlertDialog.Builder(dialogContext()).setTitle("Move " + selected.size() + " to category")
+                .setItems(targets.stream().map(daily::displayName).toArray(String[]::new), (picker,index) -> {
+                    if (busy) { toast("Please wait for the current change to finish."); return; }
+                    String target = targets.get(index);
+                    var keys = new HashSet<>(selected);
+                    dialog.dismiss();
+                    run(() -> {
+                        var updated = demo ? new WorkbenchData(new Archive.State(messages, deletedMessages),
+                            Collections.emptyList(), daily).moveExpenses(keys,source,target)
+                            : store.moveExpenses(keys,source,target);
+                        return new InboxData(updated);
+                    }, data -> finishCategoryEdit(data, () -> categoryExpenses(source,start)));
+                }).setNegativeButton("Back", null).show();
         });
     }
 
