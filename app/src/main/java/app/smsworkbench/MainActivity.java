@@ -397,6 +397,7 @@ public final class MainActivity extends GateActivity {
             case "Transactions": transactionsNavigation(); dailyMonitor(); break;
             case "Daily": transactionsNavigation(); dailyMonitor(); break;
             case "Settings": workbenchSettings(); break;
+            case "Merchant rules": merchantRules(); break;
             case "Appearance": appearanceScreen(); break;
             case "Backup": backup(); break;
             default: if (threadSender == null) transactionsNavigation(); inbox();
@@ -481,12 +482,14 @@ public final class MainActivity extends GateActivity {
         scheduleRecentSms();
     }
 
-    private void openTrips() {
+    private void openTrips() { openTrips(false); }
+
+    private void openTrips(boolean create) {
         if (busy) { toast("Please wait for the current change to finish."); return; }
         beforeTrips = WorkbenchStore.revision();
         inboxBeforeTrips = WorkbenchStore.inboxRevision();
         reloadAfterTrips = true;
-        startActivity(new Intent(this, TripActivity.class));
+        startActivity(new Intent(this, TripActivity.class).putExtra("new_trip", create));
     }
 
     private void transactionsNavigation() {
@@ -1138,7 +1141,7 @@ public final class MainActivity extends GateActivity {
     @Override public void onBackPressed() {
         if ("Settings".equals(page)) { navigate(settingsParent); }
         else if ("Balance history".equals(page)) { navigate("Daily"); }
-        else if ("Backup".equals(page) || "Appearance".equals(page)) { page = "Settings"; render(); }
+        else if ("Backup".equals(page) || "Appearance".equals(page) || "Merchant rules".equals(page)) { page = "Settings"; render(); }
         else if (messagePage() && selecting) {
             clearSelection();
             render();
@@ -1415,8 +1418,12 @@ public final class MainActivity extends GateActivity {
         if (messages.isEmpty() && !demo && !BuildConfig.FINANCE_ONLY) button(content, "Try sample data", this::openDemo);
         var actions = new LinearLayout(this);
         content.addView(actions);
-        splitControl(actions, "Payments", false, () -> dailyScreen().reminders());
-        splitControl(actions, "Reports", false, this::openMonthlyReport);
+        splitControl(actions, "Import", false, this::connectSms);
+        splitControl(actions, "New trip", false, () -> openTrips(true));
+        var secondary = new LinearLayout(this);
+        content.addView(secondary);
+        splitControl(secondary, "Payments", false, () -> dailyScreen().reminders());
+        splitControl(secondary, "Reports", false, this::openMonthlyReport);
         if (!BuildConfig.FINANCE_ONLY && !demo) supportReminder();
         if (history != null && showBalance) {
             var trend = card(content, SURFACE);
@@ -2731,6 +2738,76 @@ public final class MainActivity extends GateActivity {
         }
     }
 
+    private void merchantRules() {
+        var search = new EditText(this);
+        search.setSingleLine(true);
+        search.setHint("Search merchant rules");
+        content.addView(search);
+        var rows = column();
+        content.addView(rows);
+        for (String key : new TreeSet<>(daily.keys())) {
+            if (!key.startsWith("merchant:")) continue;
+            String merchant = key.substring("merchant:".length());
+            var row = card(rows, SURFACE);
+            row.setTag(merchant);
+            text(row, merchant, 14, MUTED, false).setTypeface(Typeface.MONOSPACE);
+            String category = daily.get(key);
+            text(row, daily.displayName(category), 18, INK, true);
+            var enabled = new Switch(this);
+            enabled.setText("Rule enabled");
+            enabled.setMinHeight(dp(48));
+            enabled.setChecked(!daily.get("merchantdate:" + merchant).isEmpty());
+            row.addView(enabled);
+            enabled.setOnCheckedChangeListener((v, on) -> saveDaily(d -> d.with("merchantdate:" + merchant,
+                on ? Long.toString(System.currentTimeMillis()) : ""), this::render));
+        }
+        search.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            public void afterTextChanged(android.text.Editable s) {}
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                String query = DailyLedger.key(s.toString());
+                for (int i = 0; i < rows.getChildCount(); i++) {
+                    var row = rows.getChildAt(i);
+                    row.setVisibility(row.getTag().toString().contains(query) ? View.VISIBLE : View.GONE);
+                }
+            }
+        });
+        if (rows.getChildCount() == 0) text(content, "Create a rule for a merchant you pay regularly.", 14, MUTED, false);
+        button(content, "New rule", this::newMerchantRule);
+    }
+
+    private void newMerchantRule() {
+        var match = new EditText(this);
+        match.setHint("Merchant text from SMS");
+        match.setSingleLine(true);
+        new AlertDialog.Builder(dialogContext()).setTitle("New merchant rule").setView(match)
+            .setNegativeButton("Cancel", null).setPositiveButton("Choose category", (dlg, which) -> {
+                String merchant = DailyLedger.key(match.getText().toString());
+                if (merchant.isEmpty() || !daily.get("merchant:" + merchant).isEmpty()) {
+                    toast("Enter a merchant without an existing rule"); return;
+                }
+                var options = new ArrayList<>(daily.categories());
+                String[] labels = options.stream().map(daily::displayName).toArray(String[]::new);
+                new AlertDialog.Builder(dialogContext()).setTitle("Category for " + merchant).setItems(labels, (picker, i) -> {
+                    String category = options.get(i);
+                    long since = System.currentTimeMillis();
+                    saveDaily(d -> d.with("merchant:" + merchant, category).with("merchantdate:" + merchant, Long.toString(since)), () -> {
+                        render();
+                        var matches = new ArrayList<Ledger.Message>();
+                        for (var item : messages) {
+                            if (item.date < since && !item.hasSplit() && item.categoryOverride == null && Ledger.expense(item) != null
+                                && daily.get("category:" + item.fingerprint()).isEmpty()
+                                && merchant.equals(DailyLedger.key(CategoryReview.merchant(item.body)))) matches.add(item);
+                        }
+                        if (matches.isEmpty()) return;
+                        new AlertDialog.Builder(dialogContext()).setTitle("Apply to " + matches.size() + " past transactions?")
+                            .setNegativeButton("Future only", null).setPositiveButton("Apply", (v, w) ->
+                                saveDaily(d -> d.with("merchantdate:" + merchant, "0"), this::render)).show();
+                    });
+                }).setNegativeButton("Cancel", null).show();
+            }).show();
+    }
+
     private void workbenchSettings() {
         if (!BuildConfig.FINANCE_ONLY) {
             var supportRow = new LinearLayout(this);
@@ -2748,11 +2825,16 @@ public final class MainActivity extends GateActivity {
                 .putBoolean("enabled", enabled).remove("visible_until").apply());
         }
         if (BuildConfig.FINANCE_ONLY) button(content, "Workbench Pro", () -> ProBilling.show(this));
-        button(content, "Appearance", () -> { page = "Appearance"; render(); });
-        button(content, "Backup and restore", () -> { page = "Backup"; render(); });
-        button(content, "Manage categories", () -> dailyScreen().manageCategories());
-        button(content, "Workbench PIN lock", this::configureLock);
+        var appearance = card(content, SURFACE);
+        text(appearance, "Appearance", 22, INK, true);
+        button(appearance, "Theme and display mode", () -> navigate("Appearance"));
+        var data = card(content, SURFACE);
+        text(data, "Data", 22, INK, true);
+        button(data, "Merchant rules", () -> navigate("Merchant rules"));
+        button(data, "Manage categories", () -> dailyScreen().manageCategories());
+        button(data, "Backup and restore", () -> navigate("Backup"));
         var widget = card(content, SURFACE);
+        text(widget, "Widgets", 22, INK, true);
         var widgetAmounts = new Switch(this);
         widgetAmounts.setText(R.string.widget_show_amounts);
         widgetAmounts.setTextColor(INK);
@@ -2774,7 +2856,8 @@ public final class MainActivity extends GateActivity {
         cardAmounts.setOnCheckedChangeListener((view, enabled) -> SpendingWidget.setShowAmounts(this, true, enabled));
         button(widget, getString(R.string.widget_cc_add), () -> addSpendingWidget(CreditCardWidget.class, R.string.widget_cc_label));
         var privacy = card(content, SURFACE);
-        text(privacy, "Privacy", ThemeTokens.HEADING, INK, true);
+        text(privacy, "Privacy and alerts", 22, INK, true);
+        button(privacy, "Workbench PIN lock", this::configureLock);
         var capture = new Switch(this);
         capture.setText("Allow screenshots");
         capture.setTextColor(INK);

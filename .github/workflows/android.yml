@@ -1,7 +1,7 @@
 name: Build SMS Workbench
 on:
   pull_request:
-    branches: [main]
+    branches: [main, fix/sms-load-02925]
 permissions:
   contents: read
 jobs:

@@ -35,6 +35,18 @@ final class ThemePreferences {
         }
         boolean deviceDark = (context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
             == Configuration.UI_MODE_NIGHT_YES;
-        return ThemeTokens.resolve(palette, mode(), deviceDark, primary, secondary);
+        var base = ThemeTokens.resolve(palette, mode(), deviceDark, primary, secondary);
+        if (!base.dark()) return base;
+        int card = context.getColor(R.color.workbench_card);
+        if ("preset".equals(source()) && palette == ThemePalette.saved(null))
+            primary = context.getColor(R.color.workbench_accent);
+        int tint = ThemeTokens.blend(card, primary, .16);
+        int accent = ThemeTokens.accessible(primary, tint, 4.5);
+        boolean black = "amoled".equals(mode()) || palette == ThemePalette.AMOLED;
+        return new ThemeTokens(black ? base.background() : context.getColor(R.color.workbench_background),
+            card, context.getColor(R.color.workbench_primary_text), context.getColor(R.color.workbench_secondary_text),
+            context.getColor(R.color.workbench_chip), accent, base.secondary(), tint, card,
+            context.getColor(R.color.workbench_primary_text), context.getColor(R.color.workbench_income),
+            context.getColor(R.color.workbench_expense), true);
     }
 }
