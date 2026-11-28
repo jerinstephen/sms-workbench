@@ -1502,14 +1502,13 @@ public final class MainActivity extends GateActivity {
 
     private void loadingCards() {
         var loading = card(content, SURFACE);
-        loading.setContentDescription("Loading financial data");
-        for (int width : new int[]{142, 220, 176}) {
-            var bar = new View(this);
-            bar.setBackground(shape(PALE, 8));
-            var dimensions = new LinearLayout.LayoutParams(dp(width), dp(16));
-            dimensions.bottomMargin = dp(10);
-            loading.addView(bar, dimensions);
-        }
+        text(loading, "Preparing your dashboard", 22, INK, true);
+        text(loading, "Reading saved transactions on this device", 14, MUTED, false);
+        var progress = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progress.setIndeterminate(true);
+        progress.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(PINE));
+        progress.setContentDescription("Loading financial data");
+        loading.addView(progress, new LinearLayout.LayoutParams(-1, dp(8)));
     }
 
     private void summaryMetric(LinearLayout row, String label, BigDecimal amount, int count, int color) {
