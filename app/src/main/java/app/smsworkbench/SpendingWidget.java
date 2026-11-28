@@ -75,7 +75,7 @@ public class SpendingWidget extends AppWidgetProvider {
     }
 
     private record Snapshot(LocalDate day, BigDecimal income, DailyWidgetTotals daily, CardWidgetSummary card,
-            WidgetSpendingInsights insights, ExpenseForecast forecast, CardComparison cardForecast, MonthlyOutlook outlook, String allowance) {}
+            WidgetSpendingInsights insights, ExpenseForecast forecast, CardComparison cardForecast, MonthlyOutlook outlook, String allowance, String cardAllowance) {}
 
     static void refreshOnMain(Context context, Runnable finished) {
         long request = ++refreshId;
@@ -126,6 +126,7 @@ public class SpendingWidget extends AppWidgetProvider {
             CardWidgetSummary cardTotals = null;
             String model = context.getSharedPreferences("expense_forecast", Context.MODE_PRIVATE).getString("model", "");
             CardComparison cardForecast = null;
+            var allowances = new java.util.ArrayList<String>();
             if (cards) {
                 var recent = new java.util.HashMap<LocalDate, BigDecimal>();
                 var visibleCards = new java.util.TreeSet<String>();
@@ -147,8 +148,11 @@ public class SpendingWidget extends AppWidgetProvider {
                     });
                     boolean configured = settings.contains("close:" + id);
                     postStatement.add(card, day, zone, configured ? settings.getInt("close:" + id, 19) : null, adjustments);
-                    summary.add(card, CardBillingSummary.from(card, day, zone, configured,
-                        settings.getInt("close:" + id, 19), settings.getInt("due:" + id, 8)), day);
+                    int close = settings.getInt("close:" + id, 19);
+                    var billing = CardBillingSummary.from(card, day, zone, configured, close, settings.getInt("due:" + id, 8));
+                    summary.add(card, billing, day);
+                    String allowance = billing.allowance(card, settings.getString("cap:" + id, ""), settings.getString("limit:" + id, ""), close, day, zone);
+                    if (!allowance.isEmpty()) allowances.add("••" + id.lastFour() + " " + allowance);
                 }
                 cardTotals = summary.build();
                 var selected = ExpenseForecast.selectedModel(model);
@@ -170,9 +174,9 @@ public class SpendingWidget extends AppWidgetProvider {
                 daily ? DailyWidgetTotals.from(data, day, zone, adjustments) : null, cardTotals,
                 monthly || daily ? WidgetSpendingInsights.from(data, adjustments, day, zone) : null,
                 daily ? ExpenseForecast.from(messages, data.daily(), adjustments, day, zone,
-                    model) : null, cardForecast, outlook ? MonthlyOutlook.from(data, day, zone, ExpenseForecast.selectedModel(model)) : null, outlook ? PaydayWidget.allowance(data.daily(), messages, adjustments, day, zone) : null);
+                    model) : null, cardForecast, outlook ? MonthlyOutlook.from(data, day, zone, ExpenseForecast.selectedModel(model)) : null, outlook ? PaydayWidget.allowance(data.daily(), messages, adjustments, day, zone) : null, allowances.isEmpty() ? "" : allowances.size() == 1 ? "Safe to spend · " + allowances.get(0) : "Cycle caps on " + allowances.size() + " cards · open Accounts");
         } catch (Exception unavailable) {
-            return new Snapshot(null, null, null, null, null, null, null, null, null);
+            return new Snapshot(null, null, null, null, null, null, null, null, null, null);
         }
     }
 
@@ -214,7 +218,7 @@ public class SpendingWidget extends AppWidgetProvider {
             int status = cardPrivacy != 0 ? cardPrivacy : cards == null ? R.string.widget_unavailable
                 : cards.cards() == 0 ? R.string.widget_no_cards : 0;
             FocusWidgetLayouts.cards(context, hosts.manager(), hosts.card(),
-                click(context, CreditCardWidget.OPEN), day, cards, day == null ? null : result.cardForecast(), status);
+                click(context, CreditCardWidget.OPEN), day, cards, day == null ? null : result.cardForecast(), result == null ? null : result.cardAllowance(), status);
         }
     }
 
