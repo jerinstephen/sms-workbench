@@ -1,0 +1,18 @@
+<resources>
+    <color name="workbench_background">#14161A</color>
+    <color name="workbench_card">#1E2126</color>
+    <color name="workbench_raised">#262A31</color>
+    <color name="workbench_chip">#2C3139</color>
+    <color name="workbench_navigation">#1A1D22</color>
+    <color name="workbench_primary_text">#E8EAED</color>
+    <color name="workbench_secondary_text">#9AA0A6</color>
+    <color name="workbench_accent">#8AB4F8</color>
+    <color name="workbench_on_accent">#0B1B33</color>
+    <color name="workbench_income">#81C995</color>
+    <color name="workbench_attention">#FDD663</color>
+    <color name="workbench_expense">#F28B82</color>
+    <dimen name="workbench_card_radius">20dp</dimen>
+    <dimen name="workbench_screen_padding">16dp</dimen>
+    <dimen name="workbench_touch_target">48dp</dimen>
+    <style name="WorkbenchHeroAmount"><item name="android:textSize">30sp</item><item name="android:fontFamily">sans-serif-medium</item></style>
+</resources>
