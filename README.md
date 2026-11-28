@@ -1,4 +1,8 @@
-## 0.28.0 release candidate
+# SMS Workbench
+
+## Inbox setup in 0.29.29
+
+Opening the local database shows the current step and elapsed time. During measured SMS work the screen shows processed and total counts, a progress bar, and an approximate time remaining for that step. Continue in background returns you to Android. When phone SMS access and notifications are enabled, the background sync posts a completion notification. Play Manual continues to use file import.
  
 ## Run and preview the notification designs
 
