@@ -1697,6 +1697,7 @@ public final class MainActivity extends GateActivity {
         limit.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         limit.setText(cardPrefs().getString("limit:" + id, ""));
         form.addView(limit);
+        var cap = planInput(form, "Personal spending cap per billing cycle (₹)", cardPrefs().getString("cap:" + id, ""), InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         var scroll = new ScrollView(this);
         scroll.addView(form);
         var dialog = new AlertDialog.Builder(this).setTitle("Billing cycle and limit").setView(scroll)
@@ -1708,7 +1709,11 @@ public final class MainActivity extends GateActivity {
                 limit.setError("Enter a positive limit with up to two decimal places");
                 return;
             }
-            cardPrefs().edit().putInt(keys[0] + id, fields.get(0).getValue())
+            String budget = cap.getText().toString().trim();
+            if (!budget.isEmpty() && (!budget.matches("[0-9]{1,12}([.][0-9]{1,2})?") || new BigDecimal(budget).signum() <= 0)) {
+                cap.setError("Enter a positive spending cap"); return;
+            }
+            cardPrefs().edit().putString("cap:" + id, budget).putInt(keys[0] + id, fields.get(0).getValue())
                 .putInt(keys[1] + id, fields.get(1).getValue()).putString("limit:" + id, value).apply();
             SpendingWidget.refresh(this);
             dialog.dismiss();
@@ -1737,7 +1742,11 @@ public final class MainActivity extends GateActivity {
             : cycle.start().format(MESSAGE_DATE) + " – " + cycle.end().format(MESSAGE_DATE);
         text(account, "Detected spending · " + period, 13, MUTED, true);
         text(account, showBalance ? debitText(billing.spending()) : "₹ ••••••", 24, theme.expense(), true);
-        button(account, "Billing cycle", () -> configureCard(id));
+        button(account, "Billing cycle and spending cap", () -> configureCard(id));
+        if (showBalance && cardAccount.credit()) {
+            String allowance = billing.allowance(cardAccount, cardPrefs().getString("cap:" + id, ""), cardPrefs().getString("limit:" + id, ""), cardPrefs().getInt("close:" + id, 19), LocalDate.now(zone), zone);
+            if (!allowance.isEmpty()) text(account, "Cycle safe to spend · " + allowance, 16, INK, true);
+        }
         button(account, "Hide card", () -> new AlertDialog.Builder(this).setTitle("Remove card from Accounts?")
             .setMessage("Expense history stays available. You can restore this card from Accounts.")
             .setNegativeButton("Cancel", null).setPositiveButton("Hide", (dialog, which) -> {
@@ -1992,10 +2001,10 @@ public final class MainActivity extends GateActivity {
     private void paydayPlan() {
         var panel = column();
         int numeric = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL;
-        var balance = planInput(panel,"Available balance now ₹",daily.get("payday:balance"),numeric);
+        var balance = planInput(panel,"Balance override ₹ (blank for detected balance)",daily.get("payday:balance"),numeric);
         var target = planInput(panel,"Savings to protect ₹",daily.get("payday:goal"),numeric);
         var bills = planInput(panel,"Other confirmed bills before payday ₹",daily.get("payday:bills"),numeric);
-        var date = planInput(panel,"Next payday (YYYY-MM-DD)",daily.get("payday:date"),InputType.TYPE_CLASS_DATETIME);
+        var date = planInput(panel,"Payday override YYYY-MM-DD (blank for salary estimate)",daily.get("payday:date"),InputType.TYPE_CLASS_DATETIME);
         var confirmed = new LinkedHashMap<String,CheckBox>();
         for (var m : messages) {
             var bill = DueReminder.from(m,daily);
@@ -2012,9 +2021,9 @@ public final class MainActivity extends GateActivity {
         var dlg = new AlertDialog.Builder(dialogContext()).setTitle("Payday plan").setView(scroller).setPositiveButton("Save",null).setNegativeButton("Cancel",null).show();
         dlg.getButton(-1).setOnClickListener(v -> {
             try {
-                var b = planAmount(balance); var g = planAmount(target); var f = planAmount(bills);
-                var payday = LocalDate.parse(date.getText().toString().trim());
-                if (!payday.isAfter(LocalDate.now(zone))) throw new IllegalArgumentException();
+                String b = balance.getText().toString().trim().isEmpty() ? "" : planAmount(balance).toPlainString(); var g = target.length() == 0 ? BigDecimal.ZERO : planAmount(target); var f = bills.length() == 0 ? BigDecimal.ZERO : planAmount(bills);
+                String payday = date.getText().toString().trim();
+                if (!payday.isEmpty() && !LocalDate.parse(payday).isAfter(LocalDate.now(zone))) throw new IllegalArgumentException();
                 long now = System.currentTimeMillis();
                 dlg.dismiss();
                 var checked = new HashSet<String>();
