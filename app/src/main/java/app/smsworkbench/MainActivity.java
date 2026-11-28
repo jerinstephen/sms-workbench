@@ -40,9 +40,9 @@ import javax.net.ssl.HttpsURLConnection;
 
 public final class MainActivity extends GateActivity {
     static final String TAB_EXTRA = "app.smsworkbench.tab";
-    static final String[] TABS = {"Home", "Transactions", "Analytics", "Trips", "Accounts", "Settings"};
+    static final String[] TABS = {"Home", "Transactions", "Analytics", "Trips", "Accounts"};
     static final int[] TAB_ICONS = {R.drawable.nav_home, R.drawable.nav_inbox, R.drawable.nav_spending,
-        R.drawable.nav_trips, R.drawable.nav_accounts, R.drawable.nav_settings};
+        R.drawable.nav_trips, R.drawable.nav_accounts};
     private static final DateTimeFormatter TRANSACTION_TIME = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm");
     private static final DateTimeFormatter MESSAGE_DATE = DateTimeFormatter.ofPattern("dd MMM");
     private static final DateTimeFormatter MONTH_TITLE = DateTimeFormatter.ofPattern("MMMM yyyy");
@@ -268,6 +268,9 @@ public final class MainActivity extends GateActivity {
             return true;
         }
         String tab = intent.getStringExtra(TAB_EXTRA);
+        if ("Money".equals(tab)) tab = "Transactions";
+        if ("Insights".equals(tab)) tab = "Analytics";
+        if ("Settings".equals(tab)) { page = tab; return true; }
         if ("Backup".equals(tab)) { page = "Backup"; return true; }
         if (tab == null || (!Arrays.asList(TABS).contains(tab) && !Arrays.asList("Inbox", "Offers", "Daily", "Spending").contains(tab))) return false;
         if ("Trips".equals(tab)) { whenUnlocked(this::openTrips); return true; }
@@ -355,7 +358,8 @@ public final class MainActivity extends GateActivity {
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         if (demo) text(title, "Sample data", 12, MINT_INK, true);
         String heading = !offersPage() && messagePage() && threadSender != null ? "Conversation" : page;
-        var screenTitle = text(title, heading, 29, INK, true);
+        if ("Home".equals(page) || "Accounts".equals(page)) inboxIcon(header, R.drawable.nav_settings, "Settings", false, () -> { settingsParent = page; navigate("Settings"); });
+        var screenTitle = text(title, tabLabel(heading), 29, INK, true);
         if (android.os.Build.VERSION.SDK_INT >= 28) screenTitle.setAccessibilityHeading(true);
         if (messagePage() && archiveReady) {
             var overflow = control(header, "⋮", false, "chip", () -> {});
@@ -409,6 +413,14 @@ public final class MainActivity extends GateActivity {
         for (int i = 0; i < TABS.length; i++) navigationTab(navigation, TABS[i], TAB_ICONS[i]);
     }
 
+    private String settingsParent = "Home";
+
+    private String tabLabel(String route) {
+        if ("Transactions".equals(route)) return "Money";
+        if ("Analytics".equals(route)) return "Insights";
+        return route;
+    }
+
     private void navigationTab(LinearLayout navigation, String destination, int iconResource) {
         boolean selected = page.equals(destination)
             || ("Transactions".equals(destination) && (messagePage() || "Daily".equals(page)))
@@ -427,7 +439,7 @@ public final class MainActivity extends GateActivity {
         icon.setColorFilter(selected ? PINE : MUTED);
         tab.addView(icon, new LinearLayout.LayoutParams(dp(21), dp(21)));
         icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        var label = text(tab, "Transactions".equals(destination) ? "Activity" : destination,
+        var label = text(tab, tabLabel(destination),
             11, selected ? PINE : MUTED, selected);
         label.setMaxLines(1);
         label.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -436,7 +448,7 @@ public final class MainActivity extends GateActivity {
         label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         tab.setSelected(selected);
         tab.setFocusable(true);
-        tab.setContentDescription(destination);
+        tab.setContentDescription(tabLabel(destination));
         tab.setAccessibilityDelegate(new View.AccessibilityDelegate() {
             @Override public void onInitializeAccessibilityNodeInfo(View host, android.view.accessibility.AccessibilityNodeInfo info) {
                 super.onInitializeAccessibilityNodeInfo(host, info);
@@ -449,7 +461,7 @@ public final class MainActivity extends GateActivity {
                 navigate(destination);
                 if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
                     content.setAlpha(.9f);
-                    content.animate().alpha(1f).setDuration(130).start();
+                    content.animate().alpha(1f).setDuration(180).start();
                 }
             }
         });
@@ -1097,7 +1109,8 @@ public final class MainActivity extends GateActivity {
     }
 
     @Override public void onBackPressed() {
-        if ("Balance history".equals(page)) { navigate("Daily"); }
+        if ("Settings".equals(page)) { navigate(settingsParent); }
+        else if ("Balance history".equals(page)) { navigate("Daily"); }
         else if ("Backup".equals(page) || "Appearance".equals(page)) { page = "Settings"; render(); }
         else if (messagePage() && selecting) {
             clearSelection();
