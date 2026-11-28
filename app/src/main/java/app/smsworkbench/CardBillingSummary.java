@@ -8,6 +8,22 @@ import java.time.ZoneId;
 
 record CardBillingSummary(BigDecimal spending, CardAccounts.Cycle cycle, BigDecimal paid,
         BigDecimal remaining, LocalDate paymentDue, boolean quoted) {
+    String allowance(CardAccounts.Account account, String capText, String limitText, int closingDay, LocalDate today, ZoneId zone) {
+        if (cycle == null || capText.isEmpty()) return "";
+        var cap = new BigDecimal(capText);
+        var left = cap.subtract(spending);
+        if (!limitText.isEmpty()) left = left.min(new BigDecimal(limitText));
+        BigDecimal available = null;
+        if (!limitText.isEmpty() && account.statement() != null && !quoted)
+            available = CardAccounts.estimate(account, new BigDecimal(limitText), closingDay, zone, today).available();
+        else if (account.available() != null) available = account.available().amount();
+        if (available != null) left = left.min(available);
+        left = left.max(BigDecimal.ZERO);
+        long days = Math.max(1, cycle.end().toEpochDay() - today.toEpochDay() + 1);
+        return "₹" + left.stripTrailingZeros().toPlainString() + " left · ₹" +
+            left.divide(BigDecimal.valueOf(days), 2, java.math.RoundingMode.DOWN).toPlainString() + "/day";
+    }
+
     static CardBillingSummary from(CardAccounts.Account account, LocalDate today, ZoneId zone,
             boolean configured, int closeDay, int dueDay) {
         var cycle = configured ? CardAccounts.cycle(today, closeDay, dueDay) : null;
