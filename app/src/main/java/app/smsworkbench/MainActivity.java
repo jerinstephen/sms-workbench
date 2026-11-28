@@ -2066,13 +2066,22 @@ public final class MainActivity extends GateActivity {
 
     private int analyticsGroup;
 
+    private boolean insightsCashFlow;
+
     private void spending() {
+        if (!archiveReady) { loadingCards(); return; }
+        var modes = new LinearLayout(this);
+        content.addView(modes);
+        splitControl(modes, "Spending", !insightsCashFlow, () -> { insightsCashFlow = false; render(); });
+        splitControl(modes, "Cash flow", insightsCashFlow, () -> { insightsCashFlow = true; render(); });
         var totals = spendingByMonth.getOrDefault(month, Collections.emptyMap());
         var selected = analytics.getOrDefault(month, new MonthAnalytics());
         var summary = card(content, DEEP);
         monthNavigation(summary);
-        text(summary, "Personal spending", 14, ON_DEEP, false);
+        if (!insightsCashFlow) {
+        text(summary, "Spent this month", 14, ON_DEEP, false);
         text(summary, debitText(Ledger.total(totals)), 36, ThemeTokens.accessible(theme.expense(), DEEP, 4.5), true).setOnClickListener(v -> dailyScreen().results(new DailyLedger.Query("",month.atDay(1),month.atEndOfMonth(),null,null,null,"",""),0));
+        } else {
         var metrics = new LinearLayout(this);
         metrics.setBaselineAligned(false);
         summary.addView(metrics);
@@ -2085,6 +2094,7 @@ public final class MainActivity extends GateActivity {
         cashFlowMetric(movement, "Other credits", selected.total.otherCredits());
         if (selected.total.repayments.signum() > 0) {
             text(summary, "Confirmed SMS repayments  " + money(selected.total.repayments), 13, ON_DEEP, false);
+        }
         }
         text(summary, "Based on SMS detected for this month.", 13, ON_DEEP, false);
         var actions = new LinearLayout(this);
