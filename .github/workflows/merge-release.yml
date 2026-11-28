@@ -1,0 +1,120 @@
+name: Release merged pull requests
+on:
+  pull_request_target:
+    types: [closed]
+  schedule:
+    - cron: '17,47 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/merge-release.yml]
+permissions: {}
+jobs:
+  discover:
+    if: github.event_name != 'pull_request_target' || github.event.pull_request.merged
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      prs: ${{ steps.list.outputs.prs }}
+    steps:
+      - id: list
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "$PR" ]]; then
+            gh api "repos/$REPO/pulls/$PR" | jq -s '.' > pulls.json
+          else
+            # Reconcile missed events starting with the two merged redesign PRs.
+            since=$(gh api "repos/$REPO/pulls/31" --jq .merged_at)
+            gh api --paginate "repos/$REPO/pulls?state=closed&sort=updated&direction=desc&per_page=100" |
+              jq -s --arg since "$since" 'add | map(select(.merged_at != null and .merged_at >= $since))' > pulls.json
+          fi
+          gh api --paginate "repos/$REPO/releases?per_page=100" | jq -s 'add // [] | map(select(.draft == false).tag_name)' > tags.json
+          jq -c --slurpfile tags tags.json '[.[] | select(.merged_at != null) | {number, sha:.merge_commit_sha, tag:("merge-pr-" + (.number|tostring))} | select(.tag as $tag | $tags[0] | index($tag) == null)][:200]' pulls.json |
+            sed 's/^/prs=/' >> "$GITHUB_OUTPUT"
+  build:
+    needs: discover
+    if: needs.discover.outputs.prs != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        pr: ${{ fromJSON(needs.discover.outputs.prs) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.pr.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platforms;android-36 build-tools;36.0.0
+      - name: Test and package Android editions
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/core" dist
+          javac -d "$RUNNER_TEMP/core" -sourcepath app/src/main/java checks/CoreCheck.java
+          java -ea -cp "$RUNNER_TEMP/core" app.smsworkbench.CoreCheck
+          PYTHONPATH=. python3 -m unittest discover -s checks -p 'check_*.py'
+          if [[ -f gradlew ]]; then runner=(bash gradlew); else runner=(gradle); fi
+          "${runner[@]}" --no-daemon :app:assembleSideloadRelease :app:bundlePlayRelease :app:bundlePlayManualRelease
+          python3 checks/check_play_manifests.py
+          cp app/build/outputs/apk/sideload/release/*unsigned.apk dist/SMS-Workbench-sideload-unsigned.apk
+          cp app/build/outputs/bundle/playRelease/*.aab dist/SMS-Workbench-bank-sms.aab
+          cp app/build/outputs/bundle/playManualRelease/*.aab dist/SMS-Workbench-manual.aab
+          (cd dist && sha256sum *.apk *.aab > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: merge-pr-${{ matrix.pr.number }}-${{ github.run_attempt }}
+          path: dist/
+          if-no-files-found: error
+  publish:
+    needs: [discover, build]
+    if: always() && needs.discover.result == 'success' && needs.discover.outputs.prs != '[]' && !cancelled()
+    strategy:
+      fail-fast: false
+      matrix:
+        pr: ${{ fromJSON(needs.discover.outputs.prs) }}
+    concurrency:
+      group: publish-merge-${{ matrix.pr.number }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: merge-pr-${{ matrix.pr.number }}-${{ github.run_attempt }}
+          path: dist
+      - name: Publish the tested merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ matrix.pr.tag }}
+          PR: ${{ matrix.pr.number }}
+          SHA: ${{ matrix.pr.sha }}
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum --check SHA256SUMS
+          draft=$(gh release view "$TAG" -R "$REPO" --json isDraft -q .isDraft 2>/dev/null || true)
+          if [[ "$draft" == false ]]; then exit 0; fi
+          if [[ "$draft" != true ]]; then
+            gh release create "$TAG" -R "$REPO" --target "$SHA" --draft --title "SMS Workbench · PR #$PR" --notes "Built from merged PR #$PR at $SHA. The sideload APK and store bundles require release signing."
+          fi
+          gh release upload "$TAG" -R "$REPO" --clobber SMS-Workbench-sideload-unsigned.apk SMS-Workbench-bank-sms.aab SMS-Workbench-manual.aab SHA256SUMS
+          gh release edit "$TAG" -R "$REPO" --draft=false --latest=false
