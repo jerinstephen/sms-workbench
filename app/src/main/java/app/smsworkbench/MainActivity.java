@@ -2825,12 +2825,16 @@ public final class MainActivity extends GateActivity {
                 .putBoolean("enabled", enabled).remove("visible_until").apply());
         }
         if (BuildConfig.FINANCE_ONLY) button(content, "Workbench Pro", () -> ProBilling.show(this));
-        button(content, "Appearance", () -> { page = "Appearance"; render(); });
-        button(content, "Backup and restore", () -> { page = "Backup"; render(); });
-        button(content, "Merchant rules", () -> navigate("Merchant rules"));
-        button(content, "Manage categories", () -> dailyScreen().manageCategories());
-        button(content, "Workbench PIN lock", this::configureLock);
+        var appearance = card(content, SURFACE);
+        text(appearance, "Appearance", 22, INK, true);
+        button(appearance, "Theme and display mode", () -> navigate("Appearance"));
+        var data = card(content, SURFACE);
+        text(data, "Data", 22, INK, true);
+        button(data, "Merchant rules", () -> navigate("Merchant rules"));
+        button(data, "Manage categories", () -> dailyScreen().manageCategories());
+        button(data, "Backup and restore", () -> navigate("Backup"));
         var widget = card(content, SURFACE);
+        text(widget, "Widgets", 22, INK, true);
         var widgetAmounts = new Switch(this);
         widgetAmounts.setText(R.string.widget_show_amounts);
         widgetAmounts.setTextColor(INK);
@@ -2852,7 +2856,8 @@ public final class MainActivity extends GateActivity {
         cardAmounts.setOnCheckedChangeListener((view, enabled) -> SpendingWidget.setShowAmounts(this, true, enabled));
         button(widget, getString(R.string.widget_cc_add), () -> addSpendingWidget(CreditCardWidget.class, R.string.widget_cc_label));
         var privacy = card(content, SURFACE);
-        text(privacy, "Privacy", ThemeTokens.HEADING, INK, true);
+        text(privacy, "Privacy and alerts", 22, INK, true);
+        button(privacy, "Workbench PIN lock", this::configureLock);
         var capture = new Switch(this);
         capture.setText("Allow screenshots");
         capture.setTextColor(INK);
