@@ -481,12 +481,14 @@ public final class MainActivity extends GateActivity {
         scheduleRecentSms();
     }
 
-    private void openTrips() {
+    private void openTrips() { openTrips(false); }
+
+    private void openTrips(boolean create) {
         if (busy) { toast("Please wait for the current change to finish."); return; }
         beforeTrips = WorkbenchStore.revision();
         inboxBeforeTrips = WorkbenchStore.inboxRevision();
         reloadAfterTrips = true;
-        startActivity(new Intent(this, TripActivity.class));
+        startActivity(new Intent(this, TripActivity.class).putExtra("new_trip", create));
     }
 
     private void transactionsNavigation() {
@@ -1415,8 +1417,12 @@ public final class MainActivity extends GateActivity {
         if (messages.isEmpty() && !demo && !BuildConfig.FINANCE_ONLY) button(content, "Try sample data", this::openDemo);
         var actions = new LinearLayout(this);
         content.addView(actions);
-        splitControl(actions, "Payments", false, () -> dailyScreen().reminders());
-        splitControl(actions, "Reports", false, this::openMonthlyReport);
+        splitControl(actions, "Import", false, this::connectSms);
+        splitControl(actions, "New trip", false, () -> openTrips(true));
+        var secondary = new LinearLayout(this);
+        content.addView(secondary);
+        splitControl(secondary, "Payments", false, () -> dailyScreen().reminders());
+        splitControl(secondary, "Reports", false, this::openMonthlyReport);
         if (!BuildConfig.FINANCE_ONLY && !demo) supportReminder();
         if (history != null && showBalance) {
             var trend = card(content, SURFACE);
