@@ -52,7 +52,14 @@ final class WorkbenchStore {
         }
     }
 
-    private static WorkbenchData cached;
+    private static volatile WorkbenchData cached;
+
+    WorkbenchData startupSnapshot() throws Exception {
+        var available = cached;
+        if (available != null) return available;
+        progress.report("Reading saved inbox or waiting for background sync", 0, 0);
+        return read();
+    }
 
     private WorkbenchData readLocked() throws Exception {
         if (cached != null) return cached;
@@ -225,6 +232,7 @@ final class WorkbenchStore {
     }
 
     private void writeInboxRows(Archive.State old, Archive.State next) throws Exception {
+        db.parts().remove("inbox-startup-cache");
         var prior = new HashMap<String, Ledger.Message>();
         if (old != null) for (var m : old.messages()) prior.put(m.fingerprint(),m);
         var bytes = new ByteArrayOutputStream();
@@ -255,6 +263,17 @@ final class WorkbenchStore {
                 return checked;
             });
         }
+        // The verified rows and index remain authoritative. This encrypted copy avoids
+        // one hardware-backed decryption per message on subsequent cold launches.
+        if (db.parts().exists("inbox-startup-cache")) {
+            try {
+                progress.report("Reading saved inbox snapshot", 0, 0);
+                return Archive.decodeRows(db.get("inbox-startup-cache"));
+            } catch (Exception unavailable) {
+                db.parts().remove("inbox-startup-cache");
+            }
+        }
+        progress.report("Reading encrypted SMS records", 0, 0);
         var byId = new HashMap<String,Ledger.Message>();
         try (var cursor = db.parts().smsChunks()) {
             int count = cursor.getCount();
@@ -281,7 +300,20 @@ final class WorkbenchStore {
                 rows.add(row);
             }
         }
-        return new Archive.State(rows,Archive.decodeState(db.get("sms-deleted")).deleted());
+        var state = new Archive.State(rows,Archive.decodeState(db.get("sms-deleted")).deleted());
+        cacheInbox(state);
+        return state;
+    }
+
+    private void cacheInbox(Archive.State state) {
+        try {
+            db.runInTransaction(() -> {
+                db.put("inbox-startup-cache", Archive.encodeRows(state));
+                return null;
+            });
+        } catch (Exception unavailable) {
+            // Oversized archives or low storage can use the normal per-row path.
+        }
     }
 
     private WorkbenchData readDatabase() throws Exception {
@@ -431,8 +463,11 @@ final class WorkbenchStore {
             writeSections(previous, next);
             return next;
         });
-        if (previous.inbox() != data.inbox()) inboxGeneration++;
+        if (previous.inbox() != data.inbox()) {
+            inboxGeneration++;
+        }
         cached = data;
+        if (previous.inbox() != data.inbox()) cacheInbox(data.inbox());
         generation++;
         SpendingWidget.refresh(context);
         return data;
