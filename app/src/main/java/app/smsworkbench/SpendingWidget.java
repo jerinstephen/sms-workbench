@@ -147,9 +147,10 @@ public class SpendingWidget extends AppWidgetProvider {
                             history.merge(date, amount.doubleValue(), Double::sum);
                     });
                     boolean configured = settings.contains("close:" + id);
+                    String limitSetting = settings.getString("limit:" + id, "");
                     postStatement.add(card, day, zone, configured ? settings.getInt("close:" + id, 19) : null, adjustments);
                     summary.add(card, CardBillingSummary.from(card, day, zone, configured,
-                        settings.getInt("close:" + id, 19), settings.getInt("due:" + id, 8)), day);
+                        settings.getInt("close:" + id, 19), settings.getInt("due:" + id, 8), limitSetting), day);
                 }
                 cardTotals = summary.build();
                 var selected = ExpenseForecast.selectedModel(model);

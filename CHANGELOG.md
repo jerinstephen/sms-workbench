@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.29.32
+
+- Added support for multiple spend allocations from the same category in category splits.
+- Added automatic bank balance and payday date detection for Safe to Spend.
+- Added Credit Card Safe to Spend daily allowance calculations based on max credit limit and billing cycle.
+- Fixed home screen Safe to Spend widget updates and privacy states.
+
 ## 0.29.4
 
 - Redesigned the credit-card widget around the estimated payment and due date, with a separate next-statement countdown.

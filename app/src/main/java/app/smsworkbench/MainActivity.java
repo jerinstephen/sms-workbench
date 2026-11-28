@@ -1515,6 +1515,7 @@ public final class MainActivity extends GateActivity {
         var form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(dp(24), dp(12), dp(24), 0);
+        text(form, "Set statement day, due day and total credit limit to calculate your daily Safe to spend allowance for this credit card.", 13, MUTED, false);
         var fields = new ArrayList<NumberPicker>();
         String[] keys = {"close:", "due:"};
         int[] defaults = {19, 8};
@@ -1566,13 +1567,18 @@ public final class MainActivity extends GateActivity {
         text(account, cardAccount.credit() ? "Credit card" : "Payment card", 13, MUTED, false);
         var id = cardAccount.id();
         boolean configured = cardPrefs().contains("close:" + id);
+        String limitSetting = cardPrefs().getString("limit:" + id, "");
         var billing = CardBillingSummary.from(cardAccount, LocalDate.now(zone), zone, configured,
-            cardPrefs().getInt("close:" + id, 19), cardPrefs().getInt("due:" + id, 8));
+            cardPrefs().getInt("close:" + id, 19), cardPrefs().getInt("due:" + id, 8), limitSetting);
         var cycle = billing.cycle();
         String period = cycle == null ? YearMonth.now(zone).format(MONTH_TITLE)
             : cycle.start().format(MESSAGE_DATE) + " – " + cycle.end().format(MESSAGE_DATE);
         text(account, "Detected spending · " + period, 13, MUTED, true);
         text(account, showBalance ? debitText(billing.spending()) : "₹ ••••••", 24, theme.expense(), true);
+        if (billing.ccSafeToSpend() != null) {
+            financeRow(account, "Safe to spend on CC", money(billing.ccSafeToSpend()) + " / day",
+                billing.daysLeftInCycle() + " days left in cycle · Max limit " + money(billing.limit()));
+        }
         button(account, "Billing cycle", () -> configureCard(id));
         button(account, "Hide card", () -> new AlertDialog.Builder(this).setTitle("Remove card from Accounts?")
             .setMessage("Expense history stays available. You can restore this card from Accounts.")
@@ -1828,10 +1834,21 @@ public final class MainActivity extends GateActivity {
     private void paydayPlan() {
         var panel = column();
         int numeric = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL;
-        var balance = planInput(panel,"Available balance now ₹",daily.get("payday:balance"),numeric);
+        String curBal = daily.get("payday:balance");
+        if (curBal.isEmpty()) {
+            BigDecimal autoB = PaydayWidget.autoBalance(messages, zone);
+            if (autoB.signum() > 0) curBal = autoB.stripTrailingZeros().toPlainString();
+        }
+        var balance = planInput(panel,"Available balance now ₹",curBal,numeric);
         var target = planInput(panel,"Savings to protect ₹",daily.get("payday:goal"),numeric);
         var bills = planInput(panel,"Other confirmed bills before payday ₹",daily.get("payday:bills"),numeric);
-        var date = planInput(panel,"Next payday (YYYY-MM-DD)",daily.get("payday:date"),InputType.TYPE_CLASS_DATETIME);
+
+        String curDate = daily.get("payday:date");
+        if (curDate.isEmpty()) {
+            LocalDate autoD = PaydayWidget.autoPayday(messages, LocalDate.now(zone), zone);
+            curDate = autoD.toString();
+        }
+        var date = planInput(panel,"Next payday (YYYY-MM-DD)",curDate,InputType.TYPE_CLASS_DATETIME);
         var confirmed = new LinkedHashMap<String,CheckBox>();
         for (var m : messages) {
             var bill = DueReminder.from(m,daily);

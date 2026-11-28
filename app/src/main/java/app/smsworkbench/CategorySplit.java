@@ -1,7 +1,6 @@
 package app.smsworkbench;
 
 import java.math.BigDecimal;
-import java.util.HashSet;
 import java.util.List;
 
 final class CategorySplit {
@@ -16,12 +15,11 @@ final class CategorySplit {
     }
 
     static long allocated(List<Part> parts) {
-        var seen = new HashSet<String>();
         long total = 0;
         for (var part : parts) {
             if (part.category() == null || !Ledger.validOverride(part.category())
-                    || Ledger.EXCLUDED.equals(part.category()) || !seen.add(part.category()) || part.paise() <= 0) {
-                throw new IllegalArgumentException("Use each category once and enter a positive amount.");
+                    || Ledger.EXCLUDED.equals(part.category()) || part.paise() <= 0) {
+                throw new IllegalArgumentException("Enter a positive amount for each category item.");
             }
             total = Math.addExact(total, part.paise());
         }
