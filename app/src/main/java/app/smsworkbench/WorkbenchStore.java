@@ -187,6 +187,14 @@ final class WorkbenchStore {
         }
     }
 
+    WorkbenchData moveExpenses(Set<String> keys, String source, String target) throws Exception {
+        synchronized (LOCK) {
+            var current = readLocked();
+            var next = current.moveExpenses(keys, source, target);
+            return next == current ? current : write(current, next);
+        }
+    }
+
     WorkbenchData putDaily(java.util.function.UnaryOperator<DailyLedger> update) throws Exception {
         synchronized (LOCK) {
             var previous = readLocked();
