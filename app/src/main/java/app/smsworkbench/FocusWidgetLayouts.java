@@ -92,7 +92,7 @@ final class FocusWidgetLayouts {
     }
 
     static void cards(Context context, AppWidgetManager manager, int[] ids, PendingIntent click,
-            LocalDate today, CardWidgetSummary cards, CardComparison forecast, int status) {
+            LocalDate today, CardWidgetSummary cards, CardComparison forecast, String allowance, int status) {
         boolean active = status == 0 && cards != null && cards.cards() > 0;
         var summary = base(context, R.layout.credit_card_widget_initial, click, active, status);
         if (active) {
@@ -129,6 +129,10 @@ final class FocusWidgetLayouts {
             var spending = forecast.postStatement();
             expanded.setTextViewText(R.id.cc_post_statement, android.text.TextUtils.concat(spending.label(cards.cards()), "   ",
                 spending.amount() == null ? "Bill date unavailable" : spent(context, spending.amount())));
+            if (allowance != null && !allowance.isEmpty()) {
+                expanded.setTextViewText(R.id.cc_allowance, allowance);
+                expanded.setViewVisibility(R.id.cc_allowance, View.VISIBLE);
+            }
             forecast.bind(context, expanded, today);
         }
         publishSizes(manager, ids, tiny, small, summary, expanded);

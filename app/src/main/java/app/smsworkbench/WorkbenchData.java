@@ -68,6 +68,23 @@ record WorkbenchData(Archive.State inbox, List<Trip> trips, DailyLedger daily) {
         }
     }
 
+    WorkbenchData moveExpenses(java.util.Set<String> selected, String source, String target) {
+        var changed = new java.util.ArrayList<>(inbox().messages());
+        var finance = daily();
+        var adjusted = adjustments();
+        boolean moved = false;
+        for (int index = 0; index < changed.size(); index++) {
+            var row = changed.get(index);
+            if (row.hasSplit() || !selected.contains(row.fingerprint())) continue;
+            var parts = finance.allocations(adjusted, row);
+            if (parts.isEmpty() || (source != null && !parts.containsKey(source))) continue;
+            changed.set(index, row.withCategory(target));
+            if (!finance.category(row).isEmpty()) finance = finance.with("category:" + row.fingerprint(), "");
+            moved = true;
+        }
+        return moved ? new WorkbenchData(new Archive.State(changed, inbox().deleted()), trips(), finance) : this;
+    }
+
     FinanceAdjustments adjustments() {
         var credits = PeopleSplit.linkedCredits(inbox.messages());
         var tripCredits = new HashSet<String>();

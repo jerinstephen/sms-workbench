@@ -20,6 +20,8 @@ final class WorkbenchStore {
     boolean tripHadCurrentSnapshot;
     private long savedGeneration = -1;
     private WorkbenchData savedTripData;
+    interface Progress { void report(String stage,int done,int total); }
+    Progress progress = (stage,done,total) -> {};
     private final Context context;
     private final WorkbenchDatabase db;
     private final AtomicFile inbox;
@@ -50,13 +52,20 @@ final class WorkbenchStore {
         }
     }
 
-    private static WorkbenchData cached;
+    private static volatile WorkbenchData cached;
+
+    WorkbenchData startupSnapshot() throws Exception {
+        var available = cached;
+        if (available != null) return available;
+        progress.report("Reading saved inbox or waiting for background sync", 0, 0);
+        return read();
+    }
 
     private WorkbenchData readLocked() throws Exception {
         if (cached != null) return cached;
         if (!db.parts().exists("order")) {
             var legacy = readLegacy();
-            db.runInTransaction(() -> {
+            return cached = db.runInTransaction(() -> {
                 writeSections(null, legacy);
                 var recovered = readDatabase();
                 if (!equivalent(legacy, recovered))
@@ -106,7 +115,7 @@ final class WorkbenchStore {
             var prefs = context.getSharedPreferences("phone_sms",Context.MODE_PRIVATE);
             long last = prefs.getLong("last_provider_id",-1);
             long[] highest = {last};
-            var latest = PhoneInbox.read(context.getContentResolver(),Integer.MAX_VALUE,data.inbox().deleted(),last,highest);
+            var latest = PhoneInbox.read(context.getContentResolver(),Integer.MAX_VALUE,data.inbox().deleted(),last,highest,progress);
             if (highest[0] == last) return data;
             var result = latest.isEmpty() ? data : mergeIncoming(latest);
             prefs.edit().putLong("last_provider_id",highest[0]).apply();
@@ -178,6 +187,14 @@ final class WorkbenchStore {
         }
     }
 
+    WorkbenchData moveExpenses(Set<String> keys, String source, String target) throws Exception {
+        synchronized (LOCK) {
+            var current = readLocked();
+            var next = current.moveExpenses(keys, source, target);
+            return next == current ? current : write(current, next);
+        }
+    }
+
     WorkbenchData putDaily(java.util.function.UnaryOperator<DailyLedger> update) throws Exception {
         synchronized (LOCK) {
             var previous = readLocked();
@@ -223,15 +240,18 @@ final class WorkbenchStore {
     }
 
     private void writeInboxRows(Archive.State old, Archive.State next) throws Exception {
+        db.parts().remove("inbox-startup-cache");
         var prior = new HashMap<String, Ledger.Message>();
         if (old != null) for (var m : old.messages()) prior.put(m.fingerprint(),m);
         var bytes = new ByteArrayOutputStream();
         try (var index = new DataOutputStream(bytes)) {
             index.writeInt(next.messages().size());
+            int completed = 0;
             for (var m : next.messages()) {
                 String id = m.fingerprint();
                 index.writeUTF(id);
                 if (prior.remove(id) != m) db.put("sms:" + id, Archive.encodeRows(new Archive.State(Collections.singletonList(m),Collections.emptySet())));
+                progress.report("Saving SMS",++completed,next.messages().size());
             }
         }
         for (String id : prior.keySet()) db.parts().remove("sms:" + id);
@@ -246,13 +266,25 @@ final class WorkbenchStore {
                 var legacy = Archive.decodeState(db.get("inbox"));
                 writeInboxRows(null,legacy);
                 var checked = readInboxRows();
-                if (!Arrays.equals(Archive.encode(legacy),Archive.encode(checked))) throw new IOException("SMS migration failed");
+                if (!sameInbox(legacy, checked)) throw new IOException("SMS migration failed");
                 db.parts().remove("inbox");
                 return checked;
             });
         }
+        // The verified rows and index remain authoritative. This encrypted copy avoids
+        // one hardware-backed decryption per message on subsequent cold launches.
+        if (db.parts().exists("inbox-startup-cache")) {
+            try {
+                progress.report("Reading saved inbox snapshot", 0, 0);
+                return Archive.decodeRows(db.get("inbox-startup-cache"));
+            } catch (Exception unavailable) {
+                db.parts().remove("inbox-startup-cache");
+            }
+        }
+        progress.report("Reading encrypted SMS records", 0, 0);
         var byId = new HashMap<String,Ledger.Message>();
         try (var cursor = db.parts().smsChunks()) {
+            int count = cursor.getCount();
             boolean more = cursor.moveToFirst();
             while (more) {
                 String owner = cursor.getString(0);
@@ -262,6 +294,7 @@ final class WorkbenchStore {
                     more = cursor.moveToNext();
                 } while (more && owner.equals(cursor.getString(0)));
                 var clear = DeviceSecrets.decrypt(DeviceSecrets.INBOX_KEY,bytes.toByteArray());
+                progress.report("Loading saved SMS",Math.min(count,cursor.getPosition()),count);
                 byId.put(owner.substring(4),Archive.decodeRows(clear).messages().get(0));
             }
         }
@@ -275,7 +308,20 @@ final class WorkbenchStore {
                 rows.add(row);
             }
         }
-        return new Archive.State(rows,Archive.decodeState(db.get("sms-deleted")).deleted());
+        var state = new Archive.State(rows,Archive.decodeState(db.get("sms-deleted")).deleted());
+        cacheInbox(state);
+        return state;
+    }
+
+    private void cacheInbox(Archive.State state) {
+        try {
+            db.runInTransaction(() -> {
+                db.put("inbox-startup-cache", Archive.encodeRows(state));
+                return null;
+            });
+        } catch (Exception unavailable) {
+            // Oversized archives or low storage can use the normal per-row path.
+        }
     }
 
     private WorkbenchData readDatabase() throws Exception {
@@ -291,8 +337,19 @@ final class WorkbenchStore {
 
     private static Trip base(Trip trip) { return compose(trip, Collections.emptyMap(), Collections.emptyMap()); }
 
+    private static boolean sameInbox(Archive.State a, Archive.State b) throws IOException {
+        if (!a.deleted().equals(b.deleted()) || a.messages().size() != b.messages().size()) return false;
+        PeopleSplit.validateLinks(b.messages());
+        for (int i = 0; i < a.messages().size(); i++) {
+            var x = new Archive.State(Collections.singletonList(a.messages().get(i)), Collections.emptySet());
+            var y = new Archive.State(Collections.singletonList(b.messages().get(i)), Collections.emptySet());
+            if (!Arrays.equals(Archive.encodeRows(x), Archive.encodeRows(y))) return false;
+        }
+        return true;
+    }
+
     private static boolean equivalent(WorkbenchData a, WorkbenchData b) throws IOException {
-        if (!Arrays.equals(Archive.encode(a.inbox()), Archive.encode(b.inbox())) ||
+        if (!sameInbox(a.inbox(), b.inbox()) ||
             !Arrays.equals(a.daily().encode(), b.daily().encode()) || a.trips().size() != b.trips().size()) return false;
         for (int i = 0; i < a.trips().size(); i++) {
             Trip x = a.trips().get(i), y = b.trips().get(i);
@@ -414,8 +471,11 @@ final class WorkbenchStore {
             writeSections(previous, next);
             return next;
         });
-        if (previous.inbox() != data.inbox()) inboxGeneration++;
+        if (previous.inbox() != data.inbox()) {
+            inboxGeneration++;
+        }
         cached = data;
+        if (previous.inbox() != data.inbox()) cacheInbox(data.inbox());
         generation++;
         SpendingWidget.refresh(context);
         return data;

@@ -40,9 +40,9 @@ import javax.net.ssl.HttpsURLConnection;
 
 public final class MainActivity extends GateActivity {
     static final String TAB_EXTRA = "app.smsworkbench.tab";
-    static final String[] TABS = {"Home", "Transactions", "Analytics", "Trips", "Accounts", "Settings"};
+    static final String[] TABS = {"Home", "Transactions", "Analytics", "Trips", "Accounts"};
     static final int[] TAB_ICONS = {R.drawable.nav_home, R.drawable.nav_inbox, R.drawable.nav_spending,
-        R.drawable.nav_trips, R.drawable.nav_accounts, R.drawable.nav_settings};
+        R.drawable.nav_trips, R.drawable.nav_accounts};
     private static final DateTimeFormatter TRANSACTION_TIME = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm");
     private static final DateTimeFormatter MESSAGE_DATE = DateTimeFormatter.ofPattern("dd MMM");
     private static final DateTimeFormatter MONTH_TITLE = DateTimeFormatter.ofPattern("MMMM yyyy");
@@ -143,9 +143,82 @@ public final class MainActivity extends GateActivity {
         phoneRegion = ContactNames.region(this);
         store = new WorkbenchStore(this);
         render();
-        run(() -> new InboxData(store.read()), result -> {
+        store.progress = this::reportSmsProgress;
+        loadSavedSms();
+    }
+
+    private ProgressBar smsBar;
+    private TextView smsStatus, smsDetail;
+    private int progressDone, progressTotal;
+    private long lastSample;
+    private String progressStage = "";
+    private int progressPercent = -1;
+    private String postedStage = "";
+    private int postedPercent = -1;
+    private boolean importingFirstInbox;
+    private long stageStart;
+    private final Runnable progressTick = this::displaySmsProgress;
+    private void reportSmsProgress(String stage,int done,int total) {
+        int percent = total <= 0 ? -1 : (int)(100L * done / total);
+        if (stage.equals(postedStage) && percent == postedPercent) return;
+        postedStage = stage;
+        postedPercent = percent;
+        runOnUiThread(() -> {
+            if (isDestroyed()) return;
+            if (!stage.equals(progressStage)) stageStart = android.os.SystemClock.elapsedRealtime();
+            lastSample = android.os.SystemClock.elapsedRealtime();
+            progressDone = done;
+            progressTotal = total;
+            progressStage = stage;
+            progressPercent = percent;
+            displaySmsProgress();
+        });
+    }
+    private void displaySmsProgress() {
+        if (smsBar == null) return;
+        boolean show = !progressStage.isEmpty();
+        smsBar.setVisibility(show ? View.VISIBLE : View.GONE);
+        smsStatus.setVisibility(show ? View.VISIBLE : View.GONE);
+        smsBar.setIndeterminate(progressPercent < 0);
+        smsBar.setProgress(progressPercent);
+        mainHandler.removeCallbacks(progressTick);
+        if (!show) { smsDetail.setVisibility(View.GONE); return; }
+        long now = android.os.SystemClock.elapsedRealtime();
+        long elapsed = (now - stageStart) / 1000;
+        long measured = lastSample - stageStart;
+        String heading = progressStage;
+        String detail = "Time estimate available once progress is measured";
+        if (progressPercent >= 0 && progressTotal > 0) {
+            detail = String.format(Locale.getDefault(), "%s · %,d of %,d · %d%%", progressStage, progressDone, progressTotal, progressPercent);
+            if (progressDone >= progressTotal) heading = "Finishing this step";
+            else if (progressDone > 0 && measured >= 1000 && now - lastSample < 15000) {
+                long left = Math.max(1L, Math.round(measured / 1000.0 * (progressTotal - progressDone) / progressDone));
+                heading = "About " + (left < 60 ? left + "s" : (left + 59) / 60 + " min") + " left in this step";
+            }
+        }
+        smsStatus.setText(heading);
+        smsDetail.setVisibility(View.VISIBLE);
+        smsDetail.setText(detail + "  ·  " + elapsed + "s elapsed");
+        mainHandler.postDelayed(progressTick, 1000);
+    }
+    private void finishSmsProgress() {
+        progressStage = postedStage = "";
+        progressPercent = postedPercent = -1;
+        displaySmsProgress();
+    }
+    private void loadSavedSms() {
+        stageStart = android.os.SystemClock.elapsedRealtime();
+        progressStage = "Opening SMS database";
+        progressPercent = -1;
+        displaySmsProgress();
+        run(() -> {
+            var saved = store.startupSnapshot();
+            reportSmsProgress("Preparing spending summaries",0,0);
+            return new InboxData(saved);
+        }, result -> {
             setInbox(result);
             archiveReady = true;
+            getPreferences(MODE_PRIVATE).edit().putBoolean("opened_inbox",true).apply();
             render();
             openNoticeIfReady();
             scheduleRecentSms();
@@ -209,6 +282,9 @@ public final class MainActivity extends GateActivity {
             return true;
         }
         String tab = intent.getStringExtra(TAB_EXTRA);
+        if ("Money".equals(tab)) tab = "Transactions";
+        if ("Insights".equals(tab)) tab = "Analytics";
+        if ("Settings".equals(tab)) { page = tab; return true; }
         if ("Backup".equals(tab)) { page = "Backup"; return true; }
         if (tab == null || (!Arrays.asList(TABS).contains(tab) && !Arrays.asList("Inbox", "Offers", "Daily", "Spending").contains(tab))) return false;
         if ("Trips".equals(tab)) { whenUnlocked(this::openTrips); return true; }
@@ -264,6 +340,37 @@ public final class MainActivity extends GateActivity {
             return insets;
         });
         setContentView(root);
+        boolean setup = !archiveReady || importingFirstInbox;
+        LinearLayout progressHost = root;
+        if (setup) {
+            var scroll = new ScrollView(this);
+            scroll.setFillViewport(true);
+            root.addView(scroll,new LinearLayout.LayoutParams(-1,-1));
+            var center = column();
+            center.setGravity(Gravity.CENTER_VERTICAL);
+            center.setPadding(dp(20),dp(24),dp(20),dp(24));
+            scroll.addView(center);
+            text(center, "SMS Workbench", 16, PINE, true);
+            text(center, "Preparing your inbox", 30, INK, true);
+            progressHost = card(center,SURFACE);
+            currentScroll = null;
+        }
+        smsStatus = text(progressHost,"",setup ? 22 : 14,INK,true);
+        smsBar = new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+        smsBar.setProgressTintList(ColorStateList.valueOf(PINE));
+        smsBar.setIndeterminateTintList(ColorStateList.valueOf(PINE));
+        progressHost.addView(smsBar,new LinearLayout.LayoutParams(-1,dp(8)));
+        smsDetail = text(progressHost,"",14,MUTED,false);
+        if (setup) {
+            var center = (LinearLayout) progressHost.getParent();
+            button(center, "Continue in background", () -> {
+                if (BuildConfig.PHONE_SMS && PhoneSmsConsent.canRead(this)) SmsSyncJob.enqueue(this,true);
+                moveTaskToBack(true);
+            });
+            text(center, "Messages stay on this device", 13, MUTED, false);
+        }
+        displaySmsProgress();
+        if (setup) return;
 
         var header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -273,7 +380,8 @@ public final class MainActivity extends GateActivity {
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         if (demo) text(title, "Sample data", 12, MINT_INK, true);
         String heading = !offersPage() && messagePage() && threadSender != null ? "Conversation" : page;
-        var screenTitle = text(title, heading, 29, INK, true);
+        if ("Home".equals(page) || "Accounts".equals(page)) inboxIcon(header, R.drawable.nav_settings, "Settings", false, () -> { settingsParent = page; navigate("Settings"); });
+        var screenTitle = text(title, tabLabel(heading), 29, INK, true);
         if (android.os.Build.VERSION.SDK_INT >= 28) screenTitle.setAccessibilityHeading(true);
         if (messagePage() && archiveReady) {
             var overflow = control(header, "⋮", false, "chip", () -> {});
@@ -311,6 +419,7 @@ public final class MainActivity extends GateActivity {
             case "Transactions": transactionsNavigation(); dailyMonitor(); break;
             case "Daily": transactionsNavigation(); dailyMonitor(); break;
             case "Settings": workbenchSettings(); break;
+            case "Merchant rules": merchantRules(); break;
             case "Appearance": appearanceScreen(); break;
             case "Backup": backup(); break;
             default: if (threadSender == null) transactionsNavigation(); inbox();
@@ -325,6 +434,14 @@ public final class MainActivity extends GateActivity {
         navigation.setPadding(dp(2), dp(4), dp(2), dp(5));
         root.addView(navigation);
         for (int i = 0; i < TABS.length; i++) navigationTab(navigation, TABS[i], TAB_ICONS[i]);
+    }
+
+    private String settingsParent = "Home";
+
+    private String tabLabel(String route) {
+        if ("Transactions".equals(route)) return "Money";
+        if ("Analytics".equals(route)) return "Insights";
+        return route;
     }
 
     private void navigationTab(LinearLayout navigation, String destination, int iconResource) {
@@ -345,7 +462,7 @@ public final class MainActivity extends GateActivity {
         icon.setColorFilter(selected ? PINE : MUTED);
         tab.addView(icon, new LinearLayout.LayoutParams(dp(21), dp(21)));
         icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        var label = text(tab, "Transactions".equals(destination) ? "Activity" : destination,
+        var label = text(tab, tabLabel(destination),
             11, selected ? PINE : MUTED, selected);
         label.setMaxLines(1);
         label.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -354,7 +471,7 @@ public final class MainActivity extends GateActivity {
         label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         tab.setSelected(selected);
         tab.setFocusable(true);
-        tab.setContentDescription(destination);
+        tab.setContentDescription(tabLabel(destination));
         tab.setAccessibilityDelegate(new View.AccessibilityDelegate() {
             @Override public void onInitializeAccessibilityNodeInfo(View host, android.view.accessibility.AccessibilityNodeInfo info) {
                 super.onInitializeAccessibilityNodeInfo(host, info);
@@ -367,7 +484,7 @@ public final class MainActivity extends GateActivity {
                 navigate(destination);
                 if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
                     content.setAlpha(.9f);
-                    content.animate().alpha(1f).setDuration(130).start();
+                    content.animate().alpha(1f).setDuration(180).start();
                 }
             }
         });
@@ -387,12 +504,14 @@ public final class MainActivity extends GateActivity {
         scheduleRecentSms();
     }
 
-    private void openTrips() {
+    private void openTrips() { openTrips(false); }
+
+    private void openTrips(boolean create) {
         if (busy) { toast("Please wait for the current change to finish."); return; }
         beforeTrips = WorkbenchStore.revision();
         inboxBeforeTrips = WorkbenchStore.inboxRevision();
         reloadAfterTrips = true;
-        startActivity(new Intent(this, TripActivity.class));
+        startActivity(new Intent(this, TripActivity.class).putExtra("new_trip", create));
     }
 
     private void transactionsNavigation() {
@@ -490,6 +609,7 @@ public final class MainActivity extends GateActivity {
             var selectedActions = new LinearLayout(this);
             selection.addView(selectedActions);
             copySelected = splitControl(selectedActions, "Copy selected", true, this::copySelectedMessages);
+            button(selection, "Categorize selected expenses", this::categorizeSelectedExpenses);
             deleteSelected = splitControl(selectedActions, "Delete selected", false, this::confirmDelete);
         }
 
@@ -870,6 +990,32 @@ public final class MainActivity extends GateActivity {
         }
     }
 
+    private void categorizeSelectedExpenses() {
+        if (busy) return;
+        var eligible = new HashSet<String>();
+        for (var item : messages) {
+            String key = CategoryReview.fingerprint(item);
+            if (selectedMessages.contains(key) && !item.hasSplit() && Ledger.expense(item) != null) eligible.add(key);
+        }
+        if (eligible.isEmpty()) { toast("Select an expense without a category split"); return; }
+        var options = new ArrayList<>(daily.categories());
+        String[] labels = options.stream().map(daily::displayName).toArray(String[]::new);
+        new AlertDialog.Builder(dialogContext()).setTitle("Categorize " + eligible.size() + " expenses")
+            .setItems(labels, (dialog, index) -> {
+                if (busy) return;
+                var changed = new ArrayList<>(messages);
+                changed.replaceAll(item -> eligible.contains(CategoryReview.fingerprint(item)) && !item.hasSplit()
+                    && Ledger.expense(item) != null ? item.withCategory(options.get(index)) : item);
+                Runnable done = () -> { clearSelection(); render(); };
+                if (demo) finishCategoryEdit(new InboxData(changed), done);
+                else run(() -> {
+                    var data = new InboxData(changed);
+                    save(changed);
+                    return data;
+                }, data -> finishCategoryEdit(data, done));
+            }).setNegativeButton("Cancel", null).show();
+    }
+
     private void clearSelection() {
         selecting = false;
         selectedMessages.clear();
@@ -1015,8 +1161,9 @@ public final class MainActivity extends GateActivity {
     }
 
     @Override public void onBackPressed() {
-        if ("Balance history".equals(page)) { navigate("Daily"); }
-        else if ("Backup".equals(page) || "Appearance".equals(page)) { page = "Settings"; render(); }
+        if ("Settings".equals(page)) { navigate(settingsParent); }
+        else if ("Balance history".equals(page)) { navigate("Daily"); }
+        else if ("Backup".equals(page) || "Appearance".equals(page) || "Merchant rules".equals(page)) { page = "Settings"; render(); }
         else if (messagePage() && selecting) {
             clearSelection();
             render();
@@ -1258,11 +1405,6 @@ public final class MainActivity extends GateActivity {
 
     private void homeScreen() {
         if (!archiveReady) { loadingCards(); return; }
-        var payday = card(content, DEEP);
-        text(payday, "Safe to spend until payday", 16, ON_DEEP, true);
-        text(payday, PaydayWidget.allowance(daily, messages, adjustments, LocalDate.now(zone), zone), 23, ON_DEEP, true);
-        button(payday, "Edit payday plan", this::paydayPlan);
-        button(payday, "Add home screen widget", () -> addSpendingWidget(PaydayWidget.class, R.string.payday_label));
         var hero = card(content, DEEP);
         var heading = new LinearLayout(this);
         heading.setGravity(Gravity.CENTER_VERTICAL);
@@ -1298,8 +1440,12 @@ public final class MainActivity extends GateActivity {
         if (messages.isEmpty() && !demo && !BuildConfig.FINANCE_ONLY) button(content, "Try sample data", this::openDemo);
         var actions = new LinearLayout(this);
         content.addView(actions);
-        splitControl(actions, "Payments", false, () -> dailyScreen().reminders());
-        splitControl(actions, "Reports", false, this::openMonthlyReport);
+        splitControl(actions, "Import", false, this::connectSms);
+        splitControl(actions, "New trip", false, () -> openTrips(true));
+        var secondary = new LinearLayout(this);
+        content.addView(secondary);
+        splitControl(secondary, "Payments", false, () -> dailyScreen().reminders());
+        splitControl(secondary, "Reports", false, this::openMonthlyReport);
         if (!BuildConfig.FINANCE_ONLY && !demo) supportReminder();
         if (history != null && showBalance) {
             var trend = card(content, SURFACE);
@@ -1321,7 +1467,16 @@ public final class MainActivity extends GateActivity {
                 12, MUTED, false);
         }
         var totals = spendingByMonth.getOrDefault(month, Collections.emptyMap());
-        if (!totals.isEmpty()) categoryChart(new SpendingReport(month, totals, null, messages, zone, adjustments));
+        if (!totals.isEmpty()) {
+            var report = new SpendingReport(month, totals, null, messages, zone, adjustments);
+            categoryChart(report);
+            if (totals.containsKey("Other") || totals.containsKey("Payments")) button(content, "Review uncategorized spending", this::spendingReview);
+        }
+        var payday = card(content, DEEP);
+        text(payday, "Safe to spend until payday", 16, ON_DEEP, true);
+        text(payday, PaydayWidget.allowance(daily, messages, adjustments, LocalDate.now(zone), zone, bankBalances), 23, ON_DEEP, true);
+        button(payday, "Edit payday plan", this::paydayPlan);
+        button(payday, "Add home screen widget", () -> addSpendingWidget(PaydayWidget.class, R.string.payday_label));
     }
 
     private SharedPreferences supportPreferences() {
@@ -1376,14 +1531,13 @@ public final class MainActivity extends GateActivity {
 
     private void loadingCards() {
         var loading = card(content, SURFACE);
-        loading.setContentDescription("Loading financial data");
-        for (int width : new int[]{142, 220, 176}) {
-            var bar = new View(this);
-            bar.setBackground(shape(PALE, 8));
-            var dimensions = new LinearLayout.LayoutParams(dp(width), dp(16));
-            dimensions.bottomMargin = dp(10);
-            loading.addView(bar, dimensions);
-        }
+        text(loading, "Preparing your dashboard", 22, INK, true);
+        text(loading, "Reading saved transactions on this device", 14, MUTED, false);
+        var progress = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progress.setIndeterminate(true);
+        progress.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(PINE));
+        progress.setContentDescription("Loading financial data");
+        loading.addView(progress, new LinearLayout.LayoutParams(-1, dp(8)));
     }
 
     private void summaryMetric(LinearLayout row, String label, BigDecimal amount, int count, int color) {
@@ -1453,10 +1607,20 @@ public final class MainActivity extends GateActivity {
             return;
         }
         button(content, showBalance ? "Hide balances" : "Show balances", () -> { showBalance = !showBalance; render(); });
+        var accountScroll = new HorizontalScrollView(this);
+        accountScroll.setHorizontalScrollBarEnabled(false);
+        accountScroll.setContentDescription("Bank accounts");
+        content.addView(accountScroll);
+        var bankCards = new LinearLayout(this);
+        accountScroll.addView(bankCards);
         for (var history : bankBalances) {
             var balance = history.latest();
             String title = balanceAccountLabel(history);
-            var account = card(content, SURFACE);
+            var account = card(bankCards, SURFACE);
+            int width = Math.min(getResources().getDisplayMetrics().widthPixels - dp(48), dp(400));
+            var size = new LinearLayout.LayoutParams(width, -2);
+            size.setMarginEnd(dp(8));
+            account.setLayoutParams(size);
             var head = new LinearLayout(this);
             head.setGravity(Gravity.CENTER_VERTICAL);
             account.addView(head);
@@ -1533,6 +1697,7 @@ public final class MainActivity extends GateActivity {
         limit.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         limit.setText(cardPrefs().getString("limit:" + id, ""));
         form.addView(limit);
+        var cap = planInput(form, "Personal spending cap per billing cycle (₹)", cardPrefs().getString("cap:" + id, ""), InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         var scroll = new ScrollView(this);
         scroll.addView(form);
         var dialog = new AlertDialog.Builder(this).setTitle("Billing cycle and limit").setView(scroll)
@@ -1544,7 +1709,11 @@ public final class MainActivity extends GateActivity {
                 limit.setError("Enter a positive limit with up to two decimal places");
                 return;
             }
-            cardPrefs().edit().putInt(keys[0] + id, fields.get(0).getValue())
+            String budget = cap.getText().toString().trim();
+            if (!budget.isEmpty() && (!budget.matches("[0-9]{1,12}([.][0-9]{1,2})?") || new BigDecimal(budget).signum() <= 0)) {
+                cap.setError("Enter a positive spending cap"); return;
+            }
+            cardPrefs().edit().putString("cap:" + id, budget).putInt(keys[0] + id, fields.get(0).getValue())
                 .putInt(keys[1] + id, fields.get(1).getValue()).putString("limit:" + id, value).apply();
             SpendingWidget.refresh(this);
             dialog.dismiss();
@@ -1573,7 +1742,11 @@ public final class MainActivity extends GateActivity {
             : cycle.start().format(MESSAGE_DATE) + " – " + cycle.end().format(MESSAGE_DATE);
         text(account, "Detected spending · " + period, 13, MUTED, true);
         text(account, showBalance ? debitText(billing.spending()) : "₹ ••••••", 24, theme.expense(), true);
-        button(account, "Billing cycle", () -> configureCard(id));
+        button(account, "Billing cycle and spending cap", () -> configureCard(id));
+        if (showBalance && cardAccount.credit()) {
+            String allowance = billing.allowance(cardAccount, cardPrefs().getString("cap:" + id, ""), cardPrefs().getString("limit:" + id, ""), cardPrefs().getInt("close:" + id, 19), LocalDate.now(zone), zone);
+            if (!allowance.isEmpty()) text(account, "Cycle safe to spend · " + allowance, 16, INK, true);
+        }
         button(account, "Hide card", () -> new AlertDialog.Builder(this).setTitle("Remove card from Accounts?")
             .setMessage("Expense history stays available. You can restore this card from Accounts.")
             .setNegativeButton("Cancel", null).setPositiveButton("Hide", (dialog, which) -> {
@@ -1828,10 +2001,14 @@ public final class MainActivity extends GateActivity {
     private void paydayPlan() {
         var panel = column();
         int numeric = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL;
-        var balance = planInput(panel,"Available balance now ₹",daily.get("payday:balance"),numeric);
+        var balance = planInput(panel,"Balance override ₹ (blank for detected balance)",daily.get("payday:balance"),numeric);
         var target = planInput(panel,"Savings to protect ₹",daily.get("payday:goal"),numeric);
         var bills = planInput(panel,"Other confirmed bills before payday ₹",daily.get("payday:bills"),numeric);
-        var date = planInput(panel,"Next payday (YYYY-MM-DD)",daily.get("payday:date"),InputType.TYPE_CLASS_DATETIME);
+        var date = planInput(panel,"Payday override YYYY-MM-DD (blank for salary estimate)",daily.get("payday:date"),InputType.TYPE_CLASS_DATETIME);
+        var detected = PaydayWidget.detectedBalance(messages, zone, bankBalances);
+        var predicted = PaydayWidget.predictedPayday(messages, LocalDate.now(zone), zone);
+        text(panel, "Detected balance: " + (detected == null ? "Unavailable" : money(detected))
+            + " · Estimated payday: " + (predicted == null ? "Insufficient salary history" : predicted), 14, MUTED, false);
         var confirmed = new LinkedHashMap<String,CheckBox>();
         for (var m : messages) {
             var bill = DueReminder.from(m,daily);
@@ -1848,9 +2025,9 @@ public final class MainActivity extends GateActivity {
         var dlg = new AlertDialog.Builder(dialogContext()).setTitle("Payday plan").setView(scroller).setPositiveButton("Save",null).setNegativeButton("Cancel",null).show();
         dlg.getButton(-1).setOnClickListener(v -> {
             try {
-                var b = planAmount(balance); var g = planAmount(target); var f = planAmount(bills);
-                var payday = LocalDate.parse(date.getText().toString().trim());
-                if (!payday.isAfter(LocalDate.now(zone))) throw new IllegalArgumentException();
+                String b = balance.getText().toString().trim().isEmpty() ? "" : planAmount(balance).toPlainString(); var g = target.length() == 0 ? BigDecimal.ZERO : planAmount(target); var f = bills.length() == 0 ? BigDecimal.ZERO : planAmount(bills);
+                String payday = date.getText().toString().trim();
+                if (!payday.isEmpty() && !LocalDate.parse(payday).isAfter(LocalDate.now(zone))) throw new IllegalArgumentException();
                 long now = System.currentTimeMillis();
                 dlg.dismiss();
                 var checked = new HashSet<String>();
@@ -1941,13 +2118,22 @@ public final class MainActivity extends GateActivity {
 
     private int analyticsGroup;
 
+    private boolean insightsCashFlow;
+
     private void spending() {
+        if (!archiveReady) { loadingCards(); return; }
+        var modes = new LinearLayout(this);
+        content.addView(modes);
+        splitControl(modes, "Spending", !insightsCashFlow, () -> { insightsCashFlow = false; render(); });
+        splitControl(modes, "Cash flow", insightsCashFlow, () -> { insightsCashFlow = true; render(); });
         var totals = spendingByMonth.getOrDefault(month, Collections.emptyMap());
         var selected = analytics.getOrDefault(month, new MonthAnalytics());
         var summary = card(content, DEEP);
         monthNavigation(summary);
-        text(summary, "Personal spending", 14, ON_DEEP, false);
+        if (!insightsCashFlow) {
+        text(summary, "Spent this month", 14, ON_DEEP, false);
         text(summary, debitText(Ledger.total(totals)), 36, ThemeTokens.accessible(theme.expense(), DEEP, 4.5), true).setOnClickListener(v -> dailyScreen().results(new DailyLedger.Query("",month.atDay(1),month.atEndOfMonth(),null,null,null,"",""),0));
+        } else {
         var metrics = new LinearLayout(this);
         metrics.setBaselineAligned(false);
         summary.addView(metrics);
@@ -1960,6 +2146,7 @@ public final class MainActivity extends GateActivity {
         cashFlowMetric(movement, "Other credits", selected.total.otherCredits());
         if (selected.total.repayments.signum() > 0) {
             text(summary, "Confirmed SMS repayments  " + money(selected.total.repayments), 13, ON_DEEP, false);
+        }
         }
         text(summary, "Based on SMS detected for this month.", 13, ON_DEEP, false);
         var actions = new LinearLayout(this);
@@ -2586,6 +2773,76 @@ public final class MainActivity extends GateActivity {
         }
     }
 
+    private void merchantRules() {
+        var search = new EditText(this);
+        search.setSingleLine(true);
+        search.setHint("Search merchant rules");
+        content.addView(search);
+        var rows = column();
+        content.addView(rows);
+        for (String key : new TreeSet<>(daily.keys())) {
+            if (!key.startsWith("merchant:")) continue;
+            String merchant = key.substring("merchant:".length());
+            var row = card(rows, SURFACE);
+            row.setTag(merchant);
+            text(row, merchant, 14, MUTED, false).setTypeface(Typeface.MONOSPACE);
+            String category = daily.get(key);
+            text(row, daily.displayName(category), 18, INK, true);
+            var enabled = new Switch(this);
+            enabled.setText("Rule enabled");
+            enabled.setMinHeight(dp(48));
+            enabled.setChecked(!daily.get("merchantdate:" + merchant).isEmpty());
+            row.addView(enabled);
+            enabled.setOnCheckedChangeListener((v, on) -> saveDaily(d -> d.with("merchantdate:" + merchant,
+                on ? Long.toString(System.currentTimeMillis()) : ""), this::render));
+        }
+        search.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            public void afterTextChanged(android.text.Editable s) {}
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                String query = DailyLedger.key(s.toString());
+                for (int i = 0; i < rows.getChildCount(); i++) {
+                    var row = rows.getChildAt(i);
+                    row.setVisibility(row.getTag().toString().contains(query) ? View.VISIBLE : View.GONE);
+                }
+            }
+        });
+        if (rows.getChildCount() == 0) text(content, "Create a rule for a merchant you pay regularly.", 14, MUTED, false);
+        button(content, "New rule", this::newMerchantRule);
+    }
+
+    private void newMerchantRule() {
+        var match = new EditText(this);
+        match.setHint("Merchant text from SMS");
+        match.setSingleLine(true);
+        new AlertDialog.Builder(dialogContext()).setTitle("New merchant rule").setView(match)
+            .setNegativeButton("Cancel", null).setPositiveButton("Choose category", (dlg, which) -> {
+                String merchant = DailyLedger.key(match.getText().toString());
+                if (merchant.isEmpty() || !daily.get("merchant:" + merchant).isEmpty()) {
+                    toast("Enter a merchant without an existing rule"); return;
+                }
+                var options = new ArrayList<>(daily.categories());
+                String[] labels = options.stream().map(daily::displayName).toArray(String[]::new);
+                new AlertDialog.Builder(dialogContext()).setTitle("Category for " + merchant).setItems(labels, (picker, i) -> {
+                    String category = options.get(i);
+                    long since = System.currentTimeMillis();
+                    saveDaily(d -> d.with("merchant:" + merchant, category).with("merchantdate:" + merchant, Long.toString(since)), () -> {
+                        render();
+                        var matches = new ArrayList<Ledger.Message>();
+                        for (var item : messages) {
+                            if (item.date < since && !item.hasSplit() && item.categoryOverride == null && Ledger.expense(item) != null
+                                && daily.get("category:" + item.fingerprint()).isEmpty()
+                                && merchant.equals(DailyLedger.key(CategoryReview.merchant(item.body)))) matches.add(item);
+                        }
+                        if (matches.isEmpty()) return;
+                        new AlertDialog.Builder(dialogContext()).setTitle("Apply to " + matches.size() + " past transactions?")
+                            .setNegativeButton("Future only", null).setPositiveButton("Apply", (v, w) ->
+                                saveDaily(d -> d.with("merchantdate:" + merchant, "0"), this::render)).show();
+                    });
+                }).setNegativeButton("Cancel", null).show();
+            }).show();
+    }
+
     private void workbenchSettings() {
         if (!BuildConfig.FINANCE_ONLY) {
             var supportRow = new LinearLayout(this);
@@ -2603,11 +2860,16 @@ public final class MainActivity extends GateActivity {
                 .putBoolean("enabled", enabled).remove("visible_until").apply());
         }
         if (BuildConfig.FINANCE_ONLY) button(content, "Workbench Pro", () -> ProBilling.show(this));
-        button(content, "Appearance", () -> { page = "Appearance"; render(); });
-        button(content, "Backup and restore", () -> { page = "Backup"; render(); });
-        button(content, "Manage categories", () -> dailyScreen().manageCategories());
-        button(content, "Workbench PIN lock", this::configureLock);
+        var appearance = card(content, SURFACE);
+        text(appearance, "Appearance", 22, INK, true);
+        button(appearance, "Theme and display mode", () -> navigate("Appearance"));
+        var data = card(content, SURFACE);
+        text(data, "Data", 22, INK, true);
+        button(data, "Merchant rules", () -> navigate("Merchant rules"));
+        button(data, "Manage categories", () -> dailyScreen().manageCategories());
+        button(data, "Backup and restore", () -> navigate("Backup"));
         var widget = card(content, SURFACE);
+        text(widget, "Widgets", 22, INK, true);
         var widgetAmounts = new Switch(this);
         widgetAmounts.setText(R.string.widget_show_amounts);
         widgetAmounts.setTextColor(INK);
@@ -2629,7 +2891,8 @@ public final class MainActivity extends GateActivity {
         cardAmounts.setOnCheckedChangeListener((view, enabled) -> SpendingWidget.setShowAmounts(this, true, enabled));
         button(widget, getString(R.string.widget_cc_add), () -> addSpendingWidget(CreditCardWidget.class, R.string.widget_cc_label));
         var privacy = card(content, SURFACE);
-        text(privacy, "Privacy", ThemeTokens.HEADING, INK, true);
+        text(privacy, "Privacy and alerts", 22, INK, true);
+        button(privacy, "Workbench PIN lock", this::configureLock);
         var capture = new Switch(this);
         capture.setText("Allow screenshots");
         capture.setTextColor(INK);
@@ -3411,14 +3674,17 @@ public final class MainActivity extends GateActivity {
     }
 
     private void categoryExpenses(String category, int offset) {
+        var amounts = new HashMap<Ledger.Message,BigDecimal>();
         var matches = new ArrayList<Ledger.Message>();
         for (var message : messages) {
-            if (adjustments.allocations(message).containsKey(category)
-                    && month.equals(YearMonth.from(Instant.ofEpochMilli(message.date).atZone(zone)))) {
+            if (!month.equals(YearMonth.from(Instant.ofEpochMilli(message.date).atZone(zone)))) continue;
+            var amount = daily.allocations(adjustments, message).get(category);
+            if (amount != null) {
+                amounts.put(message, amount);
                 matches.add(message);
             }
         }
-        matches.sort((left, right) -> adjustments.allocations(right).get(category).compareTo(adjustments.allocations(left).get(category)));
+        matches.sort((left, right) -> amounts.get(right).compareTo(amounts.get(left)));
         if (matches.isEmpty()) return;
         final int start = Math.min(offset, ((matches.size() - 1) / 40) * 40);
         int end = Math.min(matches.size(), start + 40);
@@ -3437,18 +3703,86 @@ public final class MainActivity extends GateActivity {
                 String merchant = CategoryReview.merchant(item.body);
                 text(labels, merchant.isEmpty() ? sender(item) : merchant, 15, INK, true);
                 text(labels, MESSAGE_DATE.format(Instant.ofEpochMilli(item.date).atZone(zone)), 13, MUTED, false);
-                text(row, money(adjustments.allocations(item).get(category)), 15, INK, true);
+                text(row, money(amounts.get(item)), 15, INK, true);
                 return row;
             }
         });
+        var panel = column();
+        var select = control(panel, "Select expenses", false, "chip", () -> {});
+        select.setMinHeight(dp(48));
+        panel.addView(list, new LinearLayout.LayoutParams(-1, -2));
         var dialog = new AlertDialog.Builder(dialogContext()).setTitle(daily.displayName(category) + " · " + matches.size() + " expenses")
-            .setView(list).setNeutralButton("Close", null);
+            .setView(panel).setNeutralButton("Close", null);
         if (start > 0) dialog.setNegativeButton("Previous", (view, index) -> categoryExpenses(category, start - 40));
         if (end < matches.size()) dialog.setPositiveButton("More", (view, index) -> categoryExpenses(category, end));
         var opened = dialog.show();
+        select.setOnClickListener(v -> {
+            opened.dismiss();
+            selectCategoryExpenses(category, start, matches, amounts);
+        });
         list.setOnItemClickListener((parent, row, pos, id) -> {
             opened.dismiss();
             editCategory(matches.get(start + pos), () -> categoryExpenses(category, start));
+        });
+    }
+
+
+    private void selectCategoryExpenses(String source, int start, List<Ledger.Message> matches,
+            Map<Ledger.Message, BigDecimal> amounts) {
+        var eligible = new ArrayList<Ledger.Message>();
+        for (var row : matches) if (!row.hasSplit()) eligible.add(row);
+        if (eligible.isEmpty()) {
+            toast("These expenses have category splits. Open one to edit its split.");
+            categoryExpenses(source, start);
+            return;
+        }
+        var labels = new String[eligible.size()];
+        for (int i = 0; i < eligible.size(); i++) {
+            var row = eligible.get(i);
+            labels[i] = DailyLedger.vendor(row) + " · " + money(amounts.get(row)) + "\n" + transactionWhen(row);
+        }
+        var selected = new HashSet<String>();
+        var checked = new boolean[eligible.size()];
+        String title = daily.displayName(source) + " · Select expenses";
+        var dialog = new AlertDialog.Builder(dialogContext()).setTitle(title)
+            .setMultiChoiceItems(labels, checked, (view, i, on) -> {
+                String key = eligible.get(i).fingerprint();
+                if (on) selected.add(key); else selected.remove(key);
+                var list = (AlertDialog)view;
+                list.setTitle(selected.size() + " selected");
+                list.getButton(-1).setEnabled(!selected.isEmpty());
+                list.getButton(-3).setText(selected.size() == eligible.size() ? "Clear all" : "Select all");
+            }).setNegativeButton("Back", (v,w) -> categoryExpenses(source,start))
+            .setNeutralButton("Select all", null).setPositiveButton("Change category", null).show();
+        dialog.getButton(-1).setEnabled(false);
+        dialog.getButton(-3).setOnClickListener(v -> {
+            boolean on = selected.size() != eligible.size();
+            selected.clear();
+            for (int i = 0; i < eligible.size(); i++) {
+                dialog.getListView().setItemChecked(i,on);
+                if (on) selected.add(eligible.get(i).fingerprint());
+            }
+            dialog.setTitle(selected.size() + " selected");
+            dialog.getButton(-1).setEnabled(on);
+            dialog.getButton(-3).setText(on ? "Clear all" : "Select all");
+        });
+        if (eligible.size() < matches.size()) toast("Split expenses can be edited individually.");
+        dialog.getButton(-1).setOnClickListener(v -> {
+            var targets = new ArrayList<>(daily.categories());
+            targets.remove(source);
+            new AlertDialog.Builder(dialogContext()).setTitle("Move " + selected.size() + " to category")
+                .setItems(targets.stream().map(daily::displayName).toArray(String[]::new), (picker,index) -> {
+                    if (busy) { toast("Please wait for the current change to finish."); return; }
+                    String target = targets.get(index);
+                    var keys = new HashSet<>(selected);
+                    dialog.dismiss();
+                    run(() -> {
+                        var updated = demo ? new WorkbenchData(new Archive.State(messages, deletedMessages),
+                            Collections.emptyList(), daily).moveExpenses(keys,source,target)
+                            : store.moveExpenses(keys,source,target);
+                        return new InboxData(updated);
+                    }, data -> finishCategoryEdit(data, () -> categoryExpenses(source,start)));
+                }).setNegativeButton("Back", null).show();
         });
     }
 
@@ -4167,7 +4501,7 @@ public final class MainActivity extends GateActivity {
     }
 
     private void offerPhoneImport() {
-        if (!BuildConfig.PHONE_SMS || !BuildConfig.FINANCE_ONLY || !archiveReady || !inboxForeground
+        if (!BuildConfig.PHONE_SMS || !archiveReady || !inboxForeground
                 || isFinishing() || demo || canReadSms()
                 || !getPackageManager().hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) return;
         var preferences = getSharedPreferences("phone_sms", MODE_PRIVATE);
@@ -4216,6 +4550,8 @@ public final class MainActivity extends GateActivity {
             }
         }
         inboxForeground = true;
+        SmsSyncJob.prefs(this).registerOnSharedPreferenceChangeListener(syncFinished);
+        if (canReadSms() && !demo) { SmsSyncJob.schedule(this); askSyncNotifications(); }
         refreshContacts();
         watchRecentSms();
     }
@@ -4233,6 +4569,7 @@ public final class MainActivity extends GateActivity {
 
     @Override protected void onStop() {
         inboxForeground = false;
+        SmsSyncJob.prefs(this).unregisterOnSharedPreferenceChangeListener(syncFinished);
         super.onStop();
         mainHandler.removeCallbacks(refreshRecent);
         if (watchingSms) {
@@ -4252,14 +4589,27 @@ public final class MainActivity extends GateActivity {
         }
     }
 
+    private final android.content.SharedPreferences.OnSharedPreferenceChangeListener syncFinished = (prefs,key) -> {
+        if (SmsSyncJob.COMPLETED.equals(key)) mainHandler.post(this::readSyncedInbox);
+    };
+
     private void refreshRecentSms() {
+        if (!inboxForeground || demo || !canReadSms()) return;
+        SmsSyncJob.schedule(this);
+        readSyncedInbox();
+    }
+
+    private final Runnable readAfterSync = this::readSyncedInbox;
+
+    private void readSyncedInbox() {
         if (!inboxForeground || !archiveReady || demo || !canReadSms() || !liveFinancePage()) return;
         if (busy) {
-            scheduleRecentSms();
+            mainHandler.removeCallbacks(readAfterSync);
+            mainHandler.postDelayed(readAfterSync,500);
             return;
         }
         run(() -> {
-            var data = store.syncNewSms();
+            var data = store.read();
             return data.inbox().messages() == messages ? null : new InboxData(data);
         }, updated -> {
             if (updated == null || demo) return;
@@ -4287,6 +4637,7 @@ public final class MainActivity extends GateActivity {
     @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] grants) {
         super.onRequestPermissionsResult(request, permissions, grants);
         if (grants.length == 0) return;
+        if (request == 902) { SmsSyncJob.showCompletion(this); return; }
         if (request == 901) { render(); return; }
         if (request == PHONE_CONTACTS) {
             if (canReadContacts()) refreshContacts();
@@ -4336,10 +4687,21 @@ public final class MainActivity extends GateActivity {
                     Uri.fromParts("package", getPackageName(), null)))).show();
     }
 
+    private void askSyncNotifications() {
+        var prefs = SmsSyncJob.prefs(this);
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+            !prefs.getBoolean("asked_sync_notifications",false)) {
+            prefs.edit().putBoolean("asked_sync_notifications",true).apply();
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},902);
+        } else SmsSyncJob.showCompletion(this);
+    }
+
     private void syncSms() {
-        toast("Reading phone SMS…");
-        ingest(() -> PhoneInbox.read(getContentResolver()), "Phone SMS synced.", "No SMS found on this phone.",
-            "Spending".equals(page) ? "Spending" : "Inbox");
+        if (!canReadSms()) return;
+        SmsSyncJob.enqueue(this,true);
+        askSyncNotifications();
+        toast("Syncing SMS in the background. You can leave the app.");
     }
 
     private final class InboxData {
@@ -4576,6 +4938,7 @@ public final class MainActivity extends GateActivity {
             if (BuildConfig.FINANCE_ONLY) incoming = BankSmsScope.filter(incoming);
             if (incoming.messages().isEmpty() && incoming.deleted().isEmpty()) throw new IOException(empty);
             var merged = Archive.merge(source, incoming);
+            reportSmsProgress("Preparing spending summaries",0,0);
             var data = new InboxData(merged);
             save(merged);
             return data;
@@ -4747,23 +5110,31 @@ public final class MainActivity extends GateActivity {
         worker.execute(() -> {
             try {
                 T value = task.run();
-                runOnUiThread(() -> { busy = false; if (!isDestroyed()) done.accept(value); });
+                runOnUiThread(() -> { busy = false; if (!isDestroyed()) { importingFirstInbox = false; finishSmsProgress(); done.accept(value); } });
             } catch (Exception error) {
                 runOnUiThread(() -> {
                     busy = false;
                     if (!isDestroyed()) {
+                        boolean failedImport = importingFirstInbox;
+                        importingFirstInbox = false;
+                        finishSmsProgress();
+                        if (failedImport) render();
                         String detail = error instanceof javax.crypto.AEADBadTagException
                             ? "Wrong passphrase or damaged backup."
                             : error instanceof IOException ? error.getMessage() : "Check the file format or connection and retry.";
-                        new AlertDialog.Builder(dialogContext()).setTitle("Could not complete the operation")
-                            .setMessage(detail).setPositiveButton("Close", null).show();
+                        var problem = new AlertDialog.Builder(dialogContext()).setTitle(archiveReady ? "Could not complete the operation" : "Could not load saved SMS")
+                            .setMessage(detail).setNegativeButton("Close",null);
+                        if (!archiveReady) problem.setNegativeButton("Exit",(d,w)->finish());
+                        if (failedImport) problem.setPositiveButton("Retry",(d,w)->syncSms());
+                        if (!archiveReady) problem.setPositiveButton("Retry",(d,w)->loadSavedSms());
+                        problem.show();
                     }
                 });
             }
         });
     }
 
-    @Override protected void onDestroy() { worker.shutdown(); super.onDestroy(); }
+    @Override protected void onDestroy() { mainHandler.removeCallbacks(progressTick); worker.shutdown(); super.onDestroy(); }
 
     private LinearLayout column() {
         LinearLayout layout = new LinearLayout(this);

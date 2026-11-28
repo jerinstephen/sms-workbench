@@ -95,6 +95,10 @@ public final class TripActivity extends GateActivity {
         run(store::tripDirectory, directory -> {
             trips = directory;
             ready = true;
+            if (state == null && getIntent().getBooleanExtra("new_trip", false)) {
+                whenUnlocked(this::newTrip);
+                return;
+            }
             if (restore == Screen.CREATE) screen = Screen.CREATE;
             for (var candidate : trips) {
                 if (candidate.id().equals(active) && restore != Screen.TRIPS) {
@@ -473,12 +477,15 @@ public final class TripActivity extends GateActivity {
         var fields = dialogFields();
         var vendor = input("Vendor", existing == null ? "" : existing.vendor(),
             InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS, 96);
-        fields.addView(vendor);
+
         var priorRate = existing == null ? null : trip.extras().exchanges().get(existing.id());
         var amount = input("Amount in ₹", existing == null ? "" : priorRate != null ? priorRate.original().toPlainString()
             : CategorySplit.rupees(existing.amount()).toPlainString(),
             InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL, 20);
+        amount.setTextSize(30);
+        amount.setContentDescription("Expense amount in rupees");
         fields.addView(amount);
+        fields.addView(vendor);
         var foreign = new CheckBox(this);
         foreign.setText("Foreign currency · settle in INR");
         foreign.setMinHeight(dp(48));
@@ -542,6 +549,11 @@ public final class TripActivity extends GateActivity {
             .setView(scrollForm(fields)).setNegativeButton("Cancel", null).setPositiveButton("Save", null);
         if (existing != null && trip.reconciliation().refundAmount(existing.id()) == 0) builder.setNeutralButton("Remove", null);
         var dialog = builder.show();
+        var window = dialog.getWindow();
+        if (window != null) {
+            window.setGravity(Gravity.BOTTOM);
+            window.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
         if (dialog.getButton(AlertDialog.BUTTON_NEUTRAL) != null) dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(view ->
             new AlertDialog.Builder(dialogContext()).setTitle("Remove expense?")
                 .setMessage(existing.vendor() + " · " + Trip.money(existing.amount()))

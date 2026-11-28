@@ -1,7 +1,7 @@
 name: Build SMS Workbench
 on:
   pull_request:
-    branches: [main]
+    branches: [main, fix/sms-load-02925]
 permissions:
   contents: read
 jobs:
@@ -9,6 +9,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -49,4 +51,6 @@ jobs:
           profile: pixel_2
           script: |
             adb install app/build/outputs/apk/sideload/debug/app-sideload-debug.apk
+            python3 checks/device_sync.py
+            adb shell pm clear app.smsworkbench.reports
             python3 checks/smoke_android.py

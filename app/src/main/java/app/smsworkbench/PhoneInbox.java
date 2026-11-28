@@ -18,6 +18,10 @@ final class PhoneInbox {
     }
 
     static List<Ledger.Message> read(ContentResolver resolver, int limit, Set<String> deleted,long afterId,long[] highest) throws IOException {
+        return read(resolver,limit,deleted,afterId,highest,(stage,done,total)->{});
+    }
+
+    static List<Ledger.Message> read(ContentResolver resolver,int limit,Set<String> deleted,long afterId,long[] highest,WorkbenchStore.Progress progress) throws IOException {
         String[] fields = {
             Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE, Telephony.Sms.TYPE, Telephony.Sms._ID
         };
@@ -33,8 +37,10 @@ final class PhoneInbox {
         try (var cursor = resolver.query(Telephony.Sms.CONTENT_URI, fields, selection, types,
                 Telephony.Sms.DATE + " DESC, " + Telephony.Sms._ID + " DESC")) {
             if (cursor == null) throw new IOException("Android did not return an SMS inbox.");
+            int count = cursor.getCount();
             long estimatedBytes = 8;
             while (messages.size() < limit && cursor.moveToNext()) {
+                progress.report("Reading phone SMS",cursor.getPosition()+1,count);
                 if (highest != null) highest[0]=Math.max(highest[0],cursor.getLong(4));
                 String body = cursor.getString(1);
                 if (body == null) continue;
