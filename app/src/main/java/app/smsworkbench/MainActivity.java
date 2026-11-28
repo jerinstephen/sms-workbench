@@ -1578,10 +1578,20 @@ public final class MainActivity extends GateActivity {
             return;
         }
         button(content, showBalance ? "Hide balances" : "Show balances", () -> { showBalance = !showBalance; render(); });
+        var accountScroll = new HorizontalScrollView(this);
+        accountScroll.setHorizontalScrollBarEnabled(false);
+        accountScroll.setContentDescription("Bank accounts");
+        content.addView(accountScroll);
+        var bankCards = new LinearLayout(this);
+        accountScroll.addView(bankCards);
         for (var history : bankBalances) {
             var balance = history.latest();
             String title = balanceAccountLabel(history);
-            var account = card(content, SURFACE);
+            var account = card(bankCards, SURFACE);
+            int width = Math.min(getResources().getDisplayMetrics().widthPixels - dp(48), dp(400));
+            var size = new LinearLayout.LayoutParams(width, -2);
+            size.setMarginEnd(dp(8));
+            account.setLayoutParams(size);
             var head = new LinearLayout(this);
             head.setGravity(Gravity.CENTER_VERTICAL);
             account.addView(head);
