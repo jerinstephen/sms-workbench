@@ -7,13 +7,17 @@ import java.util.*;
 public final class PaydayWidget extends SpendingWidget {
     static final String OPEN = "app.smsworkbench.PAYDAY";
     static String allowance(DailyLedger ledger, List<Ledger.Message> messages, FinanceAdjustments adjusted, LocalDate today, ZoneId zone) {
+        return allowance(ledger, messages, adjusted, today, zone, null);
+    }
+
+    static String allowance(DailyLedger ledger, List<Ledger.Message> messages, FinanceAdjustments adjusted, LocalDate today, ZoneId zone, List<BankBalances.History> knownAccounts) {
         String date = ledger.get("payday:date");
         var payday = date.isEmpty() ? predictedPayday(messages, today, zone) : LocalDate.parse(date);
         if (payday == null) return "Enter payday or import recurring salary credits";
         long days = payday.toEpochDay() - today.toEpochDay();
         if (days <= 0) return "Payday reached · update your plan";
         String entered = ledger.get("payday:balance");
-        var balance = entered.isEmpty() ? detectedBalance(messages, zone) : new BigDecimal(entered);
+        var balance = entered.isEmpty() ? detectedBalance(messages, zone, knownAccounts) : new BigDecimal(entered);
         if (balance == null) return "Enter a balance or import an account balance SMS";
         BigDecimal room = balance.subtract(amount(ledger.get("payday:goal"))).subtract(amount(ledger.get("payday:bills")));
         for (var message : messages) {
@@ -31,9 +35,22 @@ public final class PaydayWidget extends SpendingWidget {
 
     private static BigDecimal amount(String value) { return value.isEmpty() ? BigDecimal.ZERO : new BigDecimal(value); }
 
-    static BigDecimal detectedBalance(List<Ledger.Message> messages, ZoneId zone) {
-        var accounts = BankBalances.history(messages, zone);
-        return accounts.size() == 1 ? accounts.get(0).estimate().amount() : null;
+    static BigDecimal detectedBalance(List<Ledger.Message> messages, ZoneId zone, List<BankBalances.History> knownAccounts) {
+        var accounts = knownAccounts == null ? BankBalances.history(messages, zone) : knownAccounts;
+        if (accounts.size() == 1) return accounts.get(0).estimate().amount();
+        Ledger.Message latestSalary = null;
+        for (var item : messages) {
+            var tx = item.transaction();
+            if (tx != null && tx.kind == FinanceSms.Kind.CREDIT && "Salary".equals(MonthAnalytics.source(item.body))
+                && (latestSalary == null || item.date > latestSalary.date)) latestSalary = item;
+        }
+        if (latestSalary == null) return null;
+        String label = BankBalances.accountLabel(latestSalary);
+        for (var history : accounts) {
+            var source = history.latest();
+            if (!source.account().isEmpty() && label.equals(source.bank() + " · •••• " + source.account())) return history.estimate().amount();
+        }
+        return null;
     }
 
     static LocalDate predictedPayday(List<Ledger.Message> messages, LocalDate today, ZoneId zone) {
