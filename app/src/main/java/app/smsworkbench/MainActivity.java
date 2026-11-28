@@ -584,6 +584,7 @@ public final class MainActivity extends GateActivity {
             var selectedActions = new LinearLayout(this);
             selection.addView(selectedActions);
             copySelected = splitControl(selectedActions, "Copy selected", true, this::copySelectedMessages);
+            button(selection, "Categorize selected expenses", this::categorizeSelectedExpenses);
             deleteSelected = splitControl(selectedActions, "Delete selected", false, this::confirmDelete);
         }
 
@@ -962,6 +963,32 @@ public final class MainActivity extends GateActivity {
             entry.setOnLongClickListener(view -> { senderOptions(latest.sender); return true; });
             entry.setOnClickListener(view -> openConversation(latest.sender));
         }
+    }
+
+    private void categorizeSelectedExpenses() {
+        if (busy) return;
+        var eligible = new HashSet<String>();
+        for (var item : messages) {
+            String key = CategoryReview.fingerprint(item);
+            if (selectedMessages.contains(key) && !item.hasSplit() && Ledger.expense(item) != null) eligible.add(key);
+        }
+        if (eligible.isEmpty()) { toast("Select an expense without a category split"); return; }
+        var options = new ArrayList<>(daily.categories());
+        String[] labels = options.stream().map(daily::displayName).toArray(String[]::new);
+        new AlertDialog.Builder(dialogContext()).setTitle("Categorize " + eligible.size() + " expenses")
+            .setItems(labels, (dialog, index) -> {
+                if (busy) return;
+                var changed = new ArrayList<>(messages);
+                changed.replaceAll(item -> eligible.contains(CategoryReview.fingerprint(item)) && !item.hasSplit()
+                    && Ledger.expense(item) != null ? item.withCategory(options.get(index)) : item);
+                Runnable done = () -> { clearSelection(); render(); };
+                if (demo) finishCategoryEdit(new InboxData(changed), done);
+                else run(() -> {
+                    var data = new InboxData(changed);
+                    save(changed);
+                    return data;
+                }, data -> finishCategoryEdit(data, done));
+            }).setNegativeButton("Cancel", null).show();
     }
 
     private void clearSelection() {
