@@ -3674,14 +3674,17 @@ public final class MainActivity extends GateActivity {
     }
 
     private void categoryExpenses(String category, int offset) {
+        var amounts = new HashMap<Ledger.Message,BigDecimal>();
         var matches = new ArrayList<Ledger.Message>();
         for (var message : messages) {
-            if (adjustments.allocations(message).containsKey(category)
-                    && month.equals(YearMonth.from(Instant.ofEpochMilli(message.date).atZone(zone)))) {
+            if (!month.equals(YearMonth.from(Instant.ofEpochMilli(message.date).atZone(zone)))) continue;
+            var amount = daily.allocations(adjustments, message).get(category);
+            if (amount != null) {
+                amounts.put(message, amount);
                 matches.add(message);
             }
         }
-        matches.sort((left, right) -> adjustments.allocations(right).get(category).compareTo(adjustments.allocations(left).get(category)));
+        matches.sort((left, right) -> amounts.get(right).compareTo(amounts.get(left)));
         if (matches.isEmpty()) return;
         final int start = Math.min(offset, ((matches.size() - 1) / 40) * 40);
         int end = Math.min(matches.size(), start + 40);
@@ -3700,18 +3703,86 @@ public final class MainActivity extends GateActivity {
                 String merchant = CategoryReview.merchant(item.body);
                 text(labels, merchant.isEmpty() ? sender(item) : merchant, 15, INK, true);
                 text(labels, MESSAGE_DATE.format(Instant.ofEpochMilli(item.date).atZone(zone)), 13, MUTED, false);
-                text(row, money(adjustments.allocations(item).get(category)), 15, INK, true);
+                text(row, money(amounts.get(item)), 15, INK, true);
                 return row;
             }
         });
+        var panel = column();
+        var select = control(panel, "Select expenses", false, "chip", () -> {});
+        select.setMinHeight(dp(48));
+        panel.addView(list, new LinearLayout.LayoutParams(-1, -2));
         var dialog = new AlertDialog.Builder(dialogContext()).setTitle(daily.displayName(category) + " · " + matches.size() + " expenses")
-            .setView(list).setNeutralButton("Close", null);
+            .setView(panel).setNeutralButton("Close", null);
         if (start > 0) dialog.setNegativeButton("Previous", (view, index) -> categoryExpenses(category, start - 40));
         if (end < matches.size()) dialog.setPositiveButton("More", (view, index) -> categoryExpenses(category, end));
         var opened = dialog.show();
+        select.setOnClickListener(v -> {
+            opened.dismiss();
+            selectCategoryExpenses(category, start, matches, amounts);
+        });
         list.setOnItemClickListener((parent, row, pos, id) -> {
             opened.dismiss();
             editCategory(matches.get(start + pos), () -> categoryExpenses(category, start));
+        });
+    }
+
+
+    private void selectCategoryExpenses(String source, int start, List<Ledger.Message> matches,
+            Map<Ledger.Message, BigDecimal> amounts) {
+        var eligible = new ArrayList<Ledger.Message>();
+        for (var row : matches) if (!row.hasSplit()) eligible.add(row);
+        if (eligible.isEmpty()) {
+            toast("These expenses have category splits. Open one to edit its split.");
+            categoryExpenses(source, start);
+            return;
+        }
+        var labels = new String[eligible.size()];
+        for (int i = 0; i < eligible.size(); i++) {
+            var row = eligible.get(i);
+            labels[i] = DailyLedger.vendor(row) + " · " + money(amounts.get(row)) + "\n" + transactionWhen(row);
+        }
+        var selected = new HashSet<String>();
+        var checked = new boolean[eligible.size()];
+        String title = daily.displayName(source) + " · Select expenses";
+        var dialog = new AlertDialog.Builder(dialogContext()).setTitle(title)
+            .setMultiChoiceItems(labels, checked, (view, i, on) -> {
+                String key = eligible.get(i).fingerprint();
+                if (on) selected.add(key); else selected.remove(key);
+                var list = (AlertDialog)view;
+                list.setTitle(selected.size() + " selected");
+                list.getButton(-1).setEnabled(!selected.isEmpty());
+                list.getButton(-3).setText(selected.size() == eligible.size() ? "Clear all" : "Select all");
+            }).setNegativeButton("Back", (v,w) -> categoryExpenses(source,start))
+            .setNeutralButton("Select all", null).setPositiveButton("Change category", null).show();
+        dialog.getButton(-1).setEnabled(false);
+        dialog.getButton(-3).setOnClickListener(v -> {
+            boolean on = selected.size() != eligible.size();
+            selected.clear();
+            for (int i = 0; i < eligible.size(); i++) {
+                dialog.getListView().setItemChecked(i,on);
+                if (on) selected.add(eligible.get(i).fingerprint());
+            }
+            dialog.setTitle(selected.size() + " selected");
+            dialog.getButton(-1).setEnabled(on);
+            dialog.getButton(-3).setText(on ? "Clear all" : "Select all");
+        });
+        if (eligible.size() < matches.size()) toast("Split expenses can be edited individually.");
+        dialog.getButton(-1).setOnClickListener(v -> {
+            var targets = new ArrayList<>(daily.categories());
+            targets.remove(source);
+            new AlertDialog.Builder(dialogContext()).setTitle("Move " + selected.size() + " to category")
+                .setItems(targets.stream().map(daily::displayName).toArray(String[]::new), (picker,index) -> {
+                    if (busy) { toast("Please wait for the current change to finish."); return; }
+                    String target = targets.get(index);
+                    var keys = new HashSet<>(selected);
+                    dialog.dismiss();
+                    run(() -> {
+                        var updated = demo ? new WorkbenchData(new Archive.State(messages, deletedMessages),
+                            Collections.emptyList(), daily).moveExpenses(keys,source,target)
+                            : store.moveExpenses(keys,source,target);
+                        return new InboxData(updated);
+                    }, data -> finishCategoryEdit(data, () -> categoryExpenses(source,start)));
+                }).setNegativeButton("Back", null).show();
         });
     }
 
