@@ -212,7 +212,7 @@ public final class MainActivity extends GateActivity {
         progressPercent = -1;
         displaySmsProgress();
         run(() -> {
-            var saved = store.read();
+            var saved = store.startupSnapshot();
             reportSmsProgress("Preparing spending summaries",0,0);
             return new InboxData(saved);
         }, result -> {
