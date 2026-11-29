@@ -11,7 +11,7 @@ final class TripBook {
         if (trips.size() > Trip.MAX_TRIPS) throw new IOException("Too many trips.");
         var bytes = new ByteArrayOutputStream();
         try (var output = new DataOutputStream(bytes)) {
-            output.writeInt(6);
+            output.writeInt(7);
             output.writeInt(trips.size());
             for (var trip : trips) {
                 output.writeUTF(trip.id());
@@ -61,7 +61,7 @@ final class TripBook {
         var ids = new HashSet<String>();
         try (var input = new DataInputStream(new ByteArrayInputStream(bytes))) {
             int version = input.readInt();
-            if (version < 1 || version > 6) throw new IOException("Unsupported trips file.");
+            if (version < 1 || version > 7) throw new IOException("Unsupported trips file.");
             int count = input.readInt();
             if (count < 0 || count > Trip.MAX_TRIPS) throw new IOException("Invalid trip count.");
             for (int i = 0; i < count; i++) {
@@ -115,7 +115,7 @@ final class TripBook {
                     }
                 }
                 var reconciliation = version >= 3 ? TripReconciliation.read(input) : TripReconciliation.EMPTY;
-                var extras = version >= 4 ? TripExtras.read(input, version >= 5) : TripExtras.EMPTY;
+                var extras = version >= 4 ? TripExtras.read(input, version >= 5, version >= 7) : TripExtras.EMPTY;
                 trips.add(new Trip(id, name, from, through, zone, travelers, choices, manual, reconciliation, extras));
             }
             if (input.read() != -1) throw new IOException("Unexpected trip data.");

@@ -13,7 +13,7 @@ public final class SmsSyncJob extends JobService {
     @Override public boolean onStartJob(JobParameters params) {
         new Thread(() -> {
             boolean retry = false;
-            try { new WorkbenchStore(this).syncNewSms(); }
+            try { new WorkbenchStore(this).syncNewSms(); SmartAlerts.refresh(this); }
             catch (Exception unavailable) { retry = true; }
             jobFinished(params,retry);
         },"sms-incremental-sync").start();

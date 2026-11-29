@@ -172,14 +172,74 @@ public final class MainActivity extends GateActivity {
                 || !"notice".equals(uri.getHost()) || uri.getPathSegments().size()!=2) return;
         intent.setData(null);
         var path=uri.getPathSegments();
+        String suggestedCategory=uri.getQueryParameter("category");
         whenUnlocked(() -> run(() -> new InboxData(canReadSms()?store.syncNewSms():store.read()), data -> {
             setInbox(data);
             for(var message:messages) if(message.fingerprint().equals(path.get(1))){
-                if("category".equals(path.get(0))) editCategory(message); else showMessage(message);
+                if("category".equals(path.get(0))) notificationCategory(message,suggestedCategory); else showMessage(message);
                 return;
             }
             toast("Connect SMS or import this message to open the transaction.");
         }));
+    }
+
+    private void notificationCategory(Ledger.Message message, String suggested) {
+        if (message.hasSplit() || message.hasPeople()) { editCategory(message); return; }
+        var dialog = new android.app.Dialog(dialogContext());
+        var panel = column();
+        panel.setPadding(dp(20),dp(12),dp(20),dp(24));
+        panel.setBackground(shape(SURFACE,20));
+        text(panel,"Categorize",20,INK,true);
+        String merchant = CategoryReview.merchant(message.body);
+        text(panel,merchant.isEmpty()?message.sender:merchant,17,INK,true);
+        var amount = Ledger.expense(message);
+        if (amount != null) text(panel,"−"+money(amount),22,theme.expense(),true);
+        var currentAllocations=daily.allocations(adjustments,message);
+        String currentCategory=currentAllocations.size()==1?currentAllocations.keySet().iterator().next():Ledger.category(message);
+        String[] selected = {daily.categories().contains(suggested) ? suggested : currentCategory};
+        text(panel,"Suggested and all categories",12,MUTED,false);
+        var choices = new java.util.ArrayList<Button>();
+        java.util.function.Consumer<String> choose = category -> {
+            selected[0]=category;
+            for (var chip:choices) {
+                boolean active=category.equals(chip.getTag());
+                chip.setTextColor(active?ThemeTokens.accessible(0xFF21151E,PINE,4.5):INK);
+                chip.setBackground(shape(active?PINE:PALE,20));
+            }
+        };
+        var categories = new java.util.LinkedHashSet<String>();
+        if (daily.categories().contains(suggested)) categories.add(suggested);
+        categories.add(Ledger.category(message));
+        categories.addAll(daily.categories());
+        LinearLayout line = null; int index=0;
+        for (String category:categories) {
+            if (!daily.categories().contains(category)) continue;
+            if (index++%3==0) { line=new LinearLayout(this); panel.addView(line); }
+            var chip = button(line,daily.displayName(category),()->choose.accept(category));
+            chip.setTag(category); chip.setTextSize(12);
+            chip.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1)); choices.add(chip);
+        }
+        choose.accept(selected[0]);
+        var remember = new Switch(this);
+        remember.setText("Always use for "+(merchant.isEmpty()?"this merchant":merchant));
+        remember.setTextColor(INK); remember.setMinHeight(dp(48));
+        remember.setEnabled(!merchant.isEmpty()); panel.addView(remember);
+        button(panel,"Save",()-> {
+            if (!daily.categories().contains(selected[0])) { toast("Choose a category"); return; }
+            String category=selected[0], vendor=DailyLedger.key(merchant);
+            boolean always=remember.isChecked();
+            saveDaily(d -> {
+                var next=d.with("category:"+message.fingerprint(),category);
+                if (always) next=next.with("merchant:"+vendor,category)
+                    .with("merchantdate:"+vendor,Long.toString(System.currentTimeMillis()));
+                return next;
+            },()-> { NotificationFactory.updateCategory(this,message,category); dialog.dismiss(); toast("Category saved"); });
+        });
+        var scroll=new ScrollView(this); scroll.addView(panel); dialog.setContentView(scroll);
+        var window=dialog.getWindow();
+        if (window!=null) { window.setBackgroundDrawableResource(android.R.color.transparent); window.setGravity(Gravity.BOTTOM); }
+        dialog.show();
+        if (window!=null) window.setLayout(-1,-2);
     }
 
     private boolean selectIntentTab(Intent intent) {
@@ -275,6 +335,10 @@ public final class MainActivity extends GateActivity {
         String heading = !offersPage() && messagePage() && threadSender != null ? "Conversation" : page;
         var screenTitle = text(title, heading, 29, INK, true);
         if (android.os.Build.VERSION.SDK_INT >= 28) screenTitle.setAccessibilityHeading(true);
+        if ("Home".equals(page)) {
+            var alerts = control(header, "Alerts", false, "chip", () -> whenUnlocked(() -> startActivity(new Intent(this, AlertsActivity.class))));
+            alerts.setContentDescription("Open alert center");
+        }
         if (messagePage() && archiveReady) {
             var overflow = control(header, "⋮", false, "chip", () -> {});
             overflow.setTextSize(23);
@@ -2686,8 +2750,11 @@ public final class MainActivity extends GateActivity {
                     render();
                 }).show());
         }
-        if (!BuildConfig.FINANCE_ONLY) notificationControls(true);
-        if (BuildConfig.PHONE_SMS) notificationControls(false);
+        var notifications = card(content, SURFACE);
+        text(notifications, "Notifications", 21, INK, true);
+        text(notifications, "Transactions, OTP, smart alerts, trips and quiet hours", 14, MUTED, false);
+        button(notifications, "Notification settings", () -> startActivity(new Intent(this, AlertsActivity.class).putExtra(AlertsActivity.SETTINGS,true)));
+        button(notifications, "Alert center", () -> startActivity(new Intent(this, AlertsActivity.class)));
         if (!BuildConfig.FINANCE_ONLY) locationSettings();
         var about = card(content, SURFACE);
         text(about, "About", 19, INK, true);
@@ -4169,6 +4236,7 @@ public final class MainActivity extends GateActivity {
                 if (BuildConfig.PHONE_SMS) FinanceAlerts.setOptIn(this, false, false);
                 run(() -> new InboxData(store.clearImportedSms()), result -> {
                     getSharedPreferences("expense_places", MODE_PRIVATE).edit().clear().apply();
+                    AlertHistory.clear(this);
                     setInbox(result);
                     clearSelection();
                     threadSender = null;
@@ -4221,6 +4289,7 @@ public final class MainActivity extends GateActivity {
 
     @Override protected void onStart() {
         super.onStart();
+        SmartAlerts.refresh(this);
         if (reloadAfterTrips && !busy && !demo) {
             reloadAfterTrips = false;
             if (beforeTrips != WorkbenchStore.revision()) {

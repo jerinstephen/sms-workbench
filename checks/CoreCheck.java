@@ -36,7 +36,7 @@ public final class CoreCheck {
         checkCardWidget();
         checkWidgetInsights();
         checkWidgetComparison();
-        if (ThemePalette.values().length != 8 || ThemePalette.saved(null) != ThemePalette.OCEAN
+        if (ThemePalette.values().length != 8 || ThemePalette.saved(null) != ThemePalette.ROSE
                 || ThemePalette.saved("PINE") != ThemePalette.EMERALD
                 || ThemePalette.saved("LAVENDER") != ThemePalette.MIDNIGHT
                 || ThemePalette.saved("AMBER") != ThemePalette.SUNSET)
@@ -405,11 +405,8 @@ public final class CoreCheck {
                 || !CategoryReview.fingerprint(categorizedSynced.get(0)).equals(CategoryReview.fingerprint(categorized))) {
             throw new AssertionError("Category splits must survive backup and sync and count as one debit.");
         }
-        try {
-            CategorySplit.validate(List.of(new CategorySplit.Part("Food", 1),
-                new CategorySplit.Part("Food", 1)), new BigDecimal("0.02"));
-            throw new AssertionError("Duplicate categories accepted.");
-        } catch (IllegalArgumentException expected) {}
+        CategorySplit.validate(List.of(new CategorySplit.Part("Food", 1),
+            new CategorySplit.Part("Food", 1)), new BigDecimal("0.02"));
         var dinner = message("INR 1800 debited from card at RESTAURANT.", date);
         var equal = PeopleSplit.apportioned(180_000, new long[]{1, 1, 1});
         var paidDinner = new Ledger.Message(dinner.sender, dinner.body, dinner.date, dinner.type, false, null, null,
@@ -737,12 +734,12 @@ public final class CoreCheck {
         if (!equalTrip.reportShares(upiItem).isEmpty())
             throw new AssertionError("Equal shares must omit export detail, including paise rounding.");
         byte[] currentBook = TripBook.encode(List.of(trip));
-        byte[] versionFour = java.util.Arrays.copyOf(currentBook, currentBook.length - 4);
+        byte[] versionFour = java.util.Arrays.copyOf(currentBook, currentBook.length - 5);
         java.nio.ByteBuffer.wrap(versionFour).putInt(4);
         if (!TripBook.decode(versionFour).get(0).extras().categories().isEmpty()) {
             throw new AssertionError("An existing trip must start with automatic categories.");
         }
-        byte[] oldBook = java.util.Arrays.copyOf(currentBook, currentBook.length - 41);
+        byte[] oldBook = java.util.Arrays.copyOf(currentBook, currentBook.length - 42);
         java.nio.ByteBuffer.wrap(oldBook).putInt(1);
         var upgraded = TripBook.decode(oldBook).get(0);
         if (!upgraded.choices().equals(trip.choices()) || !upgraded.manual().isEmpty()
@@ -827,7 +824,7 @@ public final class CoreCheck {
             throw new AssertionError("A refund after settlement must surface the overpayment and reverse the balance.");
         }
         byte[] observed = TripBook.encode(List.of(upgraded.saveManual(entered)));
-        byte[] previousRelease = java.util.Arrays.copyOf(observed, observed.length - 37);
+        byte[] previousRelease = java.util.Arrays.copyOf(observed, observed.length - 38);
         java.nio.ByteBuffer.wrap(previousRelease).putInt(2);
         if (!TripBook.decode(previousRelease).get(0).manual().containsKey(entered.id())) {
             throw new AssertionError("Existing 0.13 trip data must survive the upgrade.");

@@ -9,7 +9,7 @@ final class ThemePreferences {
     private final SharedPreferences settings;
     ThemePreferences(Context context) { settings = context.getSharedPreferences("appearance", Context.MODE_PRIVATE); }
     ThemePalette palette() { return ThemePalette.saved(settings.getString("palette", null)); }
-    String mode() { return settings.getString("mode", "system"); }
+    String mode() { return settings.getString("mode", "dark"); }
     String source() { return settings.getString("source", "preset"); }
     int custom() { return settings.getInt("custom", palette().primary); }
     void setMode(String value) { settings.edit().putString("mode", value).apply(); }

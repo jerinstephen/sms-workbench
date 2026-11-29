@@ -284,7 +284,7 @@ final class WorkbenchStore {
 
     private static Trip compose(Trip trip, Map<String, Trip.Choice> choices, Map<String, String> categories) {
         var e = trip.extras();
-        var extras = new TripExtras(e.mode(), e.weights(), e.equal(), e.receipts(), e.exchanges(), categories);
+        var extras = new TripExtras(e.mode(), e.weights(), e.equal(), e.receipts(), e.exchanges(), categories, e.findSms());
         return new Trip(trip.id(), trip.name(), trip.from(), trip.through(), trip.zone(), trip.travelers(),
             choices, trip.manual(), trip.reconciliation(), extras);
     }

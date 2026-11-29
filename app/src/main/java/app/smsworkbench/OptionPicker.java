@@ -13,10 +13,10 @@ final class OptionPicker extends Spinner {
     OptionPicker(Context context, String label, String[] values, int index) {
         super(context, Spinner.MODE_DIALOG);
         this.label = label;
+        var theme = new ThemePreferences(context).resolve(context);
         var border = new GradientDrawable();
         border.setCornerRadius(dp(12));
-        border.setColor(color(android.R.attr.colorBackground));
-        border.setStroke(dp(1), color(android.R.attr.colorControlNormal));
+        border.setColor(theme.tint());
         setBackground(border);
         setPadding(dp(12), 0, dp(8), 0);
         setMinimumHeight(dp(48));
@@ -24,6 +24,9 @@ final class OptionPicker extends Spinner {
             @Override public View getView(int position, View recycled, ViewGroup parent) {
                 var row = (TextView) super.getView(position, recycled, parent);
                 row.setText(getItem(position));
+                row.setTextColor(theme.ink());
+                row.setTextSize(14);
+                row.setPadding(dp(8),dp(8),dp(8),dp(8));
                 row.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.trip_down, 0);
                 return row;
             }
@@ -34,7 +37,9 @@ final class OptionPicker extends Spinner {
     @Override public boolean performClick() {
         var labels = new String[getCount()];
         for (int i = 0; i < labels.length; i++) labels[i] = getItemAtPosition(i).toString();
-        var dialog = new AlertDialog.Builder(getContext()).setTitle(label)
+        var theme = new ThemePreferences(getContext()).resolve(getContext());
+        var context = new ContextThemeWrapper(getContext(),theme.dark()?android.R.style.Theme_Material_Dialog_Alert:android.R.style.Theme_Material_Light_Dialog_Alert);
+        var dialog = new AlertDialog.Builder(context).setTitle(label)
             .setSingleChoiceItems(labels, getSelectedItemPosition(), (sheet, index) -> {
                 setSelection(index);
                 sheet.dismiss();

@@ -58,11 +58,14 @@ public final class OtpCopyActivity extends GateActivity {
         if (!FinanceAlerts.optedIn(this, true) || !FinanceAlerts.canReceive(this)
                 || !FinanceAlerts.canNotify(this, true) || getSystemService(KeyguardManager.class).isKeyguardLocked()
                 || sender == null || new InboxRules(this).on("mute", sender)
-                || !OtpCode.isFresh(code, received, SystemClock.elapsedRealtime())) {
+                || !OtpCode.isFresh(code, received, SystemClock.elapsedRealtime()) || SystemClock.elapsedRealtime()-received >= 60_000) {
             Toast.makeText(this, "Open the SMS to copy the code.", Toast.LENGTH_SHORT).show();
         } else {
             SensitiveClipboard.copy(this, "Verification code", code);
             getSystemService(NotificationManager.class).cancel(tag, intent.getIntExtra(NOTIFICATION_ID, 0));
+            NotificationFactory.otpCopied(this, tag, intent.getIntExtra(NOTIFICATION_ID, 0));
+            AlertHistory.add(this, "otp:" + intent.getIntExtra(NOTIFICATION_ID, 0), "OTP",
+                "Code copied", "Verification code copied after unlocking", "");
             if (Build.VERSION.SDK_INT < 33) Toast.makeText(this, "OTP copied", Toast.LENGTH_SHORT).show();
         }
         finish();

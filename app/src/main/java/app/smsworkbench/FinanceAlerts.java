@@ -21,6 +21,14 @@ public final class FinanceAlerts extends BroadcastReceiver {
     static final String FINANCE_CHANNEL = "financial_sms";
 
     static String channel(boolean otp) { return otp ? OTP_CHANNEL : FINANCE_CHANNEL; }
+    static String deliveryChannel(Context context, boolean otp) {
+        if (!new NotificationPreferences(context).quiet()) return channel(otp);
+        String id=otp?"quiet_otp":"quiet_money";
+        var quiet=new NotificationChannel(id,otp?"OTP during quiet hours":"Transactions during quiet hours",NotificationManager.IMPORTANCE_LOW);
+        quiet.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
+        context.getSystemService(NotificationManager.class).createNotificationChannel(quiet);
+        return id;
+    }
 
     private static String preference(boolean otp) { return otp ? "otp_enabled" : "enabled"; }
 
@@ -34,7 +42,7 @@ public final class FinanceAlerts extends BroadcastReceiver {
         if (!enabled) {
             var manager = context.getSystemService(NotificationManager.class);
             for (var notice : manager.getActiveNotifications()) {
-                if (channel(otp).equals(notice.getNotification().getChannelId())) {
+                if (channel(otp).equals(notice.getNotification().getChannelId()) || (otp?"quiet_otp":"quiet_money").equals(notice.getNotification().getChannelId())) {
                     manager.cancel(notice.getTag(), notice.getId());
                 }
             }
@@ -65,9 +73,9 @@ public final class FinanceAlerts extends BroadcastReceiver {
     static void createChannel(Context context, boolean otp) {
         var manager = context.getSystemService(NotificationManager.class);
         var channel = new NotificationChannel(channel(otp), otp ? "OTP" : "Transactions",
-            otp ? NotificationManager.IMPORTANCE_HIGH : NotificationManager.IMPORTANCE_DEFAULT);
+            NotificationManager.IMPORTANCE_HIGH);
         channel.setDescription(otp ? "Copy codes from recognized verification texts" : "Recognized financial texts and bill notices");
-        channel.setLockscreenVisibility(otp ? Notification.VISIBILITY_PRIVATE : Notification.VISIBILITY_SECRET);
+        channel.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
         manager.createNotificationChannel(channel);
     }
 
@@ -134,11 +142,11 @@ public final class FinanceAlerts extends BroadcastReceiver {
                 .putExtra(OtpCopyActivity.SENDER, sender);
             var launch = PendingIntent.getActivity(context, id, copy,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_ONE_SHOT);
-            if (!GateActivity.pinEnabled(context)) launch = NotificationFactory.copy(context,"otp",code,java.util.UUID.randomUUID().toString());
             String bank = BankBalances.bankFor(new Ledger.Message(sender,body,System.currentTimeMillis(),1,false));
             var data = new NotificationFactory.Otp((bank == null || bank.isEmpty() ? sender : bank)+" OTP",code,
                 NotificationFactory.otpContext(body),System.currentTimeMillis()+60000);
             boolean posted = post(context,tag,id,NotificationFactory.otp(context,data,launch));
+            if (posted) AlertHistory.add(context,"otp:"+id,"OTP","OTP received",data.context(),"");
             if (posted) NotificationFactory.tick(context,tag,id,data,launch);
             return posted;
         }
@@ -146,6 +154,9 @@ public final class FinanceAlerts extends BroadcastReceiver {
     }
 
     private void sendFinancial(Context context, FinanceSms.Transaction parsed, String message, String sender, int id,long timestamp) {
+        var sms = new Ledger.Message(sender,message,timestamp,1,false);
+        AlertHistory.add(context,"money:"+sms.fingerprint(),"Money",NotificationFactory.money(parsed.amount)+" · "+parsed.kind.label,
+            sender+" · "+CategoryReview.merchant(message),sms.fingerprint());
         boolean card = CardAccounts.isCreditCard(message) || Trip.classify(message)==Trip.Method.CARD;
         if (parsed.kind==FinanceSms.Kind.EXPENSE && (card || FinanceSms.isUpi(message))) {
             post(context,FINANCE_CHANNEL,id,NotificationFactory.transaction(context,new Ledger.Message(sender,message,timestamp,1,false),card));
@@ -161,7 +172,7 @@ public final class FinanceAlerts extends BroadcastReceiver {
             : details.heading + (details.compact.equals(parsed.kind.label) ? "" : " · " + details.compact);
         String expanded = details.heading.equals(parsed.kind.label) ? details.expanded
             : details.heading + "\n" + details.expanded;
-        var notice = new Notification.Builder(context, FINANCE_CHANNEL)
+        var builder = new Notification.Builder(context, deliveryChannel(context,false))
             .setSmallIcon(R.drawable.nav_spending)
             .setCategory(Notification.CATEGORY_STATUS)
             .setContentTitle(title)
@@ -172,12 +183,22 @@ public final class FinanceAlerts extends BroadcastReceiver {
             .setVisibility(Notification.VISIBILITY_SECRET)
             .setOnlyAlertOnce(true)
             .setAutoCancel(true)
-            .setContentIntent(launch)
-            .build();
-        post(context, FINANCE_CHANNEL, id, notice);
+            .setContentIntent(launch);
+        NotificationFactory.privacy(context,builder,"Transaction alert",false);
+        post(context, FINANCE_CHANNEL, id, builder.build());
     }
 
-    private static boolean post(Context context, String tag, int id, Notification notice) {
+    static void refreshPrivacy(Context context) {
+        var manager=context.getSystemService(NotificationManager.class);
+        for (var notice:manager.getActiveNotifications()) {
+            boolean otp=OTP_CHANNEL.equals(notice.getNotification().getChannelId()) || "quiet_otp".equals(notice.getNotification().getChannelId());
+            var builder=Notification.Builder.recoverBuilder(context,notice.getNotification());
+            NotificationFactory.privacy(context,builder,otp?"OTP received":"Transaction alert",otp);
+            try { manager.notify(notice.getTag(),notice.getId(),builder.build()); } catch(SecurityException revoked) { }
+        }
+    }
+
+    static boolean post(Context context, String tag, int id, Notification notice) {
         try {
             var manager=context.getSystemService(NotificationManager.class);
             manager.notify(tag, id, notice);
@@ -186,7 +207,8 @@ public final class FinanceAlerts extends BroadcastReceiver {
                     .setContentTitle("SMS Workbench").setContentText("Money notifications").setGroup(NotificationFactory.GROUP)
                     .setGroupSummary(true).setOnlyAlertOnce(true).setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
                     .setVisibility(Notification.VISIBILITY_PRIVATE);
-                if (OTP_CHANNEL.equals(notice.getChannelId())) summary.setTimeoutAfter(60000);
+                if (OTP_CHANNEL.equals(notice.getChannelId()) || "quiet_otp".equals(notice.getChannelId())) summary.setTimeoutAfter(60000);
+                NotificationFactory.privacy(context,summary,"SMS Workbench",false);
                 manager.notify("money-summary",809,summary.build());
             }
             return true;

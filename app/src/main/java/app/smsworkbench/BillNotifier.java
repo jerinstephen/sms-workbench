@@ -57,11 +57,14 @@ public final class BillNotifier extends BroadcastReceiver {
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
                     var launch = PendingIntent.getActivity(context, 717, open, PendingIntent.FLAG_IMMUTABLE);
                     FinanceAlerts.createChannel(context, false);
-                    var notice = new Notification.Builder(context, "financial_sms")
+                    var builder = new Notification.Builder(context, FinanceAlerts.deliveryChannel(context,false))
                         .setSmallIcon(android.R.drawable.ic_popup_reminder)
                         .setContentTitle("Workbench reminder")
                         .setContentText("Open Spending to review what’s due.")
-                        .setVisibility(Notification.VISIBILITY_SECRET).setContentIntent(launch).setAutoCancel(true).build();
+                        .setContentIntent(launch).setAutoCancel(true);
+                    NotificationFactory.privacy(context,builder,"Bill reminder",false);
+                    var notice=builder.build();
+                    AlertHistory.add(context,"bills:"+java.time.LocalDate.now(),"Smart","Bills to review",due.size()+" reminders are due","");
                     context.getSystemService(NotificationManager.class).notify("bills", 717, notice);
                 }
                 schedule(context, data);

@@ -33,7 +33,7 @@ final class NotificationFactory {
         String merchant=CategoryReview.merchant(sms.body);
         String ref=match("\\b(?:ref(?:erence)?(?:\\s*(?:no|id))?|utr|rrn)[. :#-]*([a-z0-9-]{6,32})\\b",sms.body);
         String suffix=TransactionParties.cardSuffix(sms.body);
-        String header,party,metric,category="";
+        String header,party,metric,category=Ledger.category(sms);
         if(card) {
             var d=new CardSpend(bank+" Card"+(suffix.isEmpty()?"":" ••"+suffix),merchant,tx.amount,currency(match("outstanding(?: balance| amount)?[. :]*"+AMOUNT,sms.body)),ref,Ledger.category(sms));
             header=d.header();party=d.merchant();metric=d.outstanding();category=d.category().equals("Food")?"Food and dining":d.category();
@@ -43,6 +43,8 @@ final class NotificationFactory {
         }
         var open=activity(c,sms,"details");
         var b=base(c,false,header,"−"+money(tx.amount)).setContentIntent(open).setWhen(sms.date).setShowWhen(true);
+        var extras=new android.os.Bundle(); extras.putString("workbench_fingerprint",sms.fingerprint()); b.addExtras(extras);
+        b.setColor(0xFFE28EB3);
         for(boolean big:new boolean[]{false,true}) {
             var v=new RemoteViews(c.getPackageName(), card?(big?R.layout.notif_card_expanded:R.layout.notif_card):(big?R.layout.notif_upi_expanded:R.layout.notif_upi));
             v.setTextViewText(R.id.notif_header,header);
@@ -50,26 +52,50 @@ final class NotificationFactory {
             v.setTextViewText(R.id.notif_metric,metric);v.setViewVisibility(R.id.notif_side,metric.isEmpty()?View.GONE:View.VISIBLE);
             if(big){
                 v.setTextViewText(R.id.notif_party,party);
-                if(card)v.setTextViewText(R.id.notif_category,category);
+                v.setTextViewText(R.id.notif_category,category.isEmpty() || "Other".equals(category) ? "Uncategorized" : category);
+                v.setTextViewText(R.id.notif_details,"From  " + header + "\nTime  " + java.time.format.DateTimeFormatter.ofPattern("h:mm a",Locale.ENGLISH)
+                    .format(java.time.Instant.ofEpochMilli(sms.date).atZone(java.time.ZoneId.systemDefault()))
+                    + (ref.isEmpty()?"":"   ·   Ref ends " + ref.substring(Math.max(0,ref.length()-4)))
+                    + (metric.isEmpty()?"":"\n" + (card?"Outstanding  ":"Balance  ") + metric + " · bank reported"));
+                String[] suggestions = {"Payments", "Household", "Other"};
+                int[] suggestionIds = {R.id.notif_suggest_one, R.id.notif_suggest_two, R.id.notif_suggest_three};
+                for(int i=0;i<suggestionIds.length;i++) {
+                    v.setTextViewText(suggestionIds[i],suggestions[i]);
+                    var intent = new Intent(c,MainActivity.class).setAction(FinanceAlerts.OPEN_SPENDING)
+                        .setData(Uri.parse("workbench://notice/category/" + sms.fingerprint()).buildUpon().appendQueryParameter("category",suggestions[i]).build())
+                        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                    v.setOnClickPendingIntent(suggestionIds[i],PendingIntent.getActivity(c,0,intent,PendingIntent.FLAG_IMMUTABLE));
+                }
                 v.setOnClickPendingIntent(R.id.notif_edit,activity(c,sms,"category"));
                 v.setOnClickPendingIntent(R.id.notif_open,open);
                 v.setViewVisibility(R.id.notif_copy,ref.isEmpty()?View.GONE:View.VISIBLE);
                 if(!ref.isEmpty())v.setOnClickPendingIntent(R.id.notif_copy,copy(c,"reference",ref,sms.fingerprint()));
                 b.setCustomBigContentView(v);
-            }else b.setCustomContentView(v);
+            }else { b.setCustomContentView(v); b.setCustomHeadsUpContentView(v); }
         }
         return b.build();
     }
+    static void updateCategory(Context c,Ledger.Message message,String category) {
+        var manager=c.getSystemService(NotificationManager.class);
+        for(var notice:manager.getActiveNotifications()) {
+            if(!message.fingerprint().equals(notice.getNotification().extras.getString("workbench_fingerprint"))) continue;
+            boolean card=CardAccounts.isCreditCard(message.body) || Trip.classify(message.body)==Trip.Method.CARD;
+            try { manager.notify(notice.getTag(),notice.getId(),transaction(c,message.withCategory(category),card)); }
+            catch(SecurityException revoked) { }
+        }
+    }
     static Notification otp(Context c,Otp d,PendingIntent copy) {
         long left=Math.max(1,d.expiry()-System.currentTimeMillis());
+        boolean locked=c.getSystemService(KeyguardManager.class).isKeyguardLocked() || GateActivity.pinEnabled(c);
         var b=base(c,true,d.header(),"OTP received").setContentIntent(copy).setWhen(d.expiry()).setShowWhen(true)
-            .setUsesChronometer(true).setChronometerCountDown(true).setTimeoutAfter(Math.min(60_000,left))
-            .setPublicVersion(new Notification.Builder(c,FinanceAlerts.OTP_CHANNEL).setSmallIcon(R.drawable.notif_shield).setContentTitle("OTP received").build());
+            .setUsesChronometer(true).setChronometerCountDown(true).setTimeoutAfter(Math.min(60_000,left));
         for(boolean big:new boolean[]{false,true}){
             var v=new RemoteViews(c.getPackageName(),big?R.layout.notif_otp_expanded:R.layout.notif_otp);
             v.setTextViewText(R.id.notif_header,d.header());
-            String code=d.code();
+            String code=locked?"••• •••":d.code();
             v.setTextViewText(R.id.notif_amount,code.length()==6?code.substring(0,3)+" "+code.substring(3):code);
+            v.setTextViewText(R.id.notif_copy,locked?"Unlock to copy":"Copy code");
+            v.setOnClickPendingIntent(R.id.notif_copy,copy);
             v.setTextViewText(R.id.notif_metric,String.format(Locale.ROOT,"%d:%02d",(left+999)/60000,((left+999)/1000)%60));
             if(big){v.setProgressBar(R.id.notif_progress,60000,(int)Math.min(60000,left),false);v.setTextViewText(R.id.notif_party,d.context());v.setOnClickPendingIntent(R.id.notif_copy,copy);b.setCustomBigContentView(v);}
             else b.setCustomContentView(v);
@@ -98,9 +124,26 @@ final class NotificationFactory {
         return merchant+(merchant.isEmpty()||amount.isEmpty()?"":" · ")+amount;
     }
     private static Notification.Builder base(Context c,boolean otp,String header,String text){
-        return new Notification.Builder(c,FinanceAlerts.channel(otp)).setSmallIcon(otp?R.drawable.notif_shield:R.drawable.nav_spending)
+        var builder = new Notification.Builder(c,FinanceAlerts.deliveryChannel(c,otp)).setSmallIcon(otp?R.drawable.notif_shield:R.drawable.nav_spending)
             .setStyle(new Notification.DecoratedCustomViewStyle()).setContentTitle(header).setContentText(text).setVisibility(otp?Notification.VISIBILITY_PRIVATE:Notification.VISIBILITY_SECRET)
             .setGroup(GROUP).setOnlyAlertOnce(true).setAutoCancel(true).setLocalOnly(true);
+        privacy(c,builder,otp?"OTP received":"Transaction alert",otp);
+        return builder;
+    }
+    static void privacy(Context c,Notification.Builder builder,String label,boolean otp) {
+        String mode=new NotificationPreferences(c).privacy();
+        builder.setPublicVersion(null);
+        builder.setVisibility("all".equals(mode)?Notification.VISIBILITY_SECRET:otp || !"show".equals(mode)?Notification.VISIBILITY_PRIVATE:Notification.VISIBILITY_PUBLIC);
+        if(otp || !"show".equals(mode)) builder.setPublicVersion(new Notification.Builder(c,FinanceAlerts.channel(otp))
+            .setSmallIcon(otp?R.drawable.notif_shield:R.drawable.nav_spending).setContentTitle(label)
+            .setContentText(otp?"Unlock to copy":"Contents hidden").setVisibility(Notification.VISIBILITY_PUBLIC).build());
+    }
+    static void otpCopied(Context c,String tag,int id) {
+        var notice=new Notification.Builder(c,FinanceAlerts.OTP_CHANNEL).setSmallIcon(R.drawable.notif_shield)
+            .setContentTitle("✓ Code copied").setContentText("Never share verification codes.")
+            .setTimeoutAfter(30_000).setOnlyAlertOnce(true).setLocalOnly(true).setGroup(GROUP).setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY);
+        privacy(c,notice,"OTP copied",true);
+        try { c.getSystemService(NotificationManager.class).notify(tag,id,notice.build()); } catch(SecurityException revoked) { }
     }
     static PendingIntent copy(Context c,String action,String value,String key){
         var i=new Intent(c,MoneyCopyReceiver.class).setAction(action).setData(Uri.parse("workbench://copy/"+key)).putExtra("value",value)

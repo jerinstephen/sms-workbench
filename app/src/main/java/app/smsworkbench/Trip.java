@@ -114,6 +114,8 @@ record Trip(String id, String name, LocalDate from, LocalDate through, ZoneId zo
             }
         }
         if (!travelers.containsAll(extras.weights().keySet())) throw new IllegalArgumentException("Share defaults include an unknown traveler.");
+        for (var receipt : extras.receipts().values()) for (var line : receipt.lines())
+            if (!travelers.containsAll(line.participants())) throw new IllegalArgumentException("Receipt includes an unknown traveler.");
         for (String key : extras.categories().keySet()) {
             if (!SHA256.matcher(key).matches() && !manual.containsKey(key)) throw new IllegalArgumentException("Invalid categorized expense.");
         }
@@ -213,6 +215,7 @@ record Trip(String id, String name, LocalDate from, LocalDate through, ZoneId zo
         Instant start = from.atStartOfDay(zone).toInstant();
         Instant end = through.plusDays(1).atStartOfDay(zone).toInstant();
         for (var message : messages) {
+            if(!extras.findSms()) break;
             var transaction = message.transaction();
             if (transaction == null || transaction.kind != FinanceSms.Kind.EXPENSE) continue;
             var parsed = time(message, zone);

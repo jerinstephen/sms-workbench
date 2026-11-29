@@ -41,7 +41,7 @@ public final class TripActivity extends GateActivity {
     private String attachingExpense;
     private android.net.Uri pendingReceipt;
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("EEE, dd MMM yyyy", Locale.ENGLISH);
-    private enum Screen { TRIPS, CREATE, REVIEW, SPLIT, SETTLE, REPORT }
+    private enum Screen { TRIPS, CREATE, OVERVIEW, REVIEW, SPLIT, SETTLE, REPORT }
 
     private final java.util.concurrent.ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Set<LocalDate> expanded = new HashSet<>();
@@ -59,6 +59,13 @@ public final class TripActivity extends GateActivity {
     private Trip.Method filter;
     private boolean ready, busy;
     private String draftName = "";
+    private String draftTravelers = "";
+    private int draftMode;
+    private boolean draftFindSms = true;
+    private EditText travelerNames;
+    private Spinner defaultMode;
+    private Switch findSms;
+    private final Map<String, Trip.Summary> directorySummaries = new HashMap<>();
     private String editingTripId;
     private LocalDate startDate, endDate;
     private EditText tripName;
@@ -83,16 +90,24 @@ public final class TripActivity extends GateActivity {
         applyScreenshotPreference();
         store = new WorkbenchStore(this);
         attachingExpense = state == null ? null : state.getString("receipt");
-        String active = state == null ? null : state.getString("trip");
-        Screen restore = state == null ? Screen.TRIPS : Screen.valueOf(state.getString("page", "TRIPS"));
+        String active = state == null ? getIntent().getStringExtra("trip") : state.getString("trip");
+        Screen restore = state == null ? active == null ? Screen.TRIPS : Screen.REVIEW : Screen.valueOf(state.getString("page", "TRIPS"));
         if (state != null && restore == Screen.CREATE) {
             draftName = state.getString("draftName", "");
+            draftTravelers = state.getString("travelers", "");
+            draftMode = state.getInt("defaultMode",0);
+            draftFindSms = state.getBoolean("findSms",true);
             editingTripId = state.getString("editingTrip");
             startDate = LocalDate.ofEpochDay(state.getLong("tripStart"));
             endDate = LocalDate.ofEpochDay(state.getLong("tripEnd"));
         }
         render(false);
-        run(store::tripDirectory, directory -> {
+        run(() -> {
+            ensureInbox();
+            var directory = store.tripDirectory();
+            for (var saved : directory) directorySummaries.put(saved.id(), saved.summarize(saved.scan(inbox).entries()));
+            return directory;
+        }, directory -> {
             trips = directory;
             ready = true;
             if (restore == Screen.CREATE) screen = Screen.CREATE;
@@ -114,6 +129,9 @@ public final class TripActivity extends GateActivity {
         if (trip != null && screen != Screen.CREATE) state.putString("trip", trip.id());
         if (screen == Screen.CREATE) {
             state.putString("draftName", tripName.getText().toString());
+            state.putString("travelers", travelerNames == null ? draftTravelers : travelerNames.getText().toString());
+            state.putInt("defaultMode", defaultMode == null ? 0 : defaultMode.getSelectedItemPosition());
+            state.putBoolean("findSms", findSms == null || findSms.isChecked());
             state.putString("editingTrip", editingTripId);
             state.putLong("tripStart", startDate.toEpochDay());
             state.putLong("tripEnd", endDate.toEpochDay());
@@ -139,7 +157,7 @@ public final class TripActivity extends GateActivity {
             scan = loaded;
             trip = chosen;
             open(chosen);
-            if (destination != Screen.REVIEW) move(destination);
+            if (destination != Screen.OVERVIEW) move(destination);
             if (pendingReceipt != null) whenUnlocked(this::attachPendingReceipt);
         });
     }
@@ -171,8 +189,10 @@ public final class TripActivity extends GateActivity {
                 && previousTrip.from().equals(next.from()) && previousTrip.through().equals(next.through())
                 && previousTrip.zone().equals(next.zone()) && previousTrip.manual().equals(next.manual())
                 && previousTrip.reconciliation().equals(next.reconciliation()) && discovered.equals(review);
+            reuse = reuse && previousTrip.extras().findSms() == next.extras().findSms();
             return new SavedTrip(new Initial(result.trips(), review), reuse ? previousScan : next.scan(review));
         }, result -> {
+            directorySummaries.put(next.id(), next.summarize(result.scan().entries()));
             trips = result.data().trips();
             inbox = result.data().inbox();
             trip = next;
@@ -185,13 +205,13 @@ public final class TripActivity extends GateActivity {
         editingTripId = null;
         if (trip != chosen || scan == null) scan = chosen.scan(inbox);
         trip = chosen;
-        screen = Screen.REVIEW;
+        screen = Screen.OVERVIEW;
         filter = null;
         showCategoryTotals = false;
         expanded.clear();
         expenseDetails.clear();
         limits.clear();
-        if (!scan.entries().isEmpty()) expanded.add(chosen.day(scan.entries().get(0)));
+        for (var entry : scan.entries()) expanded.add(chosen.day(entry));
         render(false);
     }
 
@@ -221,6 +241,7 @@ public final class TripActivity extends GateActivity {
         root.setBackgroundColor(background);
         getWindow().setStatusBarColor(background);
         getWindow().setNavigationBarColor(surface);
+        getWindow().getDecorView().setSystemUiVisibility(themeTokens().dark() ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         if (background == 0xFFF3F6F4) getWindow().getDecorView().setSystemUiVisibility(
             View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         if (Build.VERSION.SDK_INT >= 30) {
@@ -240,15 +261,23 @@ public final class TripActivity extends GateActivity {
         header.addView(top);
         String title = screen == Screen.TRIPS ? "Trips" : screen == Screen.CREATE
             ? editingTripId == null ? "New trip" : "Edit trip dates" : trip.name();
-        var heading = text(top, title, 24, ink, true);
+        if (screen != Screen.TRIPS) iconAction(top, R.drawable.trip_back, "Back", false, this::onBackPressed);
+        if (screen == Screen.REVIEW) title = "Review expenses";
+        if (screen == Screen.SETTLE) title = "Settle up";
+        if (screen == Screen.REPORT) title = "Trip report";
+        var heading = text(top, title, 22, ink, true);
         heading.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         if (Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
         if (screen == Screen.TRIPS) {
             iconAction(top, R.drawable.trip_add, "New trip", true, this::newTrip)
                 .setEnabled(ready && trips.size() < Trip.MAX_TRIPS);
+        } else if (screen == Screen.OVERVIEW) {
+            iconAction(top,R.drawable.trip_edit,"Trip settings",false,()->new AlertDialog.Builder(dialogContext()).setTitle("Trip settings")
+                .setItems(new String[]{"Edit dates","Refresh expenses","Default split",trip.extras().findSms()?"Stop matching SMS":"Enable SMS matching"},(d,which)-> {
+                    if(which==0) editDates(); else if(which==1) refresh(); else if(which==2) shareDefaults();
+                    else save(trip.withExtras(trip.extras().matching(!trip.extras().findSms())),()->render(false));
+                }).setNegativeButton("Close",null).show());
         } else if (screen == Screen.REVIEW) {
-            iconAction(top, R.drawable.trip_date, "Edit trip dates", false, this::editDates);
-            iconAction(top, R.drawable.trip_refresh, "Refresh expenses", false, this::refresh);
             iconAction(top, R.drawable.trip_add, "Add expense", true, () -> manualExpense(null));
         }
         boolean hasTrip = screen != Screen.TRIPS && screen != Screen.CREATE;
@@ -275,6 +304,7 @@ public final class TripActivity extends GateActivity {
         switch (screen) {
             case TRIPS: trips(); break;
             case CREATE: createForm(); break;
+            case OVERVIEW: overview(summary); break;
             case REVIEW: review(summary); break;
             case SPLIT: split(summary); break;
             case SETTLE: settle(summary); break;
@@ -292,7 +322,7 @@ public final class TripActivity extends GateActivity {
         var actions = new LinearLayout(this);
         footer.addView(actions);
         if (screen != Screen.TRIPS) {
-            String back = screen == Screen.REPORT ? "Back to settle" : screen == Screen.SETTLE ? "Back to split"
+            String back = screen == Screen.REPORT ? "Back to settle" : screen == Screen.SETTLE || screen == Screen.REVIEW ? "Back to overview"
                 : screen == Screen.SPLIT || screen == Screen.CREATE && editingTripId != null ? "Back to expenses" : "Back to trips";
             iconAction(actions, R.drawable.trip_back, back, false, this::onBackPressed);
         }
@@ -304,8 +334,13 @@ public final class TripActivity extends GateActivity {
                 createButton = action(actions, editingTripId == null ? "Create trip" : "Save dates", null, true, this::createTrip);
                 createButton.setEnabled(!busy);
                 break;
+            case OVERVIEW:
+                action(actions, "Review", null, false, () -> move(Screen.REVIEW));
+                action(actions, "Add", null, false, () -> manualExpense(null));
+                action(actions, "Settle", null, true, () -> move(Screen.SETTLE));
+                break;
             case REVIEW:
-                action(actions, "Split", "split", true, () -> move(Screen.SPLIT)).setEnabled(!summary.included().isEmpty());
+                action(actions, "Confirm " + summary.included().size() + " expenses", null, true, this::confirmSelection).setEnabled(!busy);
                 break;
             case SPLIT:
                 action(actions, "Settle", "people", true, () -> move(Screen.SETTLE));
@@ -328,14 +363,15 @@ public final class TripActivity extends GateActivity {
         if (busy) return;
         switch (screen) {
             case REPORT: move(Screen.SETTLE); break;
-            case SETTLE: move(Screen.SPLIT); break;
+            case SETTLE: move(Screen.OVERVIEW); break;
             case SPLIT: move(Screen.REVIEW); break;
             case CREATE:
                 var previous = editingTrip();
                 if (previous == null) move(Screen.TRIPS);
                 else open(previous);
                 break;
-            case REVIEW: move(Screen.TRIPS); break;
+            case REVIEW: move(Screen.OVERVIEW); break;
+            case OVERVIEW: move(Screen.TRIPS); break;
             default: finish(); break;
         }
     }
@@ -361,7 +397,20 @@ public final class TripActivity extends GateActivity {
             text(labels, saved.name(), 16, ink, true);
             text(labels, saved.dateRange() + " · " + saved.travelers().size() + " travelers", 13, muted, false);
             glyph(row, R.drawable.trip_next);
-            clickableRow(row, saved.name() + ", open trip", () -> loadTrip(saved, Screen.REVIEW));
+            clickableRow(row, saved.name() + ", open trip", () -> loadTrip(saved, Screen.OVERVIEW));
+            var today = LocalDate.now(saved.zone());
+            text(tile, today.isBefore(saved.from()) ? "Upcoming" : today.isAfter(saved.through()) ? "Past trip" : "Active · Day " + (today.toEpochDay() - saved.from().toEpochDay() + 1), 12, accent, true);
+            var totals = directorySummaries.get(saved.id());
+            if (totals != null) {
+                text(tile, Trip.money(totals.total()), 28, ink, true);
+                var you = totals.balances().get(Trip.YOU);
+                text(tile, "Total spend · Your share " + Trip.money(you.share()), 13, muted, false);
+                var shortcuts = new LinearLayout(this);
+                tile.addView(shortcuts);
+                action(shortcuts, "Review", null, false, () -> loadTrip(saved, Screen.REVIEW));
+                action(shortcuts, "Open", null, false, () -> loadTrip(saved, Screen.OVERVIEW));
+                action(shortcuts, "Settle", null, true, () -> loadTrip(saved, Screen.SETTLE));
+            }
         }
     }
 
@@ -370,6 +419,7 @@ public final class TripActivity extends GateActivity {
         editingTripId = null;
         startDate = endDate = LocalDate.now();
         draftName = "";
+        draftTravelers = "";
         move(Screen.CREATE);
     }
 
@@ -403,8 +453,9 @@ public final class TripActivity extends GateActivity {
         });
         var dates = card(page);
         text(dates, "Trip dates", 16, ink, true);
-        var from = button(dates, dateButton("Start", startDate), "date", false, () -> {});
-        var through = button(dates, dateButton("End", endDate), "date", false, () -> {});
+        var dateRow=new LinearLayout(this); dates.addView(dateRow);
+        var from = action(dateRow, dateButton("Start", startDate), "date", false, () -> {});
+        var through = action(dateRow, dateButton("End", endDate), "date", false, () -> {});
         from.setOnClickListener(view -> {
             if (busy) return;
             hideTripKeyboard();
@@ -423,7 +474,25 @@ public final class TripActivity extends GateActivity {
                 through.setText(dateButton("End", endDate));
             });
         });
-        text(dates, "Both dates are included.", 13, muted, false);
+        text(dates, "Both dates are included. Review detected expenses before settling.", 13, muted, false);
+        if (editingTripId == null) {
+            var people = card(page);
+            text(people, "Travelers", 15, ink, true);
+            text(people, "You are included. Add other names separated by commas.", 12, muted, false);
+            travelerNames = input("e.g. Asha, Rahul", draftTravelers, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS, 1024);
+            people.addView(travelerNames);
+            text(people, "Default split", 14, ink, true);
+            defaultMode = spinner(people, "Default split", new String[]{"Equal", "Weights", "Percent"}, draftMode);
+            segmentPicker(people,defaultMode,new String[]{"Equal","Weights","Percent"});
+            findSms = new Switch(this);
+            findSms.setText("Find expenses from SMS");
+            findSms.setTextColor(ink);
+            findSms.setThumbTintList(android.content.res.ColorStateList.valueOf(accent));
+            findSms.setChecked(draftFindSms);
+            findSms.setMinHeight(dp(48));
+            people.addView(findSms);
+            text(people, "Matches trip dates. You can exclude or correct each expense.", 12, muted, false);
+        }
         createError = text(page, "", 14, accent, true);
         createError.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         page.setFocusableInTouchMode(true);
@@ -433,17 +502,27 @@ public final class TripActivity extends GateActivity {
     private void createTrip() {
         if (busy) return;
         draftName = tripName.getText().toString();
-        final Trip created;
+        Trip draft;
         var existing = editingTrip();
         if (editingTripId != null && existing == null) {
             createError.setText("This trip could not be opened.");
             return;
         }
         try {
-            created = existing == null ? Trip.create(draftName, startDate, endDate, ZoneId.systemDefault())
+            draft = existing == null ? Trip.create(draftName, startDate, endDate, ZoneId.systemDefault())
                 : existing.withDates(startDate, endDate);
+            if (existing == null) {
+                draftTravelers = travelerNames.getText().toString();
+                for (String name : draftTravelers.split(",")) if (!name.trim().isEmpty()) draft = draft.addTraveler(name.trim());
+                var mode = TripExtras.Mode.values()[defaultMode.getSelectedItemPosition()];
+                var weights = new LinkedHashMap<String, Long>();
+                for (int i = 0; i < draft.travelers().size(); i++) weights.put(draft.travelers().get(i),
+                    mode == TripExtras.Mode.PERCENT ? 10000L / draft.travelers().size() + (i < 10000 % draft.travelers().size() ? 1 : 0) : 1L);
+                draft = draft.withExtras(draft.extras().defaults(mode, weights));
+                draft = draft.withExtras(draft.extras().matching(findSms.isChecked()));
+            }
         } catch (IllegalArgumentException invalid) {
-            createError.setText(endDate.isBefore(startDate) ? "End date must be on or after the start date." : "Enter a trip name.");
+            createError.setText(endDate.isBefore(startDate) ? "End date must be on or after the start date." : invalid.getMessage());
             if (draftName.trim().isEmpty()) tripName.requestFocus();
             return;
         }
@@ -451,6 +530,7 @@ public final class TripActivity extends GateActivity {
         createButton.setEnabled(false);
         tripName.setEnabled(false);
         createError.setText(existing == null ? "Creating trip…" : "Saving dates…");
+        final Trip created = draft;
         save(created, () -> open(created));
     }
 
@@ -475,6 +555,7 @@ public final class TripActivity extends GateActivity {
             InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS, 96);
         fields.addView(vendor);
         var priorRate = existing == null ? null : trip.extras().exchanges().get(existing.id());
+        text(fields,"Amount",14,muted,true);
         var amount = input("Amount in ₹", existing == null ? "" : priorRate != null ? priorRate.original().toPlainString()
             : CategorySplit.rupees(existing.amount()).toPlainString(),
             InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL, 20);
@@ -493,9 +574,24 @@ public final class TripActivity extends GateActivity {
         exchange.addView(code);
         exchange.addView(rate);
         exchange.addView(rateDate);
+        var conversion = text(fields,"",22,themeTokens().income(),true);
+        Runnable showConversion = () -> {
+            if (!foreign.isChecked()) { conversion.setText(""); return; }
+            try {
+                var value = new BigDecimal(amount.getText().toString()).multiply(new BigDecimal(rate.getText().toString()));
+                conversion.setText("In rupees  " + NotificationFactory.money(value));
+            } catch (NumberFormatException missing) { conversion.setText("Enter amount and INR rate"); }
+        };
+        var conversionWatcher = new TextWatcher() {
+            public void beforeTextChanged(CharSequence s,int start,int count,int after) {}
+            public void onTextChanged(CharSequence s,int start,int before,int count) { showConversion.run(); }
+            public void afterTextChanged(Editable e) {}
+        };
+        amount.addTextChangedListener(conversionWatcher); rate.addTextChangedListener(conversionWatcher);
         Runnable showCurrency = () -> {
             exchange.setVisibility(foreign.isChecked() ? View.VISIBLE : View.GONE);
             amount.setHint(foreign.isChecked() ? "Foreign amount" : "Amount in ₹");
+            showConversion.run();
         };
         foreign.setOnCheckedChangeListener((view, enabled) -> {
             if (priorRate != null) amount.setText(enabled ? priorRate.original().toPlainString() : CategorySplit.rupees(existing.amount()).toPlainString());
@@ -535,6 +631,9 @@ public final class TripActivity extends GateActivity {
         var method = spinner(fields, "Payment method", methods,
             existing == null ? Trip.Method.CASH.ordinal() : trip.method(existing.entry()).ordinal());
         var category = categoryPicker(fields, existing == null ? null : existing.entry());
+        text(fields,"Paid by",14,muted,true);
+        var paidBy = spinner(fields,"Paid by",trip.travelers().toArray(new String[0]),existing == null ? 0 : trip.travelers().indexOf(trip.choice(existing.entry()).payer()));
+        text(fields,"Split using trip defaults. You can change this expense’s shares after saving.",12,muted,false);
         if (existing != null && !trip.choice(existing.entry()).custom().isEmpty()) {
             text(fields, "Changing the amount resets this expense’s custom shares to equal.", 13, muted, false);
         }
@@ -542,6 +641,7 @@ public final class TripActivity extends GateActivity {
             .setView(scrollForm(fields)).setNegativeButton("Cancel", null).setPositiveButton("Save", null);
         if (existing != null && trip.reconciliation().refundAmount(existing.id()) == 0) builder.setNeutralButton("Remove", null);
         var dialog = builder.show();
+        expandDialog(dialog);
         if (dialog.getButton(AlertDialog.BUTTON_NEUTRAL) != null) dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(view ->
             new AlertDialog.Builder(dialogContext()).setTitle("Remove expense?")
                 .setMessage(existing.vendor() + " · " + Trip.money(existing.amount()))
@@ -575,6 +675,8 @@ public final class TripActivity extends GateActivity {
                 var expense = existing == null ? Trip.ManualExpense.create(name, paise, instant, selected)
                     : new Trip.ManualExpense(existing.id(), name, paise, instant, selected);
                 var updated = trip.saveManual(expense);
+                var choice = updated.choice(expense.entry());
+                updated = updated.choose(expense.entry(),new Trip.Choice(choice.excluded(),choice.method(),trip.travelers().get(paidBy.getSelectedItemPosition()),choice.participants(),choice.custom(),choice.percentage()));
                 var extras = updated.extras().exchange(expense.id(), converted).category(expense.id(), selectedCategory(category));
                 save(updated.withExtras(extras), () -> {
                     dialog.dismiss();
@@ -654,17 +756,67 @@ public final class TripActivity extends GateActivity {
         var button = new ImageButton(this);
         button.setPadding(dp(12), dp(12), dp(12), dp(12));
         button.setImageResource(resource);
-        button.setColorFilter(accent);
+        button.setColorFilter(primary ? ThemeTokens.accessible(0xFF21151E, accent, 4.5) : accent);
         button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         button.setContentDescription(label);
         button.setTooltipText(label);
         button.setBackground(new android.graphics.drawable.RippleDrawable(
-            android.content.res.ColorStateList.valueOf(outline), shape(primary ? tint : surface), null));
+            android.content.res.ColorStateList.valueOf(outline), shape(primary ? accent : surface), null));
         var size = new LinearLayout.LayoutParams(dp(48), dp(48));
         size.setMargins(dp(3), dp(2), dp(3), dp(2));
         host.addView(button, size);
         button.setOnClickListener(view -> action.run());
         return button;
+    }
+
+    private void overview(Trip.Summary summary) {
+        var hero = card(page);
+        text(hero, "Total spend", 14, muted, false);
+        text(hero, Trip.money(summary.total()), 32, ink, true);
+        text(hero, summary.included().size() + (summary.included().size()==1?" expense":" expenses") + " · Your share " + Trip.money(summary.balances().get(Trip.YOU).share()), 13, muted, false);
+        var chart = card(page);
+        text(chart, "Spend by day", 16, ink, true);
+        var days = new TreeMap<LocalDate, BigInteger>();
+        for (var entry : summary.included()) days.merge(trip.day(entry), BigInteger.valueOf(trip.netAmount(entry)), BigInteger::add);
+        if (days.isEmpty()) text(chart, "No included expenses yet. Add an expense or review SMS matches.", 14, muted, false);
+        else chart.addView(new TripSpendChart(this,days,themeTokens()),new LinearLayout.LayoutParams(-1,dp(135)));
+        if(days.size()>7) text(chart,"Last 7 spending days",12,muted,false);
+        var people = card(page);
+        text(people, "Who paid", 16, ink, true);
+        summary.balances().forEach((name, balance) -> text(people, name + "  ·  " + Trip.money(balance.paid()), 15, ink, false));
+        long warnings = scan.entries().stream().filter(entry -> !entry.isManual() && !trip.choices().containsKey(entry.id())).count();
+        if (warnings > 0) button(page, "⚠ " + warnings + (warnings==1?" expense":" expenses") + " to confirm", null, false, () -> move(Screen.REVIEW));
+        button(page, "Split expenses and travelers", "split", false, () -> move(Screen.SPLIT));
+        button(page, "Trip report", "copy", false, () -> move(Screen.REPORT));
+    }
+
+    private void confirmSelection() {
+        if(busy) return;
+        var next=trip;
+        for(var entry:scan.entries()) {
+            var choice=next.choice(entry);
+            if(choice.method()==null) next=next.choose(entry,new Trip.Choice(choice.excluded(),entry.method(),choice.payer(),choice.participants(),choice.custom(),choice.percentage()));
+        }
+        save(next,()-> { move(Screen.OVERVIEW); toast("Expense selection saved"); });
+    }
+
+    private void requestUpi(Trip.Transfer transfer) {
+        var prefs = getSharedPreferences("trip_requests", MODE_PRIVATE);
+        var field = input("Your UPI ID", prefs.getString("vpa", ""), InputType.TYPE_CLASS_TEXT, 100);
+        var dialog = new AlertDialog.Builder(dialogContext()).setTitle("Request " + Trip.money(transfer.amount()) + " from " + transfer.from())
+            .setMessage("Share a payment link. Confirm the repayment after it reaches your account.")
+            .setView(field).setNegativeButton("Cancel", null).setPositiveButton("Share request", null).show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            String vpa = field.getText().toString().trim();
+            if (!vpa.matches("[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+")) { field.setError("Enter your UPI ID"); return; }
+            prefs.edit().putString("vpa", vpa).apply();
+            var uri = new android.net.Uri.Builder().scheme("upi").authority("pay").appendQueryParameter("pa", vpa)
+                .appendQueryParameter("pn", "Trip settlement").appendQueryParameter("am", new BigDecimal(transfer.amount(), 2).toPlainString())
+                .appendQueryParameter("cu", "INR").appendQueryParameter("tn", trip.name()).build();
+            openReportShare(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,
+                transfer.from() + ", please pay " + Trip.money(transfer.amount()) + " for " + trip.name() + "\n" + uri));
+            dialog.dismiss();
+        });
     }
 
     private void review(Trip.Summary summary) {
@@ -758,6 +910,7 @@ public final class TripActivity extends GateActivity {
         row.setGravity(Gravity.CENTER_VERTICAL);
         group.addView(row);
         var box = new CheckBox(this);
+        box.setButtonTintList(android.content.res.ColorStateList.valueOf(accent));
         box.setMinHeight(dp(48));
         box.setChecked(!trip.choice(item).excluded());
         box.setContentDescription("Include " + item.display() + " " + Trip.money(item.amount()));
@@ -922,12 +1075,20 @@ public final class TripActivity extends GateActivity {
     }
 
     private void settle(Trip.Summary summary) {
+        var balanceCard = card(page);
+        var yours = summary.balances().get(Trip.YOU);
+        text(balanceCard, yours.net().signum() >= 0 ? "You are owed" : "You owe", 14, muted, false);
+        text(balanceCard, Trip.money(yours.net().abs()), 30, themeTokens().income(), true);
+        text(balanceCard, "Balances update only when you confirm a repayment.", 12, muted, false);
         var transfers = card(page);
         text(transfers, "Who pays whom", 18, ink, true);
         if (summary.transfers().isEmpty()) text(transfers, "No outstanding transfers.", 14, muted, false);
         for (var item : summary.transfers()) {
             text(transfers, item.from() + " pays " + item.to() + " " + Trip.money(item.amount()), 15, ink, true);
-            button(transfers, "Record repayment", "people", false, () -> recordRepayment(item));
+            var transferActions = new LinearLayout(this);
+            transfers.addView(transferActions);
+            if (Trip.YOU.equals(item.to())) action(transferActions, "Request UPI", null, true, () -> requestUpi(item));
+            action(transferActions, "Mark paid", null, false, () -> recordRepayment(item));
             if (Trip.YOU.equals(item.to())) addSuggestions(transfers, item);
         }
         for (var person : summary.balances().entrySet()) {
@@ -1113,13 +1274,31 @@ public final class TripActivity extends GateActivity {
             var line = receipt.lines().get(i);
             total = total.add(BigInteger.valueOf(line.paise()));
             int index = i;
-            button(fields, line.description() + " · " + Trip.money(line.paise()), "edit", false,
+            button(fields, line.description() + " · " + Trip.money(line.paise()) + "\n" + (line.proRata()?"Tax / service · pro rata":line.participants().isEmpty()?"Assign travelers":android.text.TextUtils.join(", ",line.participants())), "edit", false,
                 () -> editReceiptLine(expense, receipt, index, dialog));
         }
         text(fields, "Itemized " + Trip.money(total) + " · Purchase " + Trip.money(expense.amount()), 13, muted, true);
+        try {
+            var assigned = ReceiptSplits.shares(receipt.lines(),trip.travelers(),expense.amount());
+            assigned.forEach((name,paise) -> text(fields,name + " · " + Trip.money(paise),14,ink,true));
+        } catch (IllegalArgumentException | ArithmeticException incomplete) { text(fields,incomplete.getMessage(),12,muted,false); }
+        button(fields,"Assign all equally",null,false,()-> {
+            var lines = receipt.lines().stream().map(line -> new TripExtras.Line(line.description(),line.paise(),trip.travelers(),line.proRata()))
+                .collect(java.util.stream.Collectors.toList());
+            saveReceipt(expense,new TripExtras.Receipt(receipt.image(),lines),dialog);
+        }).setEnabled(!receipt.lines().isEmpty());
+        button(fields,"Save itemized split",null,true,()-> {
+            try {
+                var assigned=ReceiptSplits.shares(receipt.lines(),trip.travelers(),expense.amount());
+                var before=trip.choice(expense);
+                var choice=new Trip.Choice(before.excluded(),before.method(),before.payer(),new ArrayList<>(assigned.keySet()),assigned);
+                save(trip.choose(expense,choice),()-> { dialog.dismiss(); render(true); toast("Itemized split saved"); });
+            } catch (IllegalArgumentException | ArithmeticException invalid) { toast(invalid.getMessage()); }
+        });
         button(fields, "Add item", null, false, () -> editReceiptLine(expense, receipt, -1, dialog))
             .setEnabled(receipt.lines().size() < 200);
         dialog.show();
+        expandDialog(dialog);
     }
 
     private android.graphics.Bitmap decodeReceipt(byte[] bytes) {
@@ -1143,6 +1322,15 @@ public final class TripActivity extends GateActivity {
             InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL, 20);
         fields.addView(name);
         fields.addView(amount);
+        var proRata = new CheckBox(this);
+        proRata.setText("Tax or service · distribute pro rata");
+        proRata.setTextColor(ink); proRata.setChecked(line != null && line.proRata()); fields.addView(proRata);
+        var participants = new LinkedHashMap<String, CheckBox>();
+        text(fields,"Shared by",14,muted,true);
+        for(String person:trip.travelers()) {
+            var check=new CheckBox(this); check.setText(person); check.setTextColor(ink); check.setMinHeight(dp(48));
+            check.setChecked(line != null && line.participants().contains(person)); fields.addView(check); participants.put(person,check);
+        }
         var next = new ArrayList<>(receipt.lines());
         var builder = new AlertDialog.Builder(dialogContext()).setTitle("Receipt item").setView(fields).setNegativeButton("Cancel", null)
             .setPositiveButton("Save", null);
@@ -1155,7 +1343,8 @@ public final class TripActivity extends GateActivity {
             try {
                 String raw = amount.getText().toString().trim();
                 if (!raw.matches("[0-9]{1,17}(?:[.][0-9]{1,2})?")) throw new IllegalArgumentException("Enter a rupee amount.");
-                var item = new TripExtras.Line(name.getText().toString(), CategorySplit.paise(new BigDecimal(raw)));
+                var selected=participants.entrySet().stream().filter(e -> e.getValue().isChecked()).map(Map.Entry::getKey).collect(java.util.stream.Collectors.toList());
+                var item = new TripExtras.Line(name.getText().toString(), CategorySplit.paise(new BigDecimal(raw)), selected, proRata.isChecked());
                 if (index < 0) next.add(item); else next.set(index, item);
                 dialog.dismiss();
                 saveReceipt(expense, new TripExtras.Receipt(receipt.image(), next), previous);
@@ -1247,8 +1436,10 @@ public final class TripActivity extends GateActivity {
         var category = categoryPicker(body, item);
         text(body, "Paid by", 14, muted, true);
         var payer = spinner(body, "Paid by", trip.travelers().toArray(new String[0]), trip.travelers().indexOf(choice.payer()));
+        segmentPicker(body,payer,trip.travelers().toArray(new String[0]));
         var mode = spinner(body, "Share method", new String[]{"Trip defaults", "Equal for selected travelers", "Custom amounts", "Percentages"},
             choice.custom().isEmpty() ? trip.extras().equal().contains(item.id()) ? 1 : 0 : choice.percentage() ? 3 : 2);
+        segmentPicker(body,mode,new String[]{"Defaults","Equal","Amount","Percent"});
         var status = text(body, "", 14, accent, true);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         var rows = new LinkedHashMap<String, Allocation>();
@@ -1258,6 +1449,8 @@ public final class TripActivity extends GateActivity {
             body.addView(line);
             var selected = new CheckBox(this);
             selected.setMinHeight(dp(48));
+            selected.setTextColor(ink);
+            selected.setButtonTintList(android.content.res.ColorStateList.valueOf(accent));
             selected.setText(name);
             selected.setChecked(allocations.containsKey(name));
             line.addView(selected, new LinearLayout.LayoutParams(0, -2, 1));
@@ -1276,7 +1469,9 @@ public final class TripActivity extends GateActivity {
         var scroller = new ScrollView(this);
         scroller.addView(body);
         var dialog = new AlertDialog.Builder(dialogContext()).setTitle(item.display()).setView(scroller)
-            .setNegativeButton("Cancel", null).setPositiveButton("Save expense", null).show();
+            .setNegativeButton("Cancel", null).setPositiveButton("Save split", null).show();
+        expandDialog(dialog);
+        button(body,"Itemize receipt",null,false,()-> { dialog.dismiss(); receipt(item); });
         var save = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
         Runnable validate = () -> {
             boolean custom = mode.getSelectedItemPosition() == 2;
@@ -1357,9 +1552,30 @@ public final class TripActivity extends GateActivity {
     }
 
     private void report(Trip.Summary summary) {
-        text(page, "Report preview", 19, ink, true);
-        var preview = text(card(page), trip.report(summary, catalog), 15, ink, false);
-        preview.setTextIsSelectable(true);
+        var hero = card(page);
+        text(hero, trip.name(), 20, ink, true);
+        text(hero, trip.dateRange() + " · " + trip.travelers().size() + " travelers", 12, muted, false);
+        text(hero, Trip.money(summary.total()), 30, ink, true);
+        text(hero, "Total · Your share " + Trip.money(summary.balances().get(Trip.YOU).share()), 13, muted, false);
+        var table = card(page);
+        text(table, "Name       Paid       Share       Balance", 12, muted, true);
+        for (var entry : summary.balances().entrySet()) {
+            text(table, entry.getKey(), 15, ink, true);
+            var balance = entry.getValue();
+            text(table, Trip.money(balance.paid()) + "  ·  " + Trip.money(balance.share()) + "  ·  " + Trip.money(balance.net()), 13, muted, false);
+        }
+        var unequal = summary.included().stream().filter(item -> trip.shares(item, trip.choice(item)).size() != trip.travelers().size()
+            || !trip.choice(item).custom().isEmpty()).collect(java.util.stream.Collectors.toList());
+        if (!unequal.isEmpty()) {
+            var warning = card(page);
+            text(warning, "Unequal splits", 15, 0xFFE6C866, true);
+            for (var item : unequal) text(warning, item.display() + " · shared by " + trip.shares(item, trip.choice(item)).size() + " of " + trip.travelers().size(), 13, muted, false);
+        }
+        text(page, "Generated from your SMS and manual entries", 12, muted, false);
+        button(page, "Share on WhatsApp", null, false, () -> {
+            var send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, trip.report(summary, catalog)).setPackage("com.whatsapp");
+            try { startActivity(send); } catch (android.content.ActivityNotFoundException missing) { toast("WhatsApp is not installed."); }
+        });
     }
 
     private void shareReport(Trip.Summary summary) {
@@ -1430,6 +1646,11 @@ public final class TripActivity extends GateActivity {
         input.setInputType(type);
         input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(max)});
         input.setText(value);
+        input.setTextColor(ink);
+        input.setHintTextColor(muted);
+        input.setTextSize(15);
+        input.setBackground(shape(ThemeTokens.blend(surface,ink,.07)));
+        input.setPadding(dp(12),dp(8),dp(12),dp(8));
         input.setMinHeight(dp(48));
         return input;
     }
@@ -1455,6 +1676,31 @@ public final class TripActivity extends GateActivity {
         return spinner;
     }
 
+    private void segmentPicker(LinearLayout host, Spinner picker, String[] labels) {
+        picker.setVisibility(View.GONE);
+        var scroll = new HorizontalScrollView(this);
+        scroll.setHorizontalScrollBarEnabled(false); host.addView(scroll);
+        var row = new LinearLayout(this); scroll.addView(row);
+        var buttons = new ArrayList<Button>();
+        for (int i=0;i<labels.length;i++) {
+            final int index=i;
+            buttons.add(button(row,labels[i],null,i==picker.getSelectedItemPosition(),()-> {
+                picker.setSelection(index);
+                for(int j=0;j<buttons.size();j++) {
+                    var button=buttons.get(j); boolean active=j==index;
+                    button.setBackground(shape(active?accent:tint));
+                    button.setTextColor(active?ThemeTokens.accessible(0xFF21151E,accent,4.5):ink);
+                    button.setSelected(active);
+                }
+            }));
+        }
+    }
+
+    private void expandDialog(AlertDialog dialog) {
+        var window=dialog.getWindow();
+        if(window!=null) { window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(background)); window.setLayout(-1,-1); }
+    }
+
     private LinearLayout column() {
         var layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
@@ -1474,8 +1720,7 @@ public final class TripActivity extends GateActivity {
     private GradientDrawable shape(int color) {
         var drawable = new GradientDrawable();
         drawable.setColor(color);
-        drawable.setCornerRadius(dp(14));
-        drawable.setStroke(dp(1), outline);
+        drawable.setCornerRadius(dp(20));
         return drawable;
     }
 
@@ -1508,9 +1753,9 @@ public final class TripActivity extends GateActivity {
         button.setMinimumHeight(dp(48));
         button.setStateListAnimator(null);
         button.setPadding(dp(9), dp(4), dp(9), dp(4));
-        button.setTextColor(emphasized ? accent : ink);
+        button.setTextColor(emphasized ? ThemeTokens.accessible(0xFF21151E, accent, 4.5) : ink);
         button.setBackground(new android.graphics.drawable.RippleDrawable(
-            android.content.res.ColorStateList.valueOf(tint), shape(emphasized ? tint : surface), null));
+            android.content.res.ColorStateList.valueOf(tint), shape(emphasized ? accent : ThemeTokens.blend(surface, ink, .07)), null));
         var params = new LinearLayout.LayoutParams(host.getOrientation() == LinearLayout.VERTICAL ? -1 : -2, -2);
         params.setMargins(dp(2), dp(4), dp(2), dp(4));
         host.addView(button, params);

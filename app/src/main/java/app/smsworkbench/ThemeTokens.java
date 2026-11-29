@@ -12,6 +12,10 @@ record ThemeTokens(int background, int surface, int ink, int muted, int border, 
         boolean night = black || "dark".equals(mode) || ("system".equals(mode) && deviceDark);
         int background = black ? 0xFF000000 : night ? blend(0xFF101318, primary, .07) : palette.lightBackground;
         int surface = night ? blend(0xFF171B22, primary, .07) : 0xFFFFFFFF;
+        if (night && !black && palette == ThemePalette.ROSE) {
+            background = 0xFF15171B;
+            surface = 0xFF1F2228;
+        }
         int ink = night ? 0xFFF5F7FC : 0xFF121B2B;
         int accent = accessible(primary, surface, 4.5);
         int tint = blend(surface, accent, night ? .16 : .09);

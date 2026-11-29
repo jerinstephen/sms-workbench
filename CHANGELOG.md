@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.29.33
+
+- Added a dark Workbench Rose default with rounded trip cards, a trip overview, spend-by-day breakdown, and direct review, add, settle, and report actions.
+- Added traveler entry and split defaults during trip creation, payer selection for manual expenses, live foreign-currency previews, and shareable UPI settlement requests.
+- Added persistent per-item receipt assignments and pro-rata tax/service allocation, with exact paise rounding and migration from older trip backups.
+- Added an on-device alert center with read states and 30-day retention, unified notification preferences, lock-screen privacy, quiet hours, and notification category selection.
+- Added opt-in bill/budget/unusual-spend prompts, active-trip expense prompts, weekly recaps, and snooze actions. Android schedules background delivery and may delay it.
+- Refreshed transaction notifications with labeled actions and category suggestions; OTP copy always passes through the unlock flow.
+
 ## 0.29.32
 
 - Added support for multiple spend allocations from the same category in category splits.
