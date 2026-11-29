@@ -41,7 +41,7 @@ final class NotificationFactory {
                 comparison = Awareness.comparison(sms.transaction().amount,plan.invitation().isEmpty() ? plan.dayBudget() : BigDecimal.ZERO,
                     PaydayPlan.amount(data.daily().get("payday:income")));
             }
-            return new Awareness.Summary(prefs.feature("totals",true) ? Awareness.totalLine(data,sms,zone) : "", comparison);
+            return new Awareness.Summary(prefs.feature("totals",true) ? LiveDebitTotals.line(c,data,sms,zone) : "", comparison);
         } catch (Exception unavailable) {
             return Awareness.Summary.EMPTY;
         }

@@ -40,6 +40,7 @@ public final class FinanceAlerts extends BroadcastReceiver {
         context.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE).edit()
             .putBoolean(preference(otp), enabled).apply();
         if (!enabled) {
+            if (!otp) LiveDebitTotals.clear(context);
             var manager = context.getSystemService(NotificationManager.class);
             for (var notice : manager.getActiveNotifications()) {
                 if (channel(otp).equals(notice.getNotification().getChannelId()) || (otp?"quiet_otp":"quiet_money").equals(notice.getNotification().getChannelId())) {

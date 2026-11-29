@@ -9,23 +9,39 @@ final class Awareness {
         static final Summary EMPTY = new Summary("", "");
     }
 
-    static Map<String, BigDecimal> monthTotals(WorkbenchData data, Ledger.Message incoming, ZoneId zone) {
-        var month = YearMonth.from(Instant.ofEpochMilli(incoming.date).atZone(zone));
-        var totals = new TreeMap<String, BigDecimal>();
-        var adjustments = data.adjustments();
-        var current = incoming;
-        for (var row : data.inbox().messages()) {
-            if (!month.equals(YearMonth.from(Instant.ofEpochMilli(row.date).atZone(zone)))) continue;
-            if (row.fingerprint().equals(incoming.fingerprint())) {
-                current = row;
-                continue;
+    static final class MonthIndex {
+        final WorkbenchData source;
+        final YearMonth month;
+        final ZoneId zone;
+        final FinanceAdjustments adjustments;
+        final Map<String,Ledger.Message> rows = new HashMap<>();
+        final Map<String,BigDecimal> totals = new HashMap<>();
+
+        MonthIndex(WorkbenchData source,YearMonth month,ZoneId zone) {
+            this.source=source;
+            this.month=month;
+            this.zone=zone;
+            adjustments=source.adjustments();
+            for (var row:source.inbox().messages()) {
+                if (!month.equals(YearMonth.from(Instant.ofEpochMilli(row.date).atZone(zone)))) continue;
+                rows.put(row.fingerprint(),row);
+                source.daily().allocations(adjustments,row).forEach((k,v)->totals.merge(k,v,BigDecimal::add));
             }
-            data.daily().allocations(adjustments, row).forEach((k,v) -> totals.merge(k,v,BigDecimal::add));
         }
-        var categories = data.daily().allocations(adjustments,current);
-        totals.keySet().retainAll(categories.keySet());
-        categories.forEach((k,v) -> totals.merge(k,v,BigDecimal::add));
-        return totals;
+
+        Map<String,BigDecimal> forDebit(Ledger.Message sms) {
+            String id=sms.fingerprint();
+            if (source.inbox().deleted().contains(id)) return new TreeMap<>();
+            var stored=rows.get(id);
+            var parts=source.daily().allocations(adjustments,stored==null?sms:stored);
+            var result=new TreeMap<String,BigDecimal>();
+            parts.forEach((k,v)->result.put(k,totals.getOrDefault(k,BigDecimal.ZERO).add(stored==null?v:BigDecimal.ZERO)));
+            return result;
+        }
+    }
+
+    static Map<String,BigDecimal> monthTotals(WorkbenchData data,Ledger.Message sms,ZoneId zone) {
+        return new MonthIndex(data,YearMonth.from(Instant.ofEpochMilli(sms.date).atZone(zone)),zone).forDebit(sms);
     }
 
     static String comparison(BigDecimal amount, BigDecimal daily, BigDecimal income) {
@@ -41,10 +57,14 @@ final class Awareness {
 
     static String totalLine(WorkbenchData data, Ledger.Message sms, ZoneId zone) {
         var month = YearMonth.from(Instant.ofEpochMilli(sms.date).atZone(zone));
+        return format(data.daily(),month,monthTotals(data,sms,zone));
+    }
+
+    static String format(DailyLedger journal,YearMonth month,Map<String,BigDecimal> totals) {
         var parts = new ArrayList<String>();
-        monthTotals(data,sms,zone).forEach((category,total) -> {
-            var budget = data.daily().budget(month,category);
-            parts.add(data.daily().displayName(category) + ": " + Trip.money(CategorySplit.paise(total))
+        totals.forEach((category,total) -> {
+            var budget = journal.budget(month,category);
+            parts.add(journal.displayName(category) + ": " + Trip.money(CategorySplit.paise(total))
                 + (budget > 0 ? " of " + Trip.money(budget) : ""));
         });
         return parts.isEmpty() ? "" : String.join(" · ", parts) + " · based on SMS detected";

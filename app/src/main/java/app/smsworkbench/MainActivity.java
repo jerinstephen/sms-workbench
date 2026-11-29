@@ -4307,6 +4307,7 @@ public final class MainActivity extends GateActivity {
                 run(() -> new InboxData(store.clearImportedSms()), result -> {
                     getSharedPreferences("expense_places", MODE_PRIVATE).edit().clear().apply();
                     AlertHistory.clear(this);
+                    LiveDebitTotals.clear(this);
                     setInbox(result);
                     clearSelection();
                     threadSender = null;
