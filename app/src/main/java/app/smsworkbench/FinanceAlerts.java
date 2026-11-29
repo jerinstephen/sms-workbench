@@ -152,8 +152,8 @@ public final class FinanceAlerts extends BroadcastReceiver {
             var launch = PendingIntent.getActivity(context, id, copy,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_ONE_SHOT);
             String bank = BankBalances.bankFor(new Ledger.Message(sender,body,System.currentTimeMillis(),1,false));
-            var data = new NotificationFactory.Otp((bank == null || bank.isEmpty() ? sender : bank)+" OTP",code,
-                NotificationFactory.otpContext(body),System.currentTimeMillis()+60000);
+            var data = new NotificationFactory.Otp((bank == null || bank.isEmpty() ? "Verification" : bank)+" OTP",
+                "Verification requested",System.currentTimeMillis()+60000);
             boolean posted = post(context,tag,id,NotificationFactory.otp(context,data,launch));
             if (posted) AlertHistory.add(context,"otp:"+id,"OTP","OTP received",data.context(),"");
             if (posted) NotificationFactory.tick(context,tag,id,data,launch);

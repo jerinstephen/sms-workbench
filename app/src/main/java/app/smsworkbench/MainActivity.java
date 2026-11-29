@@ -2794,6 +2794,7 @@ public final class MainActivity extends GateActivity {
         featureSwitch(notifications, "Balance shortfall on bill reminders", "shortfall", true);
         featureSwitch(notifications, "Bulk category review", "review", true);
         featureSwitch(notifications, "Offer to learn repeated categories", "learn", true);
+        featureSwitch(notifications, "Styled transaction and OTP cards", "cards", true);
         featureSwitch(notifications, "Safe to spend on Home", "home", true);
         button(notifications, "Add payday widget", () -> addSpendingWidget(PaydayWidget.class, R.string.payday_label));
         featureSwitch(notifications, "Monthly category total on debits", "totals", true);

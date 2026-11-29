@@ -14,7 +14,7 @@ import java.util.regex.Pattern;
 final class NotificationFactory {
     record UpiDebit(String header,String payee,BigDecimal amount,String balance,String reference) {}
     record CardSpend(String header,String merchant,BigDecimal amount,String outstanding,String reference,String category) {}
-    record Otp(String header,String code,String context,long expiry) {}
+    record Otp(String header,String context,long expiry) {}
     static final String GROUP="money";
     private static String match(String regex,String body) {
         var m=Pattern.compile(regex,Pattern.CASE_INSENSITIVE).matcher(body);
@@ -48,7 +48,7 @@ final class NotificationFactory {
     }
     static Notification transaction(Context c,Ledger.Message sms,boolean card, Awareness.Summary summary) {
         var tx=sms.transaction();
-        String bank=BankBalances.bankFor(sms); if(bank==null || bank.isEmpty()) bank=sms.sender;
+        String bank=BankBalances.bankFor(sms); if(bank==null || bank.isEmpty()) bank="Bank";
         String merchant=CategoryReview.merchant(sms.body);
         String ref=match("\\b(?:ref(?:erence)?(?:\\s*(?:no|id))?|utr|rrn)[. :#-]*([a-z0-9-]{6,32})\\b",sms.body);
         String suffix=TransactionParties.cardSuffix(sms.body);
@@ -63,9 +63,18 @@ final class NotificationFactory {
         var open=activity(c,sms,"details");
         var b=base(c,false,header,"−"+money(tx.amount)).setContentIntent(open).setWhen(sms.date).setShowWhen(true);
         var extras=new android.os.Bundle(); extras.putString("workbench_fingerprint",sms.fingerprint()); b.addExtras(extras);
-        b.setColor(0xFFE28EB3);
+        var theme=new ThemePreferences(c).resolve(c);
+        b.setColor(theme.accent());
+        if (!customCards(c)) {
+            String detail = String.join("\n",java.util.Arrays.asList(party,summary.total(),summary.comparison())).trim();
+            return b.setContentTitle("−"+money(tx.amount)+" · "+header).setContentText(summary.total().isEmpty()?party:summary.total())
+                .setStyle(new Notification.BigTextStyle().bigText(detail))
+                .addAction(new Notification.Action.Builder(null,"Categorize",activity(c,sms,"category")).build())
+                .build();
+        }
         for(boolean big:new boolean[]{false,true}) {
             var v=new RemoteViews(c.getPackageName(), card?(big?R.layout.notif_card_expanded:R.layout.notif_card):(big?R.layout.notif_upi_expanded:R.layout.notif_upi));
+            style(v,theme,card,false,big);
             String contextLine = big && !summary.comparison().isEmpty()
                 ? (summary.total().isEmpty() ? "" : summary.total()+"\n") + summary.comparison() : summary.total();
             v.setTextViewText(R.id.notif_total,contextLine);
@@ -111,12 +120,14 @@ final class NotificationFactory {
         long left=Math.max(1,d.expiry()-System.currentTimeMillis());
         boolean locked=c.getSystemService(KeyguardManager.class).isKeyguardLocked() || GateActivity.pinEnabled(c);
         var b=base(c,true,d.header(),"OTP received").setContentIntent(copy).setWhen(d.expiry()).setShowWhen(true)
-            .setUsesChronometer(true).setChronometerCountDown(true).setTimeoutAfter(Math.min(60_000,left));
+            .setUsesChronometer(true).setChronometerCountDown(true).setTimeoutAfter(left + 2000);
+        if (!customCards(c)) return b.setStyle(null).setContentTitle(d.header()).setContentText(locked?"Unlock to copy":"Code ready")
+            .addAction(new Notification.Action.Builder(null,locked?"Unlock to copy":"Copy code",copy).build()).build();
         for(boolean big:new boolean[]{false,true}){
             var v=new RemoteViews(c.getPackageName(),big?R.layout.notif_otp_expanded:R.layout.notif_otp);
             v.setTextViewText(R.id.notif_header,d.header());
-            String code=locked?"••• •••":d.code();
-            v.setTextViewText(R.id.notif_amount,code.length()==6?code.substring(0,3)+" "+code.substring(3):code);
+            style(v,new ThemePreferences(c).resolve(c),false,true,big);
+            v.setTextViewText(R.id.notif_amount,locked?"••• •••":"Code ready");
             v.setTextViewText(R.id.notif_copy,locked?"Unlock to copy":"Copy code");
             v.setOnClickPendingIntent(R.id.notif_copy,copy);
             v.setTextViewText(R.id.notif_metric,String.format(Locale.ROOT,"%d:%02d",(left+999)/60000,((left+999)/1000)%60));
@@ -130,9 +141,17 @@ final class NotificationFactory {
         var manager=c.getSystemService(NotificationManager.class);
         handler.postDelayed(new Runnable(){
             public void run(){
-                if(System.currentTimeMillis()>=otp.expiry() || !FinanceAlerts.canNotify(c,true) || !FinanceAlerts.optedIn(c,true)) return;
+                if(!FinanceAlerts.canNotify(c,true) || !FinanceAlerts.optedIn(c,true)) return;
                 for(var active:manager.getActiveNotifications()){
                     if(id==active.getId() && tag.equals(active.getTag()) && active.getNotification().when==otp.expiry()){
+                        if (System.currentTimeMillis() >= otp.expiry()) {
+                            var expired=new Notification.Builder(c,active.getNotification().getChannelId()).setSmallIcon(R.drawable.notif_shield)
+                                .setContentTitle("Code expired").setContentText("Request a new code from the sender.")
+                                .setOnlyAlertOnce(true).setLocalOnly(true).setTimeoutAfter(30000);
+                            privacy(c,expired,"Code expired",true);
+                            FinanceAlerts.post(c,tag,id,expired.build());
+                            return;
+                        }
                         try { manager.notify(tag,id,otp(c,otp,copy)); } catch(SecurityException revoked){return;}
                         handler.postDelayed(this,1000);
                         return;
@@ -141,10 +160,36 @@ final class NotificationFactory {
             }
         },1000);
     }
-    static String otpContext(String body){
-        String merchant=match("\\b(?:at|for)\\s+([A-Za-z][A-Za-z &.-]{1,35}?)(?=\\s+(?:for|of|on|INR|Rs)|[.,;]|$)",body);
-        String amount=currency(match(AMOUNT,body));
-        return merchant+(merchant.isEmpty()||amount.isEmpty()?"":" · ")+amount;
+    private static boolean customCards(Context c) {
+        return new NotificationPreferences(c).feature("cards",true) && c.getResources().getConfiguration().fontScale <= 1.35f;
+    }
+
+    private static void style(RemoteViews v,ThemeTokens t,boolean card,boolean otp,boolean big) {
+        v.setInt(R.id.notif_root,"setBackgroundColor",t.surface());
+        v.setInt(R.id.notif_icon,"setColorFilter",otp?t.income():t.accent());
+        v.setTextColor(R.id.notif_header,t.muted());
+        v.setTextColor(R.id.notif_amount,otp?t.ink():t.expense());
+        v.setTextColor(R.id.notif_metric,t.ink());
+        if (!otp || big) v.setTextColor(R.id.notif_metric_label,t.muted());
+        if (!otp) v.setTextColor(R.id.notif_total,t.ink());
+        if (big) v.setTextColor(R.id.notif_party,t.ink());
+        if (!otp && big) {
+            v.setTextColor(R.id.notif_category,t.accent());
+            v.setTextColor(R.id.notif_details,t.muted());
+            for (int id:new int[]{R.id.notif_suggest_one,R.id.notif_suggest_two,R.id.notif_suggest_three,R.id.notif_open,R.id.notif_copy})
+                pill(v,id,t.tint(),t.ink());
+            pill(v,R.id.notif_edit,t.accent(),ThemeTokens.accessible(t.surface(),t.accent(),4.5));
+        } else if (otp) {
+            pill(v,R.id.notif_copy,t.accent(),ThemeTokens.accessible(t.surface(),t.accent(),4.5));
+            if (big) v.setTextColor(R.id.notif_footer,t.muted());
+        }
+    }
+
+    private static void pill(RemoteViews v,int id,int fill,int text) {
+        v.setTextColor(id,text);
+        if (android.os.Build.VERSION.SDK_INT >= 31)
+            v.setColorStateList(id,"setBackgroundTintList",android.content.res.ColorStateList.valueOf(fill));
+        else v.setInt(id,"setBackgroundColor",fill);
     }
     private static Notification.Builder base(Context c,boolean otp,String header,String text){
         var builder = new Notification.Builder(c,FinanceAlerts.deliveryChannel(c,otp)).setSmallIcon(otp?R.drawable.notif_shield:R.drawable.nav_spending)
@@ -155,6 +200,7 @@ final class NotificationFactory {
     }
     static void privacy(Context c,Notification.Builder builder,String label,boolean otp) {
         String mode=new NotificationPreferences(c).privacy();
+        if (GateActivity.pinEnabled(c) && "show".equals(mode)) mode="amounts";
         builder.setPublicVersion(null);
         builder.setVisibility("all".equals(mode)?Notification.VISIBILITY_SECRET:otp || !"show".equals(mode)?Notification.VISIBILITY_PRIVATE:Notification.VISIBILITY_PUBLIC);
         if(otp || !"show".equals(mode)) builder.setPublicVersion(new Notification.Builder(c,FinanceAlerts.channel(otp))

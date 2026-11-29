@@ -1,15 +1,15 @@
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:background="@drawable/notif_surface" android:padding="3dp">
+<LinearLayout android:id="@+id/notif_root" xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:background="@drawable/notif_surface" android:padding="3dp">
   <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
-    <ImageView android:layout_width="16dp" android:layout_height="16dp" android:src="@drawable/notif_shield" />
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#9AA0A6" android:textSize="13sp" android:includeFontPadding="false" android:singleLine="true" android:ellipsize="end" android:layout_marginStart="8dp" android:id="@+id/notif_header" />
+    <ImageView android:id="@+id/notif_icon" android:layout_width="16dp" android:layout_height="16dp" android:src="@drawable/notif_shield" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="?android:attr/textColorPrimary" android:textSize="13sp" android:includeFontPadding="false" android:singleLine="true" android:ellipsize="end" android:layout_marginStart="8dp" android:id="@+id/notif_header" />
   </LinearLayout>
   <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:orientation="vertical" android:layout_weight="1">
-      <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#E8EAED" android:textSize="22sp" android:includeFontPadding="false" android:singleLine="true" android:ellipsize="end" android:fontFamily="monospace" android:letterSpacing="0.08" android:id="@+id/notif_amount" />
+      <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="?android:attr/textColorPrimary" android:textSize="22sp" android:includeFontPadding="false" android:singleLine="true" android:ellipsize="end" android:fontFamily="monospace" android:letterSpacing="0.08" android:id="@+id/notif_amount" />
     </LinearLayout>
     <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="end" android:id="@+id/notif_side">
-      <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#FDD663" android:textSize="14sp" android:includeFontPadding="false" android:singleLine="true" android:ellipsize="end" android:id="@+id/notif_metric" />
+      <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="?android:attr/textColorPrimary" android:textSize="14sp" android:includeFontPadding="false" android:singleLine="true" android:ellipsize="end" android:id="@+id/notif_metric" />
     </LinearLayout>
-    <TextView android:id="@+id/notif_copy" android:layout_width="wrap_content" android:text="Unlock to copy" android:textSize="12sp" android:textColor="#251820" android:includeFontPadding="false" android:layout_height="36dp" android:gravity="center" android:paddingHorizontal="12dp" android:layout_marginEnd="6dp" android:background="@drawable/notif_primary"/>
+    <TextView android:id="@+id/notif_copy" android:layout_width="wrap_content" android:text="Unlock to copy" android:textSize="12sp" android:textColor="?android:attr/textColorPrimary" android:includeFontPadding="false" android:layout_height="wrap_content" android:minHeight="48dp" android:minWidth="48dp" android:gravity="center" android:paddingHorizontal="12dp" android:layout_marginEnd="6dp" android:background="@drawable/notif_primary"/>
   </LinearLayout>
 </LinearLayout>

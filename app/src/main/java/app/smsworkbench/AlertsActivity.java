@@ -99,7 +99,7 @@ public final class AlertsActivity extends GateActivity {
         text(page, "Alert types", 13, colors.muted(), true);
         var types = card(page);
         if (BuildConfig.PHONE_SMS) toggle(types, "Transactions", "Every recognized bank or card SMS", FinanceAlerts.optedIn(this, false), enabled -> enable("Money", enabled));
-        if (!BuildConfig.FINANCE_ONLY && BuildConfig.PHONE_SMS) toggle(types, "OTP", "Copy button, code hidden until unlocked", FinanceAlerts.optedIn(this, true), enabled -> enable("OTP", enabled));
+        if (!BuildConfig.FINANCE_ONLY && BuildConfig.PHONE_SMS) toggle(types, "OTP", "Unlock to copy a verification code", FinanceAlerts.optedIn(this, true), enabled -> enable("OTP", enabled));
         toggle(types, "Smart alerts", "Budget and unusual debit alerts", preferences.enabled("Smart"), enabled -> enable("Smart", enabled));
         if (preferences.enabled("Smart")) {
             toggle(types,"Category budgets","Monthly budget usage based on SMS detected",preferences.feature("budget",true),v -> preferences.featureSet("budget",v));
