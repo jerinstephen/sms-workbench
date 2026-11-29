@@ -30,13 +30,19 @@ final class PaydayWidgetRenderer {
         boolean hidden = privacy != 0 && !locked;
         boolean needsSetup = !locked && !hidden && (split == null || !split.invitation().isEmpty());
 
-        var ring2x2 = ringState(context, "Safe to spend", locked, hidden, needsSetup,
+        var tokens = WidgetTheme.tokens(context);
+        int track = WidgetTheme.trackColor(tokens);
+        int upiColor = tokens.accent();
+        int cardColor = tokens.secondary();
+        int amber = WidgetTheme.amberText(tokens);
+
+        var ring2x2 = ringState(context, tokens, "Safe to spend", locked, hidden, needsSetup,
             locked ? unlockClick : setupClick,
             split == null ? null : split.combinedDaily(),
             split == null ? null : split.combinedDaily(),
             BigDecimal.ZERO, BigDecimal.ZERO,
             split == null ? "" : "Payday in " + split.days() + (split.days() == 1 ? " day" : " days"),
-            PaydayWidgetGraphics.UPI_ACCENT, PaydayWidgetGraphics.UPI_ACCENT);
+            upiColor, upiColor);
 
         RemoteViews wide4x1;
         RemoteViews side4x1;
@@ -45,27 +51,36 @@ final class PaydayWidgetRenderer {
             side4x1 = ring2x2;
         } else {
             wide4x1 = new RemoteViews(context.getPackageName(), R.layout.payday_widget_combined);
+            WidgetTheme.applySurface(context, wide4x1, tokens);
+            wide4x1.setTextColor(R.id.payday_title, tokens.muted());
+            wide4x1.setTextColor(R.id.payday_value, tokens.ink());
+            wide4x1.setTextColor(R.id.payday_left_label, tokens.muted());
+            wide4x1.setTextColor(R.id.payday_footer_right_1, tokens.muted());
+            wide4x1.setTextColor(R.id.payday_split_legend, tokens.muted());
             wide4x1.setOnClickPendingIntent(R.id.widget_root, unlockClick);
             wide4x1.setTextViewText(R.id.payday_value, wholeMoney(context, split.combinedDaily()));
             wide4x1.setTextViewText(R.id.payday_footer_right_1,
                 "Payday in " + split.days() + (split.days() == 1 ? " day" : " days"));
             wide4x1.setImageViewBitmap(R.id.payday_bar, PaydayWidgetGraphics.splitBar(
-                context, split.upiSharePercent(), PaydayWidgetGraphics.UPI_ACCENT, PaydayWidgetGraphics.CARD_ACCENT));
+                context, split.upiSharePercent(), upiColor, cardColor));
             wide4x1.setTextViewText(R.id.payday_split_legend,
                 "• UPI " + wholeMoney(context, split.upi().dayBudget())
                     + "  • Card " + wholeMoney(context, split.card().dayBudget()));
 
             side4x1 = new RemoteViews(context.getPackageName(), R.layout.payday_widget_side_by_side);
+            WidgetTheme.applySurface(context, side4x1, tokens);
+            side4x1.setTextColor(R.id.payday_upi_value, tokens.ink());
+            side4x1.setTextColor(R.id.payday_card_value, tokens.ink());
             side4x1.setOnClickPendingIntent(R.id.payday_upi_column, upiClick);
             side4x1.setOnClickPendingIntent(R.id.payday_card_column, cardClick);
             side4x1.setTextViewText(R.id.payday_upi_value, wholeMoney(context, split.upi().left()));
             side4x1.setImageViewBitmap(R.id.payday_upi_bar, PaydayWidgetGraphics.progressBar(
                 context, ratio(split.upi().left(), split.upi().dayBudget()),
-                split.upi().overToday().signum() > 0 ? PaydayWidgetGraphics.AMBER : PaydayWidgetGraphics.UPI_ACCENT));
+                split.upi().overToday().signum() > 0 ? amber : upiColor, track));
             side4x1.setTextViewText(R.id.payday_card_value, wholeMoney(context, split.card().left()));
             side4x1.setImageViewBitmap(R.id.payday_card_bar, PaydayWidgetGraphics.progressBar(
                 context, ratio(split.card().left(), split.card().dayBudget()),
-                split.card().overToday().signum() > 0 ? PaydayWidgetGraphics.AMBER : PaydayWidgetGraphics.CARD_ACCENT));
+                split.card().overToday().signum() > 0 ? amber : cardColor, track));
         }
 
         if (Build.VERSION.SDK_INT >= 31) {
@@ -91,14 +106,19 @@ final class PaydayWidgetRenderer {
         boolean hidden = privacy != 0 && !locked;
         boolean needsSetup = !locked && !hidden && (upi == null || !upi.invitation().isEmpty());
 
-        var ring2x2 = ringState(context, "UPI left today", locked, hidden, needsSetup,
+        var tokens = WidgetTheme.tokens(context);
+        int track = WidgetTheme.trackColor(tokens);
+        int upiColor = tokens.accent();
+        int amber = WidgetTheme.amberText(tokens);
+
+        var ring2x2 = ringState(context, tokens, "UPI left today", locked, hidden, needsSetup,
             needsSetup ? setupTap : tap,
             upi == null ? null : upi.left(),
             upi == null ? null : upi.dayBudget(),
             upi == null ? BigDecimal.ZERO : upi.overToday(),
             upi == null ? BigDecimal.ZERO : upi.tomorrow(),
             upi == null ? "" : "Payday in " + upi.days() + (upi.days() == 1 ? " day" : " days"),
-            PaydayWidgetGraphics.UPI_ACCENT, PaydayWidgetGraphics.UPI_ACCENT);
+            upiColor, upiColor);
 
         RemoteViews card4x2;
         if (locked || hidden || needsSetup) {
@@ -106,6 +126,15 @@ final class PaydayWidgetRenderer {
         } else {
             boolean over = upi.overToday().signum() > 0;
             card4x2 = new RemoteViews(context.getPackageName(), R.layout.payday_widget_upi);
+            WidgetTheme.applySurface(context, card4x2, tokens);
+            card4x2.setTextColor(R.id.payday_title, tokens.muted());
+            card4x2.setTextColor(R.id.payday_value, tokens.ink());
+            card4x2.setTextColor(R.id.payday_left_label, tokens.muted());
+            card4x2.setTextColor(R.id.payday_of_total, tokens.muted());
+            card4x2.setTextColor(R.id.payday_footer_left_1, tokens.muted());
+            card4x2.setTextColor(R.id.payday_footer_right_1, tokens.muted());
+            card4x2.setTextColor(R.id.payday_footer_left_2, tokens.muted());
+            card4x2.setTextColor(R.id.payday_check, tokens.ink());
             card4x2.setOnClickPendingIntent(R.id.widget_root, tap);
             card4x2.setOnClickPendingIntent(R.id.payday_check, checkTap);
             card4x2.setTextViewText(R.id.payday_value, wholeMoney(context, upi.left()));
@@ -113,10 +142,10 @@ final class PaydayWidgetRenderer {
             card4x2.setTextViewText(R.id.payday_badge,
                 over ? wholeMoney(context, upi.overToday()) + " over today" : "On track");
             card4x2.setTextColor(R.id.payday_badge,
-                over ? PaydayWidgetGraphics.AMBER : PaydayWidgetGraphics.ON_TRACK_TEXT);
+                over ? amber : tokens.income());
             card4x2.setImageViewBitmap(R.id.payday_bar, PaydayWidgetGraphics.progressBar(
                 context, over ? 1f : ratio(upi.spent(), upi.dayBudget()),
-                over ? PaydayWidgetGraphics.AMBER : PaydayWidgetGraphics.UPI_ACCENT));
+                over ? amber : upiColor, track));
             card4x2.setTextViewText(R.id.payday_footer_left_1,
                 "Spent " + wholeMoney(context, upi.spent()) + " · " + upi.payments()
                     + (upi.payments() == 1 ? " payment" : " payments"));
@@ -128,7 +157,7 @@ final class PaydayWidgetRenderer {
             int filledDots = upi.dayBudget().signum() <= 0 ? 0
                 : Math.min(6, Math.max(1, Math.round(ratio(upi.left(), upi.dayBudget()) * 6)));
             card4x2.setImageViewBitmap(R.id.payday_dots, PaydayWidgetGraphics.paceDots(
-                context, 6, filledDots, over ? PaydayWidgetGraphics.AMBER : PaydayWidgetGraphics.UPI_ACCENT));
+                context, 6, filledDots, over ? amber : upiColor));
         }
         publishResponsive(manager, ids, ring2x2, card4x2);
     }
@@ -145,17 +174,22 @@ final class PaydayWidgetRenderer {
         boolean hidden = privacy != 0 && !locked;
         boolean needsSetup = !locked && !hidden && (card == null || !card.invitation().isEmpty());
 
+        var tokens = WidgetTheme.tokens(context);
+        int track = WidgetTheme.trackColor(tokens);
+        int cardColor = tokens.secondary();
+        int amber = WidgetTheme.amberText(tokens);
+
         String dueFooter = card != null && card.dueInDays() != null
             ? "Bill due in " + card.dueInDays() + "d"
             : "Cycle budget";
-        var ring2x2 = ringState(context, "Card left today", locked, hidden, needsSetup,
+        var ring2x2 = ringState(context, tokens, "Card left today", locked, hidden, needsSetup,
             needsSetup ? setupTap : tap,
             card == null ? null : card.left(),
             card == null ? null : card.dayBudget(),
             card == null ? BigDecimal.ZERO : card.overToday(),
             card == null ? BigDecimal.ZERO : card.tomorrow(),
             dueFooter,
-            PaydayWidgetGraphics.CARD_ACCENT, PaydayWidgetGraphics.AMBER);
+            cardColor, amber);
 
         RemoteViews card4x2;
         if (locked || hidden || needsSetup) {
@@ -163,6 +197,16 @@ final class PaydayWidgetRenderer {
         } else {
             boolean over = card.overToday().signum() > 0;
             card4x2 = new RemoteViews(context.getPackageName(), R.layout.payday_widget_card);
+            WidgetTheme.applySurface(context, card4x2, tokens);
+            card4x2.setTextColor(R.id.payday_title, tokens.muted());
+            card4x2.setTextColor(R.id.payday_value, tokens.ink());
+            card4x2.setTextColor(R.id.payday_left_label, tokens.muted());
+            card4x2.setTextColor(R.id.payday_of_total, tokens.muted());
+            card4x2.setTextColor(R.id.payday_footer_left_1, tokens.muted());
+            card4x2.setTextColor(R.id.payday_footer_right_1, tokens.muted());
+            card4x2.setTextColor(R.id.payday_footer_left_2, tokens.muted());
+            card4x2.setTextColor(R.id.payday_footer_right_2, tokens.muted());
+            card4x2.setTextColor(R.id.payday_check, tokens.ink());
             card4x2.setOnClickPendingIntent(R.id.widget_root, tap);
             card4x2.setOnClickPendingIntent(R.id.payday_check, checkTap);
             card4x2.setTextViewText(R.id.payday_title, card.cardLabel() + " · Safe to spend");
@@ -170,12 +214,12 @@ final class PaydayWidgetRenderer {
                 over ? wholeMoney(context, card.overToday()) + " over today"
                     : card.dueInDays() != null ? "Due in " + card.dueInDays() + "d" : "On track");
             card4x2.setTextColor(R.id.payday_badge,
-                over || card.dueInDays() != null ? PaydayWidgetGraphics.AMBER : PaydayWidgetGraphics.ON_TRACK_TEXT);
+                over || card.dueInDays() != null ? amber : tokens.income());
             card4x2.setTextViewText(R.id.payday_value, wholeMoney(context, card.left()));
             card4x2.setTextViewText(R.id.payday_of_total, "of " + wholeMoney(context, card.dayBudget()));
             card4x2.setImageViewBitmap(R.id.payday_bar, PaydayWidgetGraphics.progressBar(
                 context, over ? 1f : ratio(card.spent(), card.dayBudget()),
-                over ? PaydayWidgetGraphics.AMBER : PaydayWidgetGraphics.CARD_ACCENT));
+                over ? amber : cardColor, track));
             card4x2.setTextViewText(R.id.payday_footer_left_1, "Spent " + wholeMoney(context, card.spent()) + " today");
             card4x2.setTextViewText(R.id.payday_footer_right_1,
                 over ? "Tomorrow " + wholeMoney(context, card.tomorrow())
@@ -191,45 +235,52 @@ final class PaydayWidgetRenderer {
         publishResponsive(manager, ids, ring2x2, card4x2);
     }
 
-    private static RemoteViews ringState(Context context, String title, boolean locked, boolean hidden,
+    private static RemoteViews ringState(Context context, ThemeTokens tokens, String title, boolean locked, boolean hidden,
                                          boolean needsSetup, PendingIntent click, BigDecimal left,
                                          BigDecimal dayBudget, BigDecimal overToday, BigDecimal tomorrow,
                                          String footer, int accentColor, int footerColor) {
         var view = new RemoteViews(context.getPackageName(), R.layout.payday_widget_ring);
+        WidgetTheme.applySurface(context, view, tokens);
         view.setOnClickPendingIntent(R.id.widget_root, click);
         if (locked || hidden) {
             view.setTextViewText(R.id.payday_title, "Safe to spend");
-            view.setImageViewBitmap(R.id.payday_ring, PaydayWidgetGraphics.lockedRing(context, 0xFF9DA4B2));
+            view.setTextColor(R.id.payday_title, tokens.muted());
+            view.setImageViewBitmap(R.id.payday_ring, PaydayWidgetGraphics.lockedRing(context, tokens.muted()));
             view.setViewVisibility(R.id.payday_ring_center, View.GONE);
             view.setViewVisibility(R.id.payday_badge, View.GONE);
-            view.setTextViewText(R.id.payday_footer_left_1, locked ? "₹ ••••  ·  Tap to unlock" : "Hidden · Tap to open");
-            view.setTextColor(R.id.payday_footer_left_1, 0xFF9DA4B2);
+            view.setTextViewText(R.id.payday_footer_left_1, locked ? "₹ •••• · Tap to unlock" : "Hidden · Tap to open");
+            view.setTextColor(R.id.payday_footer_left_1, tokens.muted());
             return view;
         }
         if (needsSetup) {
             view.setTextViewText(R.id.payday_title, "Safe to spend");
-            view.setImageViewBitmap(R.id.payday_ring, PaydayWidgetGraphics.setupRing(context, 0xFF9DA4B2));
+            view.setTextColor(R.id.payday_title, tokens.muted());
+            view.setImageViewBitmap(R.id.payday_ring, PaydayWidgetGraphics.setupRing(context, tokens.muted()));
             view.setViewVisibility(R.id.payday_ring_center, View.GONE);
             view.setViewVisibility(R.id.payday_badge, View.VISIBLE);
             view.setTextViewText(R.id.payday_badge, "Set up");
-            view.setTextColor(R.id.payday_badge, 0xFFE87EA1);
+            view.setTextColor(R.id.payday_badge, tokens.accent());
             view.setTextViewText(R.id.payday_footer_left_1, "Set your payday");
-            view.setTextColor(R.id.payday_footer_left_1, 0xFFFFFFFF);
+            view.setTextColor(R.id.payday_footer_left_1, tokens.ink());
             return view;
         }
         boolean over = overToday != null && overToday.signum() > 0;
+        int amber = WidgetTheme.amberText(tokens);
         view.setTextViewText(R.id.payday_title, title);
+        view.setTextColor(R.id.payday_title, tokens.muted());
         view.setViewVisibility(R.id.payday_ring_center, View.VISIBLE);
         view.setTextViewText(R.id.payday_value, over ? "₹0" : wholeMoney(context, left));
+        view.setTextColor(R.id.payday_value, tokens.ink());
         view.setTextViewText(R.id.payday_of_total, "of " + wholeMoney(context, dayBudget));
+        view.setTextColor(R.id.payday_of_total, tokens.muted());
         view.setImageViewBitmap(R.id.payday_ring, PaydayWidgetGraphics.ring(
-            context, over ? 1f : ratio(left, dayBudget), over ? PaydayWidgetGraphics.AMBER : accentColor));
+            context, over ? 1f : ratio(left, dayBudget), over ? amber : accentColor, WidgetTheme.trackColor(tokens)));
         if (over) {
             view.setViewVisibility(R.id.payday_badge, View.VISIBLE);
             view.setTextViewText(R.id.payday_badge, wholeMoney(context, overToday) + " over today");
-            view.setTextColor(R.id.payday_badge, PaydayWidgetGraphics.AMBER);
+            view.setTextColor(R.id.payday_badge, amber);
             view.setTextViewText(R.id.payday_footer_left_1, "Tomorrow " + wholeMoney(context, tomorrow));
-            view.setTextColor(R.id.payday_footer_left_1, 0xFF9DA4B2);
+            view.setTextColor(R.id.payday_footer_left_1, tokens.muted());
         } else {
             view.setViewVisibility(R.id.payday_badge, View.GONE);
             view.setTextViewText(R.id.payday_footer_left_1, footer);

@@ -36,7 +36,8 @@ public final class AwarenessCheck {
         assert bill.notifyAt(journal.with("lead:id","7"),zone)==today.minusDays(7).atTime(9,0).toInstant(zone).toEpochMilli();
         assert bill.notifyAt(journal.with("snooze:id",Long.toString(midday)),zone)==midday;
         assert NotificationPolicy.allows(0,0,false) && !NotificationPolicy.allows(0,1,false);
-        assert NotificationPolicy.allows(1,2,false) && !NotificationPolicy.allows(2,3,false);
+        assert NotificationPolicy.allows(1,1,false) && !NotificationPolicy.allows(1,2,false);
+        assert NotificationPolicy.allows(2,2,false) && !NotificationPolicy.allows(2,3,false);
         assert !NotificationPolicy.allows(2,1,true);
         var batch=new ReviewBatch(List.of(),journal,FinanceAdjustments.EMPTY);
         assert !batch.record("cafe","Food");
@@ -87,6 +88,18 @@ public final class AwarenessCheck {
         assert ccPlan.hasCycle();
         assert ccPlan.dayBudget().compareTo(new BigDecimal("1428.57")) == 0;
         assert ccPlan.toPayday().compareTo(new BigDecimal("30000")) == 0;
+
+        // 6. Widget state logic (over, locked, hidden, not set up, stale, empty, on track)
+        assert WidgetState.classify(true, false, false, false, false, false) == WidgetState.Kind.LOCKED;
+        assert WidgetState.classify(false, true, false, false, false, false) == WidgetState.Kind.HIDDEN;
+        assert WidgetState.classify(false, false, true, false, false, false) == WidgetState.Kind.NOT_SET_UP;
+        assert WidgetState.classify(false, false, false, true, false, false) == WidgetState.Kind.EMPTY;
+        assert WidgetState.classify(false, false, false, false, true, false) == WidgetState.Kind.OVER_TODAY;
+        assert WidgetState.classify(false, false, false, false, false, true) == WidgetState.Kind.STALE;
+        assert WidgetState.classify(false, false, false, false, false, false) == WidgetState.Kind.ON_TRACK;
+        assert "₹80 over today".equals(WidgetState.statusLabel(WidgetState.Kind.OVER_TODAY, "₹80", ""));
+        assert "Tomorrow ₹412".equals(WidgetState.footerLabel(WidgetState.Kind.OVER_TODAY, "₹412", "", ""));
+        assert "Updated 2:05 pm".equals(WidgetState.statusLabel(WidgetState.Kind.STALE, "", "2:05 pm"));
 
         System.out.println("Awareness checks passed");
     }

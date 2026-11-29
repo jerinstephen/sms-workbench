@@ -6,7 +6,8 @@ final class NotificationPolicy {
         return start == end || (start < end ? minute >= start && minute < end : minute >= start || minute < end);
     }
     static boolean allows(int level,int count,boolean merchantAlreadyAlerted) {
-        return !merchantAlreadyAlerted && count < (level == 0 ? 1 : 3);
+        int cap = level == 0 ? 1 : level == 1 ? 2 : 3;
+        return !merchantAlreadyAlerted && count < cap;
     }
     static boolean retained(long timestamp, long now) {
         return timestamp <= now && now - timestamp < 30L * 86_400_000;

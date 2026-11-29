@@ -12,7 +12,7 @@ final class PaydayWidgetGraphics {
     static final int ON_TRACK_TEXT = 0xFF7BE0A8;
     static final int AMBER_BG = 0xFF3E3219;
 
-    static Bitmap ring(Context context, float fraction, int color) {
+    static Bitmap ring(Context context, float fraction, int color, int trackColor) {
         int size = px(context, 92);
         float stroke = px(context, 8);
         var bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
@@ -22,7 +22,7 @@ final class PaydayWidgetGraphics {
         paint.setStrokeWidth(stroke);
         paint.setStrokeCap(Paint.Cap.ROUND);
         var bounds = new RectF(stroke, stroke, size - stroke, size - stroke);
-        paint.setColor(TRACK);
+        paint.setColor(trackColor);
         canvas.drawOval(bounds, paint);
         float clamped = Math.max(0f, Math.min(1f, fraction));
         if (clamped > 0f) {
@@ -30,6 +30,10 @@ final class PaydayWidgetGraphics {
             canvas.drawArc(bounds, -90f, 360f * clamped, false, paint);
         }
         return bitmap;
+    }
+
+    static Bitmap ring(Context context, float fraction, int color) {
+        return ring(context, fraction, color, TRACK);
     }
 
     static Bitmap lockedRing(Context context, int iconColor) {
@@ -78,14 +82,14 @@ final class PaydayWidgetGraphics {
         return bitmap;
     }
 
-    static Bitmap progressBar(Context context, float fraction, int color) {
+    static Bitmap progressBar(Context context, float fraction, int color, int trackColor) {
         int width = px(context, 260);
         int height = px(context, 8);
         var bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
         var canvas = new Canvas(bitmap);
         var paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         float r = height / 2f;
-        paint.setColor(TRACK);
+        paint.setColor(trackColor);
         canvas.drawRoundRect(new RectF(0, 0, width, height), r, r, paint);
         float fillW = Math.max(0f, Math.min(1f, fraction)) * width;
         if (fillW > 0f) {
@@ -93,6 +97,10 @@ final class PaydayWidgetGraphics {
             canvas.drawRoundRect(new RectF(0, 0, Math.max(height, fillW), height), r, r, paint);
         }
         return bitmap;
+    }
+
+    static Bitmap progressBar(Context context, float fraction, int color) {
+        return progressBar(context, fraction, color, TRACK);
     }
 
     static Bitmap splitBar(Context context, int upiPercent, int upiColor, int cardColor) {

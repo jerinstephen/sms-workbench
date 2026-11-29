@@ -24,5 +24,7 @@
                 <TextView android:id="@+id/cat_legend" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center_vertical" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="9sp" android:autoSizeMaxTextSize="15sp" android:autoSizeStepGranularity="1sp" android:textColor="#F0F4F2"/>
             </LinearLayout>
         </LinearLayout>
+        <TextView android:id="@+id/cat_goal_slot" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="11sp" android:maxLines="1" android:visibility="gone" android:layout_marginTop="4dp" />
+        <TextView android:id="@+id/cat_skipped_slot" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="11sp" android:maxLines="1" android:visibility="gone" android:layout_marginTop="2dp" />
     </LinearLayout>
 </LinearLayout>

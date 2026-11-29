@@ -37,24 +37,23 @@ final class WorkbenchStore {
         boolean isPaused();
     }
 
-    private static WorkbenchDatabase.ParsedSms toEntity(ParsedSmsIndex.Row r) {
-        var e = new WorkbenchDatabase.ParsedSms();
+    private static WorkbenchDatabase.TransactionRow toEntity(ParsedSmsIndex.Row r) {
+        var e = new WorkbenchDatabase.TransactionRow();
         e.fingerprint = r.fingerprint();
-        e.date = r.date();
-        e.type = r.type();
-        e.financial = r.financial();
-        e.parserVersion = r.parserVersion();
-        e.rulesVersion = r.rulesVersion();
-        e.kind = r.kind();
-        e.amountPaise = r.amountPaise();
+        e.timestamp = r.date();
+        e.amount = r.amountPaise();
+        e.direction = r.kind() == 1 ? "DEBIT" : r.kind() == 2 ? "CREDIT" : r.kind() == 3 ? "REFUND" : r.kind() == 4 ? "TRANSFER" : r.kind() == 5 ? "BILL" : "";
         e.method = r.method();
         e.bank = r.bank();
-        e.cardLast4 = r.cardLast4();
-        e.creditCard = r.creditCard();
-        e.category = r.category();
+        e.accountSuffix = r.cardLast4();
         e.merchant = r.merchant();
+        e.category = r.category();
+        e.isFinancial = r.financial();
+        e.parserVersion = r.parserVersion();
+        e.rulesVersion = r.rulesVersion();
         e.balancePaise = r.balancePaise();
         e.balanceDailyReport = r.balanceDailyReport();
+        e.creditCard = r.creditCard();
         return e;
     }
 
@@ -106,23 +105,23 @@ final class WorkbenchStore {
 
     boolean parsedIndexNeedsRebuild(DailyLedger daily, FinanceAdjustments adjusted, int messageCount) {
         int rulesVer = ParsedSmsIndex.rulesVersion(daily, adjusted);
-        return db.parts().currentParsedCount(ParsedSmsIndex.PARSER_VERSION, rulesVer) != messageCount;
+        return db.parts().currentTransactionCount(ParsedSmsIndex.PARSER_VERSION, rulesVer) != messageCount;
     }
 
     int rebuildParsedIndex(List<Ledger.Message> messages, DailyLedger daily, FinanceAdjustments adjusted, java.time.ZoneId zone) {
         int rulesVer = ParsedSmsIndex.rulesVersion(daily, adjusted);
         synchronized (LOCK) {
             db.runInTransaction(() -> {
-                db.parts().clearParsed();
-                var batch = new ArrayList<WorkbenchDatabase.ParsedSms>(250);
+                db.parts().clearTransactions();
+                var batch = new ArrayList<WorkbenchDatabase.TransactionRow>(250);
                 for (var m : messages) {
                     batch.add(toEntity(ParsedSmsIndex.parse(m, daily, adjusted, zone, ParsedSmsIndex.PARSER_VERSION, rulesVer)));
                     if (batch.size() >= 250) {
-                        db.parts().saveParsed(batch);
+                        db.parts().saveTransactions(batch);
                         batch.clear();
                     }
                 }
-                if (!batch.isEmpty()) db.parts().saveParsed(batch);
+                if (!batch.isEmpty()) db.parts().saveTransactions(batch);
                 return null;
             });
         }
@@ -349,19 +348,19 @@ final class WorkbenchStore {
         }
         for (String id : prior.keySet()) {
             db.parts().remove("sms:" + id);
-            db.parts().deleteParsed(id);
+            db.parts().deleteTransaction(id);
         }
         int rulesVer = ParsedSmsIndex.rulesVersion(null, null);
-        var parsedBatch = new ArrayList<WorkbenchDatabase.ParsedSms>();
+        var parsedBatch = new ArrayList<WorkbenchDatabase.TransactionRow>();
         for (var m : changed) {
             parsedBatch.add(toEntity(ParsedSmsIndex.parse(m, null, null, java.time.ZoneId.systemDefault(),
                 ParsedSmsIndex.PARSER_VERSION, rulesVer)));
             if (parsedBatch.size() >= 250) {
-                db.parts().saveParsed(parsedBatch);
+                db.parts().saveTransactions(parsedBatch);
                 parsedBatch.clear();
             }
         }
-        if (!parsedBatch.isEmpty()) db.parts().saveParsed(parsedBatch);
+        if (!parsedBatch.isEmpty()) db.parts().saveTransactions(parsedBatch);
         db.put("sms-index", bytes.toByteArray());
         if (old == null || !old.deleted().equals(next.deleted()))
             db.put("sms-deleted", Archive.encode(new Archive.State(Collections.emptyList(),next.deleted())));

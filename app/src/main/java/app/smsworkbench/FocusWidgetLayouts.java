@@ -27,7 +27,13 @@ final class FocusWidgetLayouts {
     static void daily(Context context, AppWidgetManager manager, int[] ids, PendingIntent click,
             DailyWidgetTotals methods, WidgetSpendingInsights insights, LocalDate day, ExpenseForecast forecast, int status) {
         boolean active = status == 0 && methods != null && insights != null;
+        var tokens = WidgetTheme.tokens(context);
         var summary = base(context, R.layout.daily_spending_widget, click, active, status);
+        WidgetTheme.applySurface(context, summary, tokens);
+        summary.setTextColor(R.id.focus_amount, tokens.ink());
+        summary.setTextColor(R.id.daily_yesterday, tokens.ink());
+        summary.setTextColor(R.id.daily_methods, tokens.muted());
+        summary.setViewVisibility(R.id.daily_streak_slot, View.GONE);
         float density = context.getResources().getDisplayMetrics().density;
         int horizontal = Math.round(14 * density);
         int vertical = Math.round(8 * density);
@@ -94,7 +100,13 @@ final class FocusWidgetLayouts {
     static void cards(Context context, AppWidgetManager manager, int[] ids, PendingIntent click,
             LocalDate today, CardWidgetSummary cards, CardComparison forecast, int status) {
         boolean active = status == 0 && cards != null && cards.cards() > 0;
+        var tokens = WidgetTheme.tokens(context);
         var summary = base(context, R.layout.credit_card_widget_initial, click, active, status);
+        WidgetTheme.applySurface(context, summary, tokens);
+        summary.setTextColor(R.id.focus_amount, tokens.ink());
+        summary.setTextColor(R.id.daily_methods, tokens.muted());
+        summary.setTextColor(R.id.daily_yesterday, tokens.ink());
+        summary.setTextColor(R.id.daily_change, tokens.muted());
         if (active) {
             String dueLabel = cards.remaining() == null ? "Payment due unavailable"
                 : cards.rawBill() && !cards.quoted() ? "Latest bill amount" : "Estimated payment due";

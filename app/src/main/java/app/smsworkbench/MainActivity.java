@@ -154,8 +154,16 @@ public final class MainActivity extends GateActivity {
         render();
         freshnessState = "updating";
         run("Loading Inbox...", () -> {
+            long t0 = System.nanoTime();
             store = new WorkbenchStore(this);
-            return new InboxData(store.read());
+            var data = store.read();
+            long t1 = System.nanoTime();
+            var inboxData = new InboxData(data);
+            long t2 = System.nanoTime();
+            android.util.Log.i("SmsWorkbenchPerf", String.format(Locale.ENGLISH,
+                "startup_read=%.1fms inbox_data=%.1fms messages=%d",
+                (t1 - t0) / 1e6, (t2 - t1) / 1e6, inboxData.items.size()));
+            return inboxData;
         }, result -> {
             setInbox(result);
             archiveReady = true;
@@ -216,6 +224,10 @@ public final class MainActivity extends GateActivity {
                 || !"notice".equals(uri.getHost()) || uri.getPathSegments().size()!=2) return;
         intent.setData(null);
         var path=uri.getPathSegments();
+        if ("pledge".equals(path.get(0))) {
+            whenUnlocked(() -> openPledgeDialog(path.get(1)));
+            return;
+        }
         String suggestedCategory=uri.getQueryParameter("category");
         whenUnlocked(() -> run(() -> new InboxData(canReadSms()?store.syncNewSms():store.read()), data -> {
             setInbox(data);
@@ -2343,8 +2355,14 @@ public final class MainActivity extends GateActivity {
         var panel = column();
         text(panel, "UPI left today: " + money(split.upi().left()) + " of " + money(split.upi().dayBudget()), 15, INK, true);
         text(panel, split.card().cardLabel() + " left today: " + money(split.card().left()) + " of " + money(split.card().dayBudget()), 15, INK, true);
+        long skippedPaise = WaitListStore.skippedTotalPaise(this);
+        if (skippedPaise > 0) {
+            text(panel, "Skipped so far: " + Trip.money(skippedPaise), 13, theme.income(), true);
+        }
+        var itemInput = planInput(panel, "Item name (optional)", "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         var amountInput = planInput(panel, "Planned purchase ₹", "", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         var preview = text(panel, "Enter an amount to check if it fits today's UPI or card allowance.", 13, MUTED, false);
+        long pauseLimit = new NotificationPreferences(this).bigSpendPausePaise();
         amountInput.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
@@ -2359,14 +2377,50 @@ public final class MainActivity extends GateActivity {
                     : "UPI: " + money(upiAfter.abs()) + " over today";
                 String cardLine = cardAfter.signum() >= 0 ? "Card: fits today (" + money(cardAfter) + " left)"
                     : "Card: " + money(cardAfter.abs()) + " over today";
-                preview.setText(upiLine + "\n" + cardLine);
+                String pauseNote = pauseLimit > 0 && CategorySplit.paise(amt) >= pauseLimit
+                    ? "\nAbove your " + Trip.money(pauseLimit) + " pause threshold — consider waiting 24 hours." : "";
+                preview.setText(upiLine + "\n" + cardLine + pauseNote);
             }
             @Override public void afterTextChanged(Editable s) {}
         });
-        new AlertDialog.Builder(dialogContext())
+        var dlg = new AlertDialog.Builder(dialogContext())
             .setTitle("Check Before You Buy")
             .setView(panel)
+            .setNeutralButton("Wait before buying", null)
             .setPositiveButton("Close", null)
+            .show();
+        dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
+            BigDecimal amt = PaydayPlan.amount(amountInput.getText().toString().trim());
+            if (amt.signum() <= 0) {
+                toast("Enter an amount to add to your 24-hour wait list.");
+                return;
+            }
+            WaitListStore.add(this, itemInput.getText().toString(), CategorySplit.paise(amt), System.currentTimeMillis());
+            dlg.dismiss();
+            toast("Added to 24-hour wait list. We will check in tomorrow.");
+        });
+    }
+
+    private void openPledgeDialog(String category) {
+        var period = YearMonth.now(zone);
+        long budget = daily.budget(period, category);
+        BigDecimal spent = spendingByMonth.getOrDefault(period, Collections.emptyMap()).getOrDefault(category, BigDecimal.ZERO);
+        BigDecimal remaining = budget > 0 ? CategorySplit.rupees(budget).subtract(spent).max(BigDecimal.ZERO) : BigDecimal.ZERO;
+        var daysLeft = Math.max(1L, period.lengthOfMonth() - LocalDate.now(zone).getDayOfMonth() + 1L);
+        var weekCap = remaining.multiply(BigDecimal.valueOf(Math.min(7L, daysLeft)))
+            .divide(BigDecimal.valueOf(daysLeft), 0, java.math.RoundingMode.DOWN);
+        String name = daily.displayName(category);
+        var panel = column();
+        text(panel, name + " is nearing its monthly budget.", 14, MUTED, false);
+        text(panel, "Hold the rest of this week to " + money(weekCap), 18, INK, true);
+        new AlertDialog.Builder(dialogContext())
+            .setTitle("Weekly budget pledge")
+            .setView(panel)
+            .setNegativeButton("Not now", null)
+            .setPositiveButton("Accept", (d, w) -> {
+                saveDaily(state -> state.with("pledge:" + category + ":" + period, weekCap.toPlainString()),
+                    () -> toast("Pledge saved for " + name + "."));
+            })
             .show();
     }
 
@@ -3203,6 +3257,27 @@ public final class MainActivity extends GateActivity {
                 .setSingleChoiceItems(levels,mindfulness.level(),(dialog,which) -> {
                     mindfulness.level(which); dialog.dismiss(); render();
                 }).setNegativeButton("Close",null).show());
+        int[] thresholds = {75, 80, 85, 90};
+        String[] thresholdLabels = {"75%", "80%", "85%", "90%"};
+        button(notifications, "Budget alert threshold · " + mindfulness.budgetThreshold() + "%", () ->
+            new AlertDialog.Builder(dialogContext()).setTitle("Budget alert threshold")
+                .setItems(thresholdLabels, (dialog, which) -> {
+                    mindfulness.budgetThreshold(thresholds[which]); render();
+                }).setNegativeButton("Close", null).show());
+        long pausePaise = mindfulness.bigSpendPausePaise();
+        button(notifications, "Big-spend pause · " + (pausePaise > 0 ? Trip.money(pausePaise) : "Off"), () -> {
+            var input = new EditText(dialogContext());
+            input.setInputType(InputType.TYPE_CLASS_NUMBER);
+            if (pausePaise > 0) input.setText(Long.toString(pausePaise / 100));
+            new AlertDialog.Builder(dialogContext()).setTitle("Pause before a big spend (₹)")
+                .setMessage("Show a brief pause inside Check Before You Buy and Add Expense for amounts at or above this limit. Leave blank or 0 to turn off.")
+                .setView(input).setNegativeButton("Cancel", null)
+                .setPositiveButton("Save", (d, w) -> {
+                    BigDecimal val = PaydayPlan.amount(input.getText().toString().trim());
+                    mindfulness.bigSpendPausePaise(val.signum() > 0 ? CategorySplit.paise(val) : 0L);
+                    render();
+                }).show();
+        });
         text(notifications, "Gentle allows one smart alert a day. Balanced and Strict allow up to three and can show spending in days and work hours.", 14, MUTED, false);
         featureSwitch(notifications, "Days and work hours on expanded alerts", "comparison", true);
         featureSwitch(notifications, "Bill reminders", "reminders", FinanceAlerts.optedIn(this,false));
@@ -4961,9 +5036,11 @@ public final class MainActivity extends GateActivity {
             this.deleted = state.deleted();
             this.adjusted = adjusted;
             this.finance = finance;
+            long t0 = System.nanoTime();
             var financialItems = store != null
                 ? store.financialMessages(items, finance, adjusted, zone)
                 : ParsedSmsIndex.filterFinancial(items);
+            long t1 = System.nanoTime();
             this.totals = new TreeMap<>();
             for (var m : financialItems) {
                 var parts = finance.allocations(adjusted,m);
@@ -4972,10 +5049,19 @@ public final class MainActivity extends GateActivity {
                 var buckets = totals.computeIfAbsent(period,k -> new HashMap<>());
                 parts.forEach((k,v) -> buckets.merge(k,v,BigDecimal::add));
             }
+            long t2 = System.nanoTime();
             this.analytics = MonthAnalytics.index(financialItems, zone, adjusted);
+            long t3 = System.nanoTime();
             this.balances = BankBalances.history(financialItems, zone);
+            long t4 = System.nanoTime();
             this.plan = PaydayPlan.today(finance,financialItems,adjusted,LocalDate.now(zone),zone,balances);
+            long t5 = System.nanoTime();
             this.cards = CardAccounts.index(financialItems, zone, adjusted);
+            long t6 = System.nanoTime();
+            android.util.Log.i("SmsWorkbenchPerf", String.format(Locale.ENGLISH,
+                "phases_ms financial=%d/%d filter=%.1f totals=%.1f analytics=%.1f balances=%.1f payday=%.1f cards=%.1f",
+                financialItems.size(), items.size(),
+                (t1 - t0) / 1e6, (t2 - t1) / 1e6, (t3 - t2) / 1e6, (t4 - t3) / 1e6, (t5 - t4) / 1e6, (t6 - t5) / 1e6));
         }
     }
 

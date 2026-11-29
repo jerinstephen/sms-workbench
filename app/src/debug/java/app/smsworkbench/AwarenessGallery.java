@@ -11,6 +11,7 @@ import java.math.BigDecimal;
 /** Debug fixtures only. This activity never opens the inbox or posts a notification. */
 public final class AwarenessGallery extends Activity {
     private String mode = "dark";
+    private ThemePalette palette = ThemePalette.ROSE;
     private boolean empty, large;
     @Override public void onCreate(Bundle state) { super.onCreate(state); draw(); }
 
@@ -18,7 +19,6 @@ public final class AwarenessGallery extends Activity {
         var config = new Configuration(getResources().getConfiguration());
         config.fontScale = large ? 2f : 1f;
         Context context = createConfigurationContext(config);
-        var palette = ThemePalette.ROSE;
         var theme = ThemeTokens.resolve(palette,mode,false,palette.primary,palette.secondary);
         var scroll = new ScrollView(context);
         scroll.setBackgroundColor(theme.background());
@@ -29,6 +29,9 @@ public final class AwarenessGallery extends Activity {
         scroll.addView(page); setContentView(scroll);
         AwarenessCards.line(page,"Spending awareness gallery",24,theme.ink(),true);
         for (String value : new String[]{"light","dark","amoled"}) control(page,value,()->{mode=value;draw();});
+        for (var p : ThemePalette.values()) {
+            control(page, "Palette: " + p.name(), () -> { palette = p; draw(); });
+        }
         control(page,empty?"Show sample data":"Show empty states",()->{empty=!empty;draw();});
         control(page,large?"Use standard text":"Use 200% text",()->{large=!large;draw();});
         var hero=card(page,theme.hero(),padding);
@@ -56,6 +59,28 @@ public final class AwarenessGallery extends Activity {
         var settings=card(page,theme.surface(),padding);
         AwarenessCards.line(settings,"Mindful spending level",20,theme.ink(),true);
         AwarenessCards.line(settings,"Gentle · Balanced · Strict",16,theme.accent(),true);
+
+        var widgets = card(page, theme.surface(), padding);
+        AwarenessCards.line(widgets, "Widget states (" + palette.name() + " · " + mode + ")", 20, theme.ink(), true);
+        int track = WidgetTheme.trackColor(theme);
+        int amber = WidgetTheme.amberText(theme);
+        String[][] states = {
+            {"UPI Safe to Spend · On track", "₹120 left today of ₹420 · Payday in 10 days"},
+            {"Card Safe to Spend · Due in 8d", "₹200 left today of ₹200 · Cycle spend ₹6,250"},
+            {"Combined 4x1 · Split", "₹620 a day · UPI ₹420 · Card ₹200"},
+            {"Over today (Amber)", "₹0 of ₹420 · " + WidgetState.statusLabel(WidgetState.Kind.OVER_TODAY, "₹80", "") + " · " + WidgetState.footerLabel(WidgetState.Kind.OVER_TODAY, "₹412", "", "")},
+            {"PIN locked", WidgetState.statusLabel(WidgetState.Kind.LOCKED, "", "")},
+            {"Not set up", WidgetState.statusLabel(WidgetState.Kind.NOT_SET_UP, "", "") + " · " + WidgetState.footerLabel(WidgetState.Kind.NOT_SET_UP, "", "", "")},
+            {"Stale", WidgetState.statusLabel(WidgetState.Kind.STALE, "", "2:05 pm")},
+            {"Daily / Credit Cards / Monthly / Outlook", "Synced with " + palette.name() + " theme tokens"}
+        };
+        for (int i = 0; i < states.length; i++) {
+            AwarenessCards.line(widgets, states[i][0], 15, i == 3 ? amber : theme.ink(), true);
+            AwarenessCards.line(widgets, states[i][1], 13, theme.muted(), false);
+            var bar = new ImageView(context);
+            bar.setImageBitmap(PaydayWidgetGraphics.progressBar(context, i == 3 ? 1f : 0.65f, i == 3 ? amber : theme.accent(), track));
+            widgets.addView(bar, new LinearLayout.LayoutParams(-1, padding / 2));
+        }
     }
     private LinearLayout card(LinearLayout parent,int color,int padding) {
         var child=new LinearLayout(parent.getContext()); child.setOrientation(LinearLayout.VERTICAL);

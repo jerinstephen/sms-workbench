@@ -17,7 +17,15 @@ public final class MonthlyOutlookWidget extends SpendingWidget {
 
     static void show(Context context, AppWidgetManager manager, int[] ids, PendingIntent open, LocalDate day,
             MonthlyOutlook data, int privacy) {
+        var tokens = WidgetTheme.tokens(context);
         var views = new RemoteViews(context.getPackageName(), R.layout.monthly_outlook_widget);
+        WidgetTheme.applySurface(context, views, tokens);
+        views.setTextColor(R.id.focus_status, tokens.ink());
+        views.setTextColor(R.id.outlook_title, tokens.ink());
+        views.setTextColor(R.id.outlook_result_label, tokens.muted());
+        views.setTextColor(R.id.outlook_caption, tokens.muted());
+        views.setViewVisibility(R.id.outlook_goal_slot, View.GONE);
+        views.setViewVisibility(R.id.outlook_skipped_slot, View.GONE);
         views.setOnClickPendingIntent(R.id.widget_root, open);
         boolean active = data != null && day != null && privacy == 0;
         views.setViewVisibility(R.id.focus_content, active ? View.VISIBLE : View.GONE);

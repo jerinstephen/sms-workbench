@@ -14,7 +14,15 @@ import java.time.format.DateTimeFormatter;
 public final class CategoryBudgetWidget extends SpendingWidget {
     static void show(Context ctx, AppWidgetManager manager, int[] ids, PendingIntent open,
             LocalDate day, WidgetSpendingInsights data, BigDecimal income, int privacy) {
+        var tokens = WidgetTheme.tokens(ctx);
         var base = new RemoteViews(ctx.getPackageName(), R.layout.category_budget_widget);
+        WidgetTheme.applySurface(ctx, base, tokens);
+        base.setTextColor(R.id.focus_status, tokens.ink());
+        base.setTextColor(R.id.cat_title, tokens.muted());
+        base.setTextColor(R.id.income_prompt, tokens.ink());
+        base.setTextColor(R.id.cat_legend, tokens.ink());
+        base.setViewVisibility(R.id.cat_goal_slot, View.GONE);
+        base.setViewVisibility(R.id.cat_skipped_slot, View.GONE);
         base.setOnClickPendingIntent(R.id.widget_root, open);
         if (privacy != 0 || data == null || day == null) {
             base.setTextViewText(R.id.focus_status, ctx.getString(privacy == 0 ? R.string.widget_unavailable : privacy));

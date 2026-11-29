@@ -640,9 +640,10 @@ public final class TripActivity extends GateActivity {
         var builder = new AlertDialog.Builder(dialogContext()).setTitle(existing == null ? "Add expense" : "Edit expense")
             .setView(scrollForm(fields)).setNegativeButton("Cancel", null).setPositiveButton("Save", null);
         if (existing != null && trip.reconciliation().refundAmount(existing.id()) == 0) builder.setNeutralButton("Remove", null);
+        else if (existing == null) builder.setNeutralButton("Wait before buying", null);
         var dialog = builder.show();
         expandDialog(dialog);
-        if (dialog.getButton(AlertDialog.BUTTON_NEUTRAL) != null) dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(view ->
+        if (existing != null && dialog.getButton(AlertDialog.BUTTON_NEUTRAL) != null) dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(view ->
             new AlertDialog.Builder(dialogContext()).setTitle("Remove expense?")
                 .setMessage(existing.vendor() + " · " + Trip.money(existing.amount()))
                 .setNegativeButton("Cancel", null)
@@ -650,6 +651,17 @@ public final class TripActivity extends GateActivity {
                     dialog.dismiss();
                     render(true);
                 })).show());
+        else if (existing == null && dialog.getButton(AlertDialog.BUTTON_NEUTRAL) != null) dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(view -> {
+            String raw = amount.getText().toString().trim();
+            if (!raw.matches("[0-9]{1,17}(?:[.][0-9]{1,2})?")) {
+                status.setText("Enter an amount before adding to your 24-hour wait list.");
+                return;
+            }
+            long paise = CategorySplit.paise(new BigDecimal(raw));
+            WaitListStore.add(this, vendor.getText().toString(), paise, System.currentTimeMillis());
+            dialog.dismiss();
+            toast("Added to 24-hour wait list.");
+        });
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             try {
                 String raw = amount.getText().toString().trim();
@@ -672,18 +684,36 @@ public final class TripActivity extends GateActivity {
                     ? existing.time() : timestamp[0].toInstant(offsets.get(0));
                 var selected = Trip.Method.values()[method.getSelectedItemPosition()];
                 String name = vendor.getText().toString();
-                var expense = existing == null ? Trip.ManualExpense.create(name, paise, instant, selected)
-                    : new Trip.ManualExpense(existing.id(), name, paise, instant, selected);
-                var updated = trip.saveManual(expense);
-                var choice = updated.choice(expense.entry());
-                updated = updated.choose(expense.entry(),new Trip.Choice(choice.excluded(),choice.method(),trip.travelers().get(paidBy.getSelectedItemPosition()),choice.participants(),choice.custom(),choice.percentage()));
-                var extras = updated.extras().exchange(expense.id(), converted).category(expense.id(), selectedCategory(category));
-                save(updated.withExtras(extras), () -> {
-                    dialog.dismiss();
-                    filter = null;
-                    expanded.add(trip.day(expense.entry()));
-                    render(true);
-                });
+                long pauseLimit = new NotificationPreferences(this).bigSpendPausePaise();
+                Runnable commitSave = () -> {
+                    var expense = existing == null ? Trip.ManualExpense.create(name, paise, instant, selected)
+                        : new Trip.ManualExpense(existing.id(), name, paise, instant, selected);
+                    var updated = trip.saveManual(expense);
+                    var choice = updated.choice(expense.entry());
+                    updated = updated.choose(expense.entry(),new Trip.Choice(choice.excluded(),choice.method(),trip.travelers().get(paidBy.getSelectedItemPosition()),choice.participants(),choice.custom(),choice.percentage()));
+                    var extras = updated.extras().exchange(expense.id(), converted).category(expense.id(), selectedCategory(category));
+                    save(updated.withExtras(extras), () -> {
+                        dialog.dismiss();
+                        filter = null;
+                        expanded.add(trip.day(expense.entry()));
+                        render(true);
+                    });
+                };
+                if (existing == null && pauseLimit > 0 && paise >= pauseLimit) {
+                    new AlertDialog.Builder(dialogContext())
+                        .setTitle("Pause before a big spend")
+                        .setMessage(Trip.money(paise) + " is above your " + Trip.money(pauseLimit) + " pause threshold.")
+                        .setNegativeButton("Cancel", null)
+                        .setNeutralButton("Wait 24h", (d, w) -> {
+                            WaitListStore.add(this, name, paise, System.currentTimeMillis());
+                            dialog.dismiss();
+                            toast("Added to 24-hour wait list.");
+                        })
+                        .setPositiveButton("Save anyway", (d, w) -> commitSave.run())
+                        .show();
+                    return;
+                }
+                commitSave.run();
             } catch (ArithmeticException | IllegalArgumentException | java.time.DateTimeException error) {
                 status.setText(error instanceof ArithmeticException ? "The amount is too large." : error.getMessage());
             }

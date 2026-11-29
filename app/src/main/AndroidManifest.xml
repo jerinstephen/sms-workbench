@@ -86,6 +86,7 @@
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/credit_card_widget_info" />
         </receiver>
         <receiver android:name="app.smsworkbench.BillNotifier" android:exported="false" />
+        <receiver android:name="app.smsworkbench.WaitListReceiver" android:exported="false" />
         <activity android:name="app.smsworkbench.AlertsActivity" android:exported="false" />
         <activity android:name="app.smsworkbench.TripActivity" android:exported="false"
             android:theme="@style/TripTheme" android:windowSoftInputMode="adjustResize"

@@ -34,5 +34,7 @@
             <TextView android:id="@+id/outlook_commitments" android:layout_width="match_parent" android:layout_height="wrap_content" android:includeFontPadding="false" android:textSize="11sp" android:textColor="#D1D1D4"/>
             <TextView android:id="@+id/outlook_note" android:layout_width="match_parent" android:layout_height="wrap_content" android:includeFontPadding="false" android:textSize="11sp" android:textColor="#D1D1D4"/>
         </LinearLayout>
+        <TextView android:id="@+id/outlook_goal_slot" android:layout_width="match_parent" android:layout_height="wrap_content" android:includeFontPadding="false" android:textSize="11sp" android:visibility="gone" android:layout_marginTop="4dp"/>
+        <TextView android:id="@+id/outlook_skipped_slot" android:layout_width="match_parent" android:layout_height="wrap_content" android:includeFontPadding="false" android:textSize="11sp" android:visibility="gone" android:layout_marginTop="2dp"/>
     </LinearLayout>
 </LinearLayout>

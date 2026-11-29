@@ -27,5 +27,6 @@
             <TextView android:layout_width="match_parent" android:layout_height="0dp" android:id="@+id/daily_history" android:text="Forecast needs 14 days of history with spending on at least 3 days." android:maxLines="3" android:gravity="start|center_vertical" android:includeFontPadding="false" android:textColor="#C4C8CA" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="9sp" android:autoSizeMaxTextSize="13sp" android:autoSizeStepGranularity="1sp" android:visibility="gone" android:layout_weight="1" />
             <TextView android:layout_width="match_parent" android:layout_height="21dp" android:id="@+id/daily_average" android:text="" android:maxLines="1" android:gravity="start|center_vertical" android:includeFontPadding="false" android:textColor="#C4C8CA" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="9sp" android:autoSizeMaxTextSize="14sp" android:autoSizeStepGranularity="1sp" android:layout_marginTop="4dp" />
         </LinearLayout>
+        <TextView android:id="@+id/daily_streak_slot" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:textSize="11sp" android:visibility="gone" android:layout_marginTop="4dp" />
     </LinearLayout>
 </LinearLayout>

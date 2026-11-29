@@ -45,11 +45,12 @@ final class SmartAlerts {
             var adjustments = data.adjustments();
             for (var message : messages) if (YearMonth.from(Instant.ofEpochMilli(message.date).atZone(zone)).equals(YearMonth.from(today)))
                 data.daily().allocations(adjustments, message).forEach((category, amount) -> monthly.merge(category, amount, BigDecimal::add));
+            int threshold = prefs.budgetThreshold();
             monthly.forEach((category, spent) -> {
                 long budget = data.daily().budget(YearMonth.from(today), category);
-                if (budget <= 0 || spent.multiply(BigDecimal.valueOf(100)).compareTo(BigDecimal.valueOf(budget, 2).multiply(BigDecimal.valueOf(85))) < 0) return;
+                if (budget <= 0 || spent.multiply(BigDecimal.valueOf(100)).compareTo(BigDecimal.valueOf(budget, 2).multiply(BigDecimal.valueOf(threshold))) < 0) return;
                 long percent = spent.multiply(BigDecimal.valueOf(100)).divide(BigDecimal.valueOf(budget, 2), 0, java.math.RoundingMode.DOWN).longValue();
-                emit(c, "budget:" + category + ":" + YearMonth.from(today), "Smart", data.daily().displayName(category) + " is at " + percent + "% of budget", "Monthly total based on SMS detected", "", "");
+                emit(c, "budget:" + category + ":" + YearMonth.from(today), "Smart", data.daily().displayName(category) + " is at " + percent + "% of budget", "Monthly total based on SMS detected", "pledge:" + category, "");
             });
             // A debit is unusual only relative to at least five earlier recognized purchases.
             var recent = messages.stream().filter(m -> m.date >= System.currentTimeMillis()-86_400_000L && m.date <= System.currentTimeMillis())
@@ -112,6 +113,7 @@ final class SmartAlerts {
         if (manager.getNotificationChannel(channel).getImportance()==NotificationManager.IMPORTANCE_NONE) return false;
         Intent open;
         if ("Trips".equals(type)) open = new Intent(c, TripActivity.class).putExtra("trip",target.replace("trip:",""));
+        else if (target.startsWith("pledge:")) open = new Intent(c, MainActivity.class).setAction(FinanceAlerts.OPEN_SPENDING).setData(android.net.Uri.parse("workbench://notice/pledge/" + android.net.Uri.encode(target.substring(7))));
         else if (!target.isEmpty()) open = new Intent(c, MainActivity.class).setAction(FinanceAlerts.OPEN_SPENDING).setData(android.net.Uri.parse("workbench://notice/details/" + target));
         else open = new Intent(c, AlertsActivity.class);
         var pending = PendingIntent.getActivity(c, id.hashCode(), open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
