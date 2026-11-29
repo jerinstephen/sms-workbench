@@ -25,6 +25,22 @@ final class SmartAlerts {
         var zone = ZoneId.systemDefault(); var today = LocalDate.now(zone);
         var messages = data.inbox().messages();
         if (prefs.enabled("Smart")) {
+            if (prefs.feature("shortfall",true)) {
+                var balances=BankBalances.history(messages,zone);
+                if (!balances.isEmpty()) {
+                    var available=PaydayPlan.balanceOf(balances);
+                    for (var sms:messages) {
+                        var bill=DueReminder.from(sms,data.daily());
+                        if (bill==null || bill.closed(data.daily()) || data.daily().on("notified",bill.id())) continue;
+                        long days=java.time.temporal.ChronoUnit.DAYS.between(today,bill.at().toLocalDate());
+                        if (days<0 || days>7) continue;
+                        var gap=DueReminder.shortfall(bill.paise(),available);
+                        if (gap.signum()>0) emit(c,"shortfall:"+bill.id(),"Smart",
+                            Trip.money(CategorySplit.paise(gap))+" short for a bill due "+bill.at().toLocalDate(),
+                            "Estimated available balance based on SMS detected",sms.fingerprint(),DailyLedger.vendor(sms));
+                    }
+                }
+            }
             var monthly = new HashMap<String, BigDecimal>();
             var adjustments = data.adjustments();
             for (var message : messages) if (YearMonth.from(Instant.ofEpochMilli(message.date).atZone(zone)).equals(YearMonth.from(today)))
@@ -58,11 +74,12 @@ final class SmartAlerts {
             }
         }
         if (prefs.enabled("Weekly") && today.getDayOfWeek() == DayOfWeek.SUNDAY && LocalTime.now().getHour() >= 9) {
+            var adjusted = data.adjustments();
             BigDecimal spend = BigDecimal.ZERO; int count = 0;
             long start = today.minusDays(6).atStartOfDay(zone).toInstant().toEpochMilli();
             long end = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli();
             for (var message : messages) if (message.date >= start && message.date < end) {
-                var amount = data.adjustments().expense(message);
+                var amount = adjusted.expense(message);
                 if (amount != null) { spend = spend.add(amount); count++; }
             }
             emit(c, "weekly:" + today, "Weekly", "Weekly recap · " + NotificationFactory.money(spend), count + " expenses this week based on SMS detected", "", "");
@@ -90,7 +107,7 @@ final class SmartAlerts {
         String channel="mindful_"+kind;
         var manager=c.getSystemService(NotificationManager.class);
         String label=switch(kind) { case "budget" -> "Category budgets"; case "unusual" -> "Unusual debits";
-            case "trip" -> "Trip expenses"; default -> "Weekly recap"; };
+            case "shortfall" -> "Bill and EMI shortfalls"; case "trip" -> "Trip expenses"; default -> "Weekly recap"; };
         manager.createNotificationChannel(new NotificationChannel(channel,label,NotificationManager.IMPORTANCE_DEFAULT));
         if (manager.getNotificationChannel(channel).getImportance()==NotificationManager.IMPORTANCE_NONE) return false;
         Intent open;

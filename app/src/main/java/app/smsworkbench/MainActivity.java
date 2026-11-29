@@ -2796,7 +2796,7 @@ public final class MainActivity extends GateActivity {
         text(notifications, "Gentle allows one smart alert a day. Balanced and Strict allow up to three and can show spending in days and work hours.", 14, MUTED, false);
         featureSwitch(notifications, "Days and work hours on expanded alerts", "comparison", true);
         featureSwitch(notifications, "Bill reminders", "reminders", FinanceAlerts.optedIn(this,false));
-        featureSwitch(notifications, "Balance shortfall on bill reminders", "shortfall", true);
+        featureSwitch(notifications, "Bill and EMI shortfall alerts", "shortfall", true);
         featureSwitch(notifications, "Bulk category review", "review", true);
         featureSwitch(notifications, "Offer to learn repeated categories", "learn", true);
         featureSwitch(notifications, "Styled transaction and OTP cards", "cards", true);

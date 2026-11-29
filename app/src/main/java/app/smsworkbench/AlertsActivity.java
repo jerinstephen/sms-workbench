@@ -102,6 +102,7 @@ public final class AlertsActivity extends GateActivity {
         if (!BuildConfig.FINANCE_ONLY && BuildConfig.PHONE_SMS) toggle(types, "OTP", "Unlock to copy a verification code", FinanceAlerts.optedIn(this, true), enabled -> enable("OTP", enabled));
         toggle(types, "Smart alerts", "Budget and unusual debit alerts", preferences.enabled("Smart"), enabled -> enable("Smart", enabled));
         if (preferences.enabled("Smart")) {
+            toggle(types,"Bill and EMI shortfalls","When the estimated balance is below the upcoming payment",preferences.feature("shortfall",true),v -> preferences.featureSet("shortfall",v));
             toggle(types,"Category budgets","Monthly budget usage based on SMS detected",preferences.feature("budget",true),v -> preferences.featureSet("budget",v));
             toggle(types,"Unusual debits","Compares with recent purchases",preferences.feature("unusual",true),v -> preferences.featureSet("unusual",v));
         }
