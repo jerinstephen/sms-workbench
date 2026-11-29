@@ -100,7 +100,11 @@ public final class AlertsActivity extends GateActivity {
         var types = card(page);
         if (BuildConfig.PHONE_SMS) toggle(types, "Transactions", "Every recognized bank or card SMS", FinanceAlerts.optedIn(this, false), enabled -> enable("Money", enabled));
         if (!BuildConfig.FINANCE_ONLY && BuildConfig.PHONE_SMS) toggle(types, "OTP", "Copy button, code hidden until unlocked", FinanceAlerts.optedIn(this, true), enabled -> enable("OTP", enabled));
-        toggle(types, "Smart alerts", "Bills, budgets, unusual debits · Max 3 a day", preferences.enabled("Smart"), enabled -> enable("Smart", enabled));
+        toggle(types, "Smart alerts", "Budget and unusual debit alerts", preferences.enabled("Smart"), enabled -> enable("Smart", enabled));
+        if (preferences.enabled("Smart")) {
+            toggle(types,"Category budgets","Monthly budget usage based on SMS detected",preferences.feature("budget",true),v -> preferences.featureSet("budget",v));
+            toggle(types,"Unusual debits","Compares with recent purchases",preferences.feature("unusual",true),v -> preferences.featureSet("unusual",v));
+        }
         toggle(types, "Trips", "Prompts for expenses within active trip dates", preferences.enabled("Trips"), enabled -> enable("Trips", enabled));
         toggle(types, "Weekly recap", "Sunday from 9 am · Android may delay delivery", preferences.enabled("Weekly"), enabled -> enable("Weekly", enabled));
         text(page, "Lock screen", 13, colors.muted(), true);

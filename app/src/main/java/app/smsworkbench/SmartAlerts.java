@@ -33,7 +33,7 @@ final class SmartAlerts {
                 long budget = data.daily().budget(YearMonth.from(today), category);
                 if (budget <= 0 || spent.multiply(BigDecimal.valueOf(100)).compareTo(BigDecimal.valueOf(budget, 2).multiply(BigDecimal.valueOf(85))) < 0) return;
                 long percent = spent.multiply(BigDecimal.valueOf(100)).divide(BigDecimal.valueOf(budget, 2), 0, java.math.RoundingMode.DOWN).longValue();
-                emit(c, "budget:" + category + ":" + YearMonth.from(today), "Smart", data.daily().displayName(category) + " is at " + percent + "% of budget", "Review your monthly budget", "");
+                emit(c, "budget:" + category + ":" + YearMonth.from(today), "Smart", data.daily().displayName(category) + " is at " + percent + "% of budget", "Monthly total based on SMS detected", "", "");
             });
             // A debit is unusual only relative to at least five earlier recognized purchases.
             var recent = messages.stream().filter(m -> m.date >= System.currentTimeMillis()-86_400_000L && m.date <= System.currentTimeMillis())
@@ -47,14 +47,14 @@ final class SmartAlerts {
                     && m.transaction() != null && m.transaction().kind == FinanceSms.Kind.EXPENSE).map(m -> m.transaction().amount).sorted().collect(java.util.stream.Collectors.toList());
                 if (prior.size() < 5 || tx.amount.compareTo(new BigDecimal("1000")) < 0 || tx.amount.compareTo(prior.get(prior.size()/2).multiply(BigDecimal.valueOf(3))) < 0) continue;
                 emit(c, "unusual:" + message.fingerprint(), "Smart", "Unusual debit · −" + NotificationFactory.money(tx.amount),
-                    "Larger than your recent purchases · Tap to review", message.fingerprint());
+                    "Based on SMS detected · Tap to review", message.fingerprint(), CategoryReview.merchant(message.body));
             }
         }
         if (prefs.enabled("Trips")) for (var trip : data.trips()) {
             if (today.isBefore(trip.from()) || today.isAfter(trip.through())) continue;
             for (var entry : trip.scan(messages).entries()) {
                 if (entry.isManual() || trip.choices().containsKey(entry.id()) || !trip.day(entry).equals(today)) continue;
-                emit(c, "trip:" + trip.id() + ":" + entry.id(), "Trips", trip.name() + " · " + Trip.money(entry.amount()) + " at " + entry.display(), "Review this expense for your trip", "trip:"+trip.id());
+                emit(c, "trip:" + trip.id() + ":" + entry.id(), "Trips", trip.name() + " · " + Trip.money(entry.amount()) + " at " + entry.reportName(), "Review this expense for your trip", "trip:"+trip.id(), CategoryReview.merchant(entry.sms()));
             }
         }
         if (prefs.enabled("Weekly") && today.getDayOfWeek() == DayOfWeek.SUNDAY && LocalTime.now().getHour() >= 9) {
@@ -65,44 +65,53 @@ final class SmartAlerts {
                 var amount = data.adjustments().expense(message);
                 if (amount != null) { spend = spend.add(amount); count++; }
             }
-            emit(c, "weekly:" + today, "Weekly", "Weekly recap · " + NotificationFactory.money(spend), count + " recognized expenses this week · Tap to review", "");
+            emit(c, "weekly:" + today, "Weekly", "Weekly recap · " + NotificationFactory.money(spend), count + " expenses this week based on SMS detected", "", "");
         }
     }
-    private static synchronized void emit(Context c, String id, String type, String title, String detail, String target) {
-        if (AlertHistory.contains(c, id)) return;
-        var prefs = new NotificationPreferences(c);
-        if (!prefs.enabled(type)) return;
-        var today = LocalDate.now().toString();
-        String savedDay = prefs.prefs.getString("smart_day", "");
-        int count = today.equals(savedDay) ? prefs.prefs.getInt("smart_count", 0) : 0;
-        if ((!"Weekly".equals(type) && count >= 3) || prefs.quiet()) return;
-        AlertHistory.add(c, id, "Weekly".equals(type) ? "Smart" : type, title, detail, target);
-        if(!"Weekly".equals(type)) prefs.prefs.edit().putString("smart_day", today).putInt("smart_count", count + 1).apply();
-        FinanceAlerts.createChannel(c, false);
-        if (!FinanceAlerts.canNotify(c, false)) return;
+    private static synchronized void emit(Context c, String id, String type, String title, String detail, String target, String merchant) {
+        if (AlertHistory.contains(c,id)) return;
+        String merchantKey = merchant.isEmpty() ? "" : UUID.nameUUIDFromBytes(DailyLedger.key(merchant)
+            .getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
         var entry=new AlertHistory.Entry(id,"Weekly".equals(type)?"Smart":type,title,detail,target,System.currentTimeMillis(),false);
-        deliver(c,entry);
+        if (deliver(c,entry,merchantKey)) AlertHistory.add(c,id,entry.type(),title,detail,target);
     }
-    static void deliver(Context c,AlertHistory.Entry entry) {
-        FinanceAlerts.createChannel(c,false);
-        if(!FinanceAlerts.canNotify(c,false)) return;
+    static synchronized boolean deliver(Context c,AlertHistory.Entry entry,String merchantKey) {
+        var prefs = new NotificationPreferences(c);
         String type=entry.type(),id=entry.id(),target=entry.target();
+        String kind=id.substring(0,id.indexOf(':'));
+        String group="weekly".equals(kind)?"Weekly":type;
+        if (!prefs.enabled(group) || !prefs.feature(kind,true) || prefs.quiet() || !FinanceAlerts.appNotificationsEnabled(c)) return false;
+        String today=LocalDate.now().toString();
+        boolean sameDay=today.equals(prefs.prefs.getString("smart_day",""));
+        int count=sameDay?prefs.prefs.getInt("smart_count",0):0;
+        var merchants=new HashSet<String>();
+        if (sameDay) merchants.addAll(prefs.prefs.getStringSet("smart_merchants",Collections.emptySet()));
+        if (!NotificationPolicy.allows(prefs.level(),count,!merchantKey.isEmpty() && merchants.contains(merchantKey))) return false;
+        String channel="mindful_"+kind;
+        var manager=c.getSystemService(NotificationManager.class);
+        String label=switch(kind) { case "budget" -> "Category budgets"; case "unusual" -> "Unusual debits";
+            case "trip" -> "Trip expenses"; default -> "Weekly recap"; };
+        manager.createNotificationChannel(new NotificationChannel(channel,label,NotificationManager.IMPORTANCE_DEFAULT));
+        if (manager.getNotificationChannel(channel).getImportance()==NotificationManager.IMPORTANCE_NONE) return false;
         Intent open;
         if ("Trips".equals(type)) open = new Intent(c, TripActivity.class).putExtra("trip",target.replace("trip:",""));
         else if (!target.isEmpty()) open = new Intent(c, MainActivity.class).setAction(FinanceAlerts.OPEN_SPENDING).setData(android.net.Uri.parse("workbench://notice/details/" + target));
         else open = new Intent(c, AlertsActivity.class);
         var pending = PendingIntent.getActivity(c, id.hashCode(), open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        var builder = new Notification.Builder(c, FinanceAlerts.FINANCE_CHANNEL).setSmallIcon(R.drawable.nav_spending)
+        var builder = new Notification.Builder(c,channel).setSmallIcon(R.drawable.nav_spending)
             .setContentTitle(entry.title()).setContentText(entry.detail()).setStyle(new Notification.BigTextStyle().bigText(entry.detail()))
-            .setContentIntent(pending).setAutoCancel(true).setLocalOnly(true).setColor(0xFFE28EB3).setGroup(NotificationFactory.GROUP).setOnlyAlertOnce(true);
+            .setContentIntent(pending).setAutoCancel(true).setLocalOnly(true).setColor(new ThemePreferences(c).resolve(c).accent()).setGroup(NotificationFactory.GROUP).setOnlyAlertOnce(true);
         builder.addAction(new Notification.Action.Builder(null,"Trips".equals(type)?"Review trip":"Review",pending).build());
         if(id.startsWith("unusual:") || "Trips".equals(type)) {
             var acknowledge=new Intent(c,AlertActionReceiver.class).setAction("read").setData(android.net.Uri.parse("workbench://read/"+android.net.Uri.encode(id))).putExtra("id",id);
             builder.addAction(new Notification.Action.Builder(null,id.startsWith("unusual:")?"This was me":"Skip",PendingIntent.getBroadcast(c,id.hashCode(),acknowledge,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT)).build());
         }
-        var snooze=new Intent(c,AlertActionReceiver.class).setAction("snooze").setData(android.net.Uri.parse("workbench://alert/"+android.net.Uri.encode(id))).putExtra("id",id);
+        var snooze=new Intent(c,AlertActionReceiver.class).setAction("snooze").setData(android.net.Uri.parse("workbench://alert/"+android.net.Uri.encode(id))).putExtra("id",id).putExtra("merchant_key",merchantKey);
         builder.addAction(new Notification.Action.Builder(null,"Snooze 1 hour",PendingIntent.getBroadcast(c,id.hashCode(),snooze,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT)).build());
         NotificationFactory.privacy(c, builder, "Smart alert", false);
-        FinanceAlerts.post(c,"smart:"+type,id.hashCode(),builder.build());
+        if (!FinanceAlerts.post(c,"smart:"+type,id.hashCode(),builder.build())) return false;
+        if (!merchantKey.isEmpty()) merchants.add(merchantKey);
+        prefs.prefs.edit().putString("smart_day",today).putInt("smart_count",count+1).putStringSet("smart_merchants",merchants).apply();
+        return true;
     }
 }
