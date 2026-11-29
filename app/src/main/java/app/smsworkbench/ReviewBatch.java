@@ -7,15 +7,28 @@ final class ReviewBatch {
     private final Map<String,Map<String,Integer>> corrections = new HashMap<>();
 
     ReviewBatch(List<Ledger.Message> rows, DailyLedger data, FinanceAdjustments adjusted) {
+        var seen = new HashSet<String>();
         for (var row : rows) {
             String vendor = merchant(row);
             String saved = data.category(row);
             if (!saved.isEmpty()) { record(vendor,saved); continue; }
-            if (!CategoryReview.eligible(row) || row.hasPeople() || data.allocations(adjusted,row).isEmpty()) continue;
+            if (!CategoryReview.eligible(row) || row.hasPeople() || FinanceSms.cardPayment(row.body)) continue;
+            var net = adjusted.expense(row);
+            if (net == null || net.signum() <= 0) continue;
+            var alloc = data.allocations(adjusted, row);
+            if (alloc.isEmpty()) continue;
             String since = data.get("merchantdate:"+vendor);
             if (!since.isEmpty() && row.date >= data.number(since) && !data.get("merchant:"+vendor).isEmpty()) continue;
+            String dedupKey = CategorySplit.paise(net) + "|" + (row.date / 60_000L) + "|" + vendor;
+            if (!seen.add(dedupKey)) continue;
             pending.add(row);
         }
+    }
+
+    static java.math.BigDecimal uncategorizedTotal(List<Ledger.Message> pending, DailyLedger data, FinanceAdjustments adjusted) {
+        var total = java.math.BigDecimal.ZERO;
+        for (var item : pending) total = total.add(Ledger.total(data.allocations(adjusted, item)));
+        return total;
     }
 
     static String merchant(Ledger.Message row) { return DailyLedger.key(CategoryReview.merchant(row.body)); }

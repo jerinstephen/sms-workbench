@@ -466,7 +466,7 @@ public final class MainActivity extends GateActivity {
             }
         };
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(16), 0, dp(16), dp(20));
+        content.setPadding(dim(R.dimen.page_padding_h), 0, dim(R.dimen.page_padding_h), dim(R.dimen.page_padding_v) + dp(8));
         wrapper.addView(content, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
         switch (page) {
             case "Home": homeScreen(); break;
@@ -1441,30 +1441,11 @@ public final class MainActivity extends GateActivity {
         if (new NotificationPreferences(this).feature("home",true) && homePlan != null) {
             var payday = card(content, DEEP);
             AwarenessCards.home(payday,theme,homePlan);
-            button(payday, "Edit payday plan", this::paydayPlan);
-        }
-        var hero = card(content, SURFACE);
-        var heading = new LinearLayout(this);
-        heading.setGravity(Gravity.CENTER_VERTICAL);
-        hero.addView(heading);
-        var history = selectedHistory();
-        boolean estimated = history != null && history.estimate().movements() > 0;
-        text(heading, estimated ? "Estimated balance" : "Available balance", 16, INK, true)
-            .setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-        if (history == null) {
-            text(hero, "No balance SMS detected", 20, INK, true);
-            control(hero, smsActionLabel(), true, "mint", this::connectSms);
-        } else {
-            inboxIcon(heading, showBalance ? R.drawable.balance_hide : R.drawable.balance_show,
-                showBalance ? "Hide balance" : "Show balance", false, () -> { showBalance = !showBalance; render(); });
-            text(hero, showBalance ? money(history.estimate().amount()) : "₹ ••••••", 22, INK, true);
-            if (bankBalances.size() > 1) control(hero, balanceAccountLabel(history) + "  ▾", false, "chip", this::chooseBalanceAccount);
-            else text(hero, balanceAccountLabel(history), 14, INK, false);
-            text(hero, currentBalanceTimestamp(history), 12, INK, false);
+            button(payday, "Edit Payday Plan", this::paydayPlan);
         }
         var stats = analytics.getOrDefault(month, new MonthAnalytics());
         var period = card(content, SURFACE);
-        text(period, month.format(MONTH_TITLE) + " · SMS detected", 16, INK, true);
+        text(period, month.format(MONTH_TITLE) + " · SMS Detected", 16, INK, true);
         var metrics = new LinearLayout(this);
         period.addView(metrics);
         summaryMetric(metrics, "Income", stats.total.income, stats.incomeCount, theme.income());
@@ -1475,14 +1456,33 @@ public final class MainActivity extends GateActivity {
             text(period, "Previous month · Income " + money(previous.total.income)
                 + " · Expenses " + money(previous.total.expenses), 12, MUTED, false);
         }
-        if (messages.isEmpty() && !demo && !BuildConfig.FINANCE_ONLY) button(content, "Try sample data", this::openDemo);
+        if (!demo && new NotificationPreferences(this).feature("review",true))
+            button(content, "Review Uncategorized Spending", this::bulkReview);
+        if (!demo) mindfulGoalsCard();
+        if (messages.isEmpty() && !demo && !BuildConfig.FINANCE_ONLY) button(content, "Try Sample Data", this::openDemo);
         var actions = new LinearLayout(this);
         content.addView(actions);
         splitControl(actions, "Payments", false, () -> dailyScreen().reminders());
         splitControl(actions, "Reports", false, this::openMonthlyReport);
-        if (!demo && new NotificationPreferences(this).feature("review",true))
-            button(content,"Review uncategorized spending",this::bulkReview);
-        if (!demo) mindfulGoalsCard();
+        var hero = card(content, SURFACE);
+        var heading = new LinearLayout(this);
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        hero.addView(heading);
+        var history = selectedHistory();
+        boolean estimated = history != null && history.estimate().movements() > 0;
+        text(heading, estimated ? "Estimated Balance" : "Available Balance", 16, INK, true)
+            .setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        if (history == null) {
+            text(hero, "No balance SMS detected", 18, MUTED, true);
+            control(hero, smsActionLabel(), true, "mint", this::connectSms);
+        } else {
+            inboxIcon(heading, showBalance ? R.drawable.balance_hide : R.drawable.balance_show,
+                showBalance ? "Hide balance" : "Show balance", false, () -> { showBalance = !showBalance; render(); });
+            text(hero, showBalance ? money(history.estimate().amount()) : "₹ ••••••", 22, INK, true);
+            if (bankBalances.size() > 1) control(hero, balanceAccountLabel(history) + "  ▾", false, "chip", this::chooseBalanceAccount);
+            else text(hero, balanceAccountLabel(history), 14, INK, false);
+            text(hero, currentBalanceTimestamp(history), 12, INK, false);
+        }
         if (!BuildConfig.FINANCE_ONLY && !demo) supportReminder();
         if (history != null && showBalance) {
             var trend = card(content, SURFACE);
@@ -1678,11 +1678,17 @@ public final class MainActivity extends GateActivity {
             return;
         }
         if ("loaded".equals(freshnessState)) {
-            text(content, "✓ Updated just now", 12, theme.income(), true);
+            var chip = text(content, "✓ Updated Just Now", 12, theme.income(), true);
+            chip.setBackground(shape(SURFACE, 999));
+            chip.setPadding(dp(10), dp(4), dp(10), dp(4));
+            chip.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
             return;
         }
         if (snapshot != null || archiveReady) {
-            text(content, "Updating · showing numbers from " + timeLabel, 12, MUTED, false);
+            var chip = text(content, "Updating · Showing Numbers From " + timeLabel, 12, MUTED, true);
+            chip.setBackground(shape(SURFACE, 999));
+            chip.setPadding(dp(10), dp(4), dp(10), dp(4));
+            chip.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
         }
     }
 
@@ -1789,17 +1795,20 @@ public final class MainActivity extends GateActivity {
         var row = new LinearLayout(this);
         stats.addView(row);
         var sCol = column();
+        sCol.setPadding(dp(6), dp(4), dp(6), dp(4));
         row.addView(sCol, new LinearLayout.LayoutParams(0, -2, 1));
         text(sCol, "Spent", 12, MUTED, false);
-        text(sCol, snap.spentText(), 16, theme.expense(), true);
+        shrinkSingleLine(text(sCol, snap.spentText(), 16, theme.expense(), true), 16, 10);
         var iCol = column();
+        iCol.setPadding(dp(6), dp(4), dp(6), dp(4));
         row.addView(iCol, new LinearLayout.LayoutParams(0, -2, 1));
         text(iCol, "Income", 12, MUTED, false);
-        text(iCol, snap.incomeText(), 16, theme.income(), true);
+        shrinkSingleLine(text(iCol, snap.incomeText(), 16, theme.income(), true), 16, 10);
         var tCol = column();
+        tCol.setPadding(dp(6), dp(4), dp(6), dp(4));
         row.addView(tCol, new LinearLayout.LayoutParams(0, -2, 1));
         text(tCol, "Transactions", 12, MUTED, false);
-        text(tCol, Integer.toString(snap.transactionCount()), 16, INK, true);
+        shrinkSingleLine(text(tCol, Integer.toString(snap.transactionCount()), 16, INK, true), 16, 10);
 
         if (snap.uncategorizedCount() > 0 && !snap.uncategorizedText().isEmpty()) {
             var uncat = card(content, 0xFF3A2D18);
@@ -1830,8 +1839,7 @@ public final class MainActivity extends GateActivity {
             worker.execute(() -> {
                 var financial = ParsedSmsIndex.filterFinancial(currentMessages);
                 var uncat = new ReviewBatch(financial, currentDaily, currentAdj).pending;
-                BigDecimal uncatAmt = BigDecimal.ZERO;
-                for (var item : uncat) uncatAmt = uncatAmt.add(Ledger.total(currentDaily.allocations(currentAdj, item)));
+                BigDecimal uncatAmt = ReviewBatch.uncategorizedTotal(uncat, currentDaily, currentAdj);
                 HomeSnapshot.save(this, acct, bal, est, stats.total.expenses, stats.total.income, txCount, uncatAmt, uncat.size());
             });
         }, 500);
@@ -1906,7 +1914,7 @@ public final class MainActivity extends GateActivity {
 
     private void summaryMetric(LinearLayout row, String label, BigDecimal amount, int count, int color) {
         var metric = column();
-        metric.setPadding(dp(4), dp(4), dp(4), dp(4));
+        metric.setPadding(dp(6), dp(4), dp(6), dp(4));
         row.addView(metric, new LinearLayout.LayoutParams(0, -2, 1));
         var heading = new LinearLayout(this);
         heading.setGravity(Gravity.CENTER_VERTICAL);
@@ -1921,8 +1929,14 @@ public final class MainActivity extends GateActivity {
             direction.setTranslationY(dp("Income".equals(label) ? -3 : 3));
             direction.animate().translationY(0).setDuration(190).start();
         }
-        text(metric, money(amount), 19, color, true);
+        shrinkSingleLine(text(metric, money(amount), 19, color, true), 19, 11);
         text(metric, count + (count == 1 ? " transaction" : " transactions"), 12, MUTED, false);
+    }
+
+    private void shrinkSingleLine(TextView view, int maxSp, int minSp) {
+        view.setMaxLines(1);
+        view.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        view.setAutoSizeTextTypeUniformWithConfiguration(minSp, maxSp, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
     }
 
     private void openMonthlyReport() {
@@ -3243,148 +3257,241 @@ public final class MainActivity extends GateActivity {
         }
     }
 
+    private void settingsRow(LinearLayout group, int iconRes, String title, String description, Runnable action) {
+        var row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dim(R.dimen.settings_row_height));
+        row.setPadding(0, dp(8), 0, dp(8));
+        row.setClickable(true);
+        row.setFocusable(true);
+        row.setOnClickListener(v -> action.run());
+
+        var icon = new ImageView(this);
+        icon.setImageResource(iconRes);
+        icon.setColorFilter(MINT_INK);
+        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        var iconParams = new LinearLayout.LayoutParams(dp(22), dp(22));
+        iconParams.setMarginEnd(dp(12));
+        row.addView(icon, iconParams);
+
+        var texts = column();
+        text(texts, title, 15, INK, true);
+        if (description != null && !description.isEmpty()) {
+            var sub = text(texts, description, 12, MUTED, false);
+            sub.setMaxLines(1);
+            sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        }
+        row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
+
+        var chevron = text(row, "›", 20, MUTED, false);
+        chevron.setPadding(dp(8), 0, 0, 0);
+        group.addView(row);
+    }
+
+    private void settingsSwitchRow(LinearLayout group, int iconRes, String title, String description, boolean checked,
+                                   CompoundButton.OnCheckedChangeListener onChange) {
+        var row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dim(R.dimen.settings_row_height));
+        row.setPadding(0, dp(8), 0, dp(8));
+
+        var icon = new ImageView(this);
+        icon.setImageResource(iconRes);
+        icon.setColorFilter(MINT_INK);
+        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        var iconParams = new LinearLayout.LayoutParams(dp(22), dp(22));
+        iconParams.setMarginEnd(dp(12));
+        row.addView(icon, iconParams);
+
+        var texts = column();
+        text(texts, title, 15, INK, true);
+        if (description != null && !description.isEmpty()) {
+            var sub = text(texts, description, 12, MUTED, false);
+            sub.setMaxLines(1);
+            sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        }
+        row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
+
+        var toggle = new Switch(this);
+        toggle.setChecked(checked);
+        toggle.setOnCheckedChangeListener(onChange);
+        row.addView(toggle);
+        group.addView(row);
+    }
+
     private void workbenchSettings() {
-        if (!BuildConfig.FINANCE_ONLY) {
-            var supportRow = new LinearLayout(this);
-            content.addView(supportRow);
-            splitControl(supportRow, "Buy me a coffee", false, this::openCoffee);
-            splitControl(supportRow, "UPI", false, this::openUpiSupport);
-            var preferences = supportPreferences();
-            var reminders = new Switch(this);
-            reminders.setText("Occasional support reminders");
-            reminders.setTextColor(INK);
-            reminders.setMinHeight(dp(ThemeTokens.TOUCH));
-            reminders.setChecked(preferences.getBoolean("enabled", true));
-            content.addView(reminders);
-            reminders.setOnCheckedChangeListener((view, enabled) -> preferences.edit()
-                .putBoolean("enabled", enabled).remove("visible_until").apply());
+        var accountGroup = card(content, SURFACE);
+        text(accountGroup, "Account & Data", 16, MINT_INK, true);
+        if (BuildConfig.FINANCE_ONLY) {
+            settingsRow(accountGroup, R.drawable.nav_accounts, "Workbench Pro",
+                "Manage subscription and unlocked features.", () -> ProBilling.show(this));
         }
-        if (BuildConfig.DEBUG) {
-            button(content, "Rebuild Derived Index", () -> {
-                if (busy || !archiveReady || store == null) return;
-                run("Rebuilding Derived Index...", () -> {
-                    long start = System.nanoTime();
-                    int count = store.rebuildParsedIndex(messages, daily, adjustments, zone);
-                    long ms = Math.round((System.nanoTime() - start) / 1e6);
-                    return "Indexed " + count + " messages in " + ms + " ms";
-                }, msg -> toast(msg));
-            });
+        settingsRow(accountGroup, R.drawable.nav_backup, "Backup & Restore",
+            "Export or restore encrypted .swb archives.", () -> { page = "Backup"; render(); });
+        settingsRow(accountGroup, R.drawable.nav_spending, "Manage Categories",
+            "Create, rename, reassign, or merge spending categories.", () -> dailyScreen().manageCategories());
+        if (BuildConfig.FINANCE_ONLY) {
+            settingsRow(accountGroup, R.drawable.nav_inbox, "Clear Imported Bank SMS",
+                "Remove imported bank alerts and alert history.", this::clearBankSms);
         }
-        if (BuildConfig.FINANCE_ONLY) button(content, "Workbench Pro", () -> ProBilling.show(this));
-        button(content, "Appearance", () -> { page = "Appearance"; render(); });
-        button(content, "Backup and restore", () -> { page = "Backup"; render(); });
-        button(content, "Manage categories", () -> dailyScreen().manageCategories());
-        button(content, "Workbench PIN lock", this::configureLock);
-        var widget = card(content, SURFACE);
-        var widgetAmounts = new Switch(this);
-        widgetAmounts.setText(R.string.widget_show_amounts);
-        widgetAmounts.setTextColor(INK);
-        widgetAmounts.setMinHeight(dp(ThemeTokens.TOUCH));
-        widgetAmounts.setChecked(SpendingWidget.showAmounts(this, false));
-        widget.addView(widgetAmounts);
-        text(widget, getString(R.string.widget_privacy) + " " + getString(R.string.widget_pin_hidden), 13, MUTED, false);
-        widgetAmounts.setOnCheckedChangeListener((view, enabled) -> SpendingWidget.setShowAmounts(this, false, enabled));
-        button(widget, getString(R.string.widget_add), () -> addSpendingWidget(SpendingWidget.class, R.string.widget_label));
-        button(widget, getString(R.string.widget_daily_add), () -> addSpendingWidget(DailySpendingWidget.class, R.string.widget_daily_label));
-        button(widget, "Add category budgets widget", () -> addSpendingWidget(CategoryBudgetWidget.class, R.string.widget_category_label));
-        button(widget, "Add monthly outlook widget", () -> addSpendingWidget(MonthlyOutlookWidget.class, R.string.widget_outlook_label));
-        var cardAmounts = new Switch(this);
-        cardAmounts.setText(R.string.widget_cc_amounts);
-        cardAmounts.setTextColor(INK);
-        cardAmounts.setMinHeight(dp(ThemeTokens.TOUCH));
-        cardAmounts.setChecked(SpendingWidget.showAmounts(this, true));
-        widget.addView(cardAmounts);
-        cardAmounts.setOnCheckedChangeListener((view, enabled) -> SpendingWidget.setShowAmounts(this, true, enabled));
-        button(widget, getString(R.string.widget_cc_add), () -> addSpendingWidget(CreditCardWidget.class, R.string.widget_cc_label));
-        var privacy = card(content, SURFACE);
-        text(privacy, "Privacy", ThemeTokens.HEADING, INK, true);
-        var capture = new Switch(this);
-        capture.setText("Allow screenshots");
-        capture.setTextColor(INK);
-        capture.setMinHeight(dp(ThemeTokens.TOUCH));
-        capture.setChecked(screenshotsAllowed());
-        privacy.addView(capture);
-        text(privacy, "Allows screenshots and screen sharing of visible Workbench content.", 13, MUTED, false);
-        capture.setOnCheckedChangeListener((view, enabled) -> setScreenshotsAllowed(enabled));
-        if (!BuildConfig.PRIVACY_POLICY_URL.isEmpty()) {
-            button(privacy, "Privacy policy", () -> {
-                try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.PRIVACY_POLICY_URL))); }
-                catch (android.content.ActivityNotFoundException missing) { toast("No browser is available."); }
-            });
-        }
-        if (BuildConfig.FINANCE_ONLY) button(privacy, "Clear imported bank SMS", this::clearBankSms);
-        text(privacy, "Encrypted backups go to a destination you choose. Optional AI reports share a reviewed spending summary.",
-            13, MUTED, false);
-        var ai = card(content, SURFACE);
-        text(ai, "ChatGPT and model server", 21, INK, true);
-        text(ai, models.preferServer() ? "Default: Model server" : "Default: ChatGPT app", 14, MINT_INK, true);
-        text(ai, "Choose the ChatGPT app or a connected OpenAI or Ollama server.", 14, MUTED, false);
-        if (models.configured()) {
-            text(ai, "Saved server  ·  " + java.net.URI.create(models.baseUrl()).getHost(), 13, MUTED, false);
-        }
-        button(ai, "Configure model server", () -> modelConfiguration(null));
-        if (models.configured()) {
-            button(ai, models.preferServer() ? "Use ChatGPT app by default" : "Use model server by default", () -> {
-                if (busy) return;
-                models.chooseServer(!models.preferServer());
-                render();
-            });
-            button(ai, "Remove model server", () -> new AlertDialog.Builder(dialogContext()).setTitle("Remove model server?")
-                .setMessage("This clears the saved server and access token from Workbench.")
-                .setNegativeButton("Cancel", null).setPositiveButton("Remove", (dialog, which) -> {
-                    if (busy) return;
-                    models.clear();
-                    render();
-                }).show());
-        }
-        var notifications = card(content, SURFACE);
-        text(notifications, "Notifications", 21, INK, true);
-        text(notifications, "Transactions, OTP, smart alerts, trips and quiet hours", 14, MUTED, false);
+
+        var appearanceGroup = card(content, SURFACE);
+        text(appearanceGroup, "Appearance", 16, MINT_INK, true);
+        settingsRow(appearanceGroup, R.drawable.nav_settings, "Theme & Palette",
+            "Choose System, Light, Dark, or AMOLED colors.", () -> { page = "Appearance"; render(); });
+        settingsSwitchRow(appearanceGroup, R.drawable.balance_show, "Allow Screenshots",
+            "Allow screenshots and screen sharing of visible content.", screenshotsAllowed(),
+            (view, enabled) -> setScreenshotsAllowed(enabled));
+
+        var mindfulGroup = card(content, SURFACE);
+        text(mindfulGroup, "Mindful Spending", 16, MINT_INK, true);
         var mindfulness = new NotificationPreferences(this);
-        String[] levels = {"Gentle","Balanced","Strict"};
-        button(notifications, "Mindful spending level · " + levels[mindfulness.level()], () ->
-            new AlertDialog.Builder(dialogContext()).setTitle("Mindful spending level")
-                .setSingleChoiceItems(levels,mindfulness.level(),(dialog,which) -> {
-                    mindfulness.level(which); dialog.dismiss(); render();
-                }).setNegativeButton("Close",null).show());
+        String[] levels = {"Gentle", "Balanced", "Strict"};
+        settingsRow(mindfulGroup, R.drawable.nav_home, "Mindful Spending Level · " + levels[mindfulness.level()],
+            "Gentle allows 1 smart prompt/day; Balanced and Strict allow up to 3.", () ->
+                new AlertDialog.Builder(dialogContext()).setTitle("Mindful Spending Level")
+                    .setSingleChoiceItems(levels, mindfulness.level(), (dialog, which) -> {
+                        mindfulness.level(which); dialog.dismiss(); render();
+                    }).setNegativeButton("Close", null).show());
         int[] thresholds = {75, 80, 85, 90};
         String[] thresholdLabels = {"75%", "80%", "85%", "90%"};
-        button(notifications, "Budget alert threshold · " + mindfulness.budgetThreshold() + "%", () ->
-            new AlertDialog.Builder(dialogContext()).setTitle("Budget alert threshold")
-                .setItems(thresholdLabels, (dialog, which) -> {
-                    mindfulness.budgetThreshold(thresholds[which]); render();
-                }).setNegativeButton("Close", null).show());
+        settingsRow(mindfulGroup, R.drawable.nav_spending, "Budget Alert Threshold · " + mindfulness.budgetThreshold() + "%",
+            "Notify and offer a weekly pledge when category spending hits this mark.", () ->
+                new AlertDialog.Builder(dialogContext()).setTitle("Budget Alert Threshold")
+                    .setItems(thresholdLabels, (dialog, which) -> {
+                        mindfulness.budgetThreshold(thresholds[which]); render();
+                    }).setNegativeButton("Close", null).show());
         long pausePaise = mindfulness.bigSpendPausePaise();
-        button(notifications, "Big-spend pause · " + (pausePaise > 0 ? Trip.money(pausePaise) : "Off"), () -> {
-            var input = new EditText(dialogContext());
-            input.setInputType(InputType.TYPE_CLASS_NUMBER);
-            if (pausePaise > 0) input.setText(Long.toString(pausePaise / 100));
-            new AlertDialog.Builder(dialogContext()).setTitle("Pause before a big spend (₹)")
-                .setMessage("Show a brief pause inside Check Before You Buy and Add Expense for amounts at or above this limit. Leave blank or 0 to turn off.")
-                .setView(input).setNegativeButton("Cancel", null)
-                .setPositiveButton("Save", (d, w) -> {
-                    BigDecimal val = PaydayPlan.amount(input.getText().toString().trim());
-                    mindfulness.bigSpendPausePaise(val.signum() > 0 ? CategorySplit.paise(val) : 0L);
-                    render();
-                }).show();
-        });
-        text(notifications, "Gentle allows one smart alert a day. Balanced and Strict allow up to three and can show spending in days and work hours.", 14, MUTED, false);
-        featureSwitch(notifications, "Days and work hours on expanded alerts", "comparison", true);
-        featureSwitch(notifications, "Bill reminders", "reminders", FinanceAlerts.optedIn(this,false));
-        featureSwitch(notifications, "Bill and EMI shortfall alerts", "shortfall", true);
-        featureSwitch(notifications, "Bulk category review", "review", true);
-        featureSwitch(notifications, "Offer to learn repeated categories", "learn", true);
-        featureSwitch(notifications, "Styled transaction and OTP cards", "cards", true);
-        featureSwitch(notifications, "Safe to spend on Home", "home", true);
-        button(notifications, "Add payday widget", () -> addSpendingWidget(PaydayWidget.class, R.string.payday_label));
-        featureSwitch(notifications, "Monthly category total on debits", "totals", true);
-        button(notifications, "Notification settings", () -> startActivity(new Intent(this, AlertsActivity.class).putExtra(AlertsActivity.SETTINGS,true)));
-        button(notifications, "Alert center", () -> startActivity(new Intent(this, AlertsActivity.class)));
+        settingsRow(mindfulGroup, R.drawable.nav_trips, "Big-Spend Pause · " + (pausePaise > 0 ? Trip.money(pausePaise) : "Off"),
+            "Show a brief pause before large purchases in Check Before You Buy.", () -> {
+                var input = new EditText(dialogContext());
+                input.setInputType(InputType.TYPE_CLASS_NUMBER);
+                if (pausePaise > 0) input.setText(Long.toString(pausePaise / 100));
+                new AlertDialog.Builder(dialogContext()).setTitle("Pause Before a Big Spend (₹)")
+                    .setMessage("Show a brief pause inside Check Before You Buy and Add Expense for amounts at or above this limit. Leave blank or 0 to turn off.")
+                    .setView(input).setNegativeButton("Cancel", null)
+                    .setPositiveButton("Save", (d, w) -> {
+                        BigDecimal val = PaydayPlan.amount(input.getText().toString().trim());
+                        mindfulness.bigSpendPausePaise(val.signum() > 0 ? CategorySplit.paise(val) : 0L);
+                        render();
+                    }).show();
+            });
+        settingsSwitchRow(mindfulGroup, R.drawable.nav_spending, "Days & Work Hours on Alerts",
+            "Show spending in days of Safe to Spend and work hours.", mindfulness.feature("comparison", true),
+            (v, enabled) -> mindfulness.feature("comparison", enabled));
+        settingsSwitchRow(mindfulGroup, R.drawable.nav_accounts, "Bill Reminders",
+            "Remind ahead of upcoming credit card and EMI due dates.", mindfulness.feature("reminders", FinanceAlerts.optedIn(this, false)),
+            (v, enabled) -> mindfulness.feature("reminders", enabled));
+        settingsSwitchRow(mindfulGroup, R.drawable.nav_accounts, "Bill & EMI Shortfall Alerts",
+            "Warn when bank balance is below upcoming bills or EMIs.", mindfulness.feature("shortfall", true),
+            (v, enabled) -> mindfulness.feature("shortfall", enabled));
+        settingsSwitchRow(mindfulGroup, R.drawable.nav_inbox, "Bulk Category Review",
+            "Show uncategorized spending review prompts on Home.", mindfulness.feature("review", true),
+            (v, enabled) -> { mindfulness.feature("review", enabled); render(); });
+        settingsSwitchRow(mindfulGroup, R.drawable.nav_inbox, "Learn Repeated Categories",
+            "Offer to remember merchant category rules automatically.", mindfulness.feature("learn", true),
+            (v, enabled) -> mindfulness.feature("learn", enabled));
+        settingsSwitchRow(mindfulGroup, R.drawable.nav_home, "Safe To Spend on Home",
+            "Show the Safe to Spend payday card at the top of Home.", mindfulness.feature("home", true),
+            (v, enabled) -> { mindfulness.feature("home", enabled); render(); });
+        settingsSwitchRow(mindfulGroup, R.drawable.nav_spending, "Monthly Category Total on Debits",
+            "Include adjusted category totals on debit notifications.", mindfulness.feature("totals", true),
+            (v, enabled) -> mindfulness.feature("totals", enabled));
+        settingsRow(mindfulGroup, R.drawable.nav_inbox, "Notification Settings",
+            "Configure transaction, OTP, trip, and quiet-hours channels.", () ->
+                startActivity(new Intent(this, AlertsActivity.class).putExtra(AlertsActivity.SETTINGS, true)));
+        settingsRow(mindfulGroup, R.drawable.nav_inbox, "Alert Center",
+            "View 30-day device-local alert history.", () -> startActivity(new Intent(this, AlertsActivity.class)));
+
+        var privacyGroup = card(content, SURFACE);
+        text(privacyGroup, "Privacy & Security", 16, MINT_INK, true);
+        settingsRow(privacyGroup, R.drawable.balance_hide, "Workbench PIN Lock",
+            GateActivity.pinEnabled(this) ? "6-digit PIN enabled; widgets and OTPs protected." : "Protect app launch, widgets, and OTP copy with a PIN.",
+            this::configureLock);
+        settingsSwitchRow(privacyGroup, R.drawable.nav_inbox, "Styled Transaction & OTP Cards",
+            "Use themed custom notification cards for transactions and OTPs.", mindfulness.feature("cards", true),
+            (v, enabled) -> mindfulness.feature("cards", enabled));
+        if (!BuildConfig.PRIVACY_POLICY_URL.isEmpty()) {
+            settingsRow(privacyGroup, R.drawable.nav_settings, "Privacy Policy",
+                "Read how Workbench keeps data on your device.", () -> {
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.PRIVACY_POLICY_URL))); }
+                    catch (android.content.ActivityNotFoundException missing) { toast("No browser is available."); }
+                });
+        }
         if (!BuildConfig.FINANCE_ONLY) locationSettings();
+
+        var widgetGroup = card(content, SURFACE);
+        text(widgetGroup, "Widgets", 16, MINT_INK, true);
+        settingsSwitchRow(widgetGroup, R.drawable.nav_spending, getString(R.string.widget_show_amounts),
+            getString(R.string.widget_privacy), SpendingWidget.showAmounts(this, false),
+            (view, enabled) -> SpendingWidget.setShowAmounts(this, false, enabled));
+        settingsSwitchRow(widgetGroup, R.drawable.nav_accounts, getString(R.string.widget_cc_amounts),
+            "Show credit card due and spend figures on home-screen widgets.", SpendingWidget.showAmounts(this, true),
+            (view, enabled) -> SpendingWidget.setShowAmounts(this, true, enabled));
+        settingsRow(widgetGroup, R.drawable.nav_home, getString(R.string.payday_label),
+            "Add Safe to Spend combined, UPI, or Card widget.", () -> addSpendingWidget(PaydayWidget.class, R.string.payday_label));
+        settingsRow(widgetGroup, R.drawable.nav_spending, getString(R.string.widget_add),
+            getString(R.string.widget_description), () -> addSpendingWidget(SpendingWidget.class, R.string.widget_label));
+        settingsRow(widgetGroup, R.drawable.nav_spending, getString(R.string.widget_daily_add),
+            getString(R.string.widget_daily_description), () -> addSpendingWidget(DailySpendingWidget.class, R.string.widget_daily_label));
+        settingsRow(widgetGroup, R.drawable.nav_spending, "Add Category Budgets Widget",
+            getString(R.string.widget_category_description), () -> addSpendingWidget(CategoryBudgetWidget.class, R.string.widget_category_label));
+        settingsRow(widgetGroup, R.drawable.nav_spending, "Add Monthly Outlook Widget",
+            getString(R.string.widget_outlook_description), () -> addSpendingWidget(MonthlyOutlookWidget.class, R.string.widget_outlook_label));
+        settingsRow(widgetGroup, R.drawable.nav_accounts, getString(R.string.widget_cc_add),
+            getString(R.string.widget_cc_description), () -> addSpendingWidget(CreditCardWidget.class, R.string.widget_cc_label));
+
+        var advancedGroup = card(content, SURFACE);
+        text(advancedGroup, "Advanced", 16, MINT_INK, true);
+        settingsRow(advancedGroup, R.drawable.nav_spending, "ChatGPT & Model Server",
+            models.preferServer() ? "Default: Model Server" : "Default: ChatGPT App",
+            () -> modelConfiguration(null));
+        if (models.configured()) {
+            settingsRow(advancedGroup, R.drawable.nav_settings,
+                models.preferServer() ? "Use ChatGPT App by Default" : "Use Model Server by Default",
+                "Saved server · " + java.net.URI.create(models.baseUrl()).getHost(), () -> {
+                    if (busy) return;
+                    models.chooseServer(!models.preferServer());
+                    render();
+                });
+            settingsRow(advancedGroup, R.drawable.nav_settings, "Remove Model Server",
+                "Clear saved server URL and access token.", () -> new AlertDialog.Builder(dialogContext()).setTitle("Remove Model Server?")
+                    .setMessage("This clears the saved server and access token from Workbench.")
+                    .setNegativeButton("Cancel", null).setPositiveButton("Remove", (dialog, which) -> {
+                        if (busy) return;
+                        models.clear();
+                        render();
+                    }).show());
+        }
+        if (!BuildConfig.FINANCE_ONLY) {
+            settingsRow(advancedGroup, R.drawable.nav_home, "Buy Me a Coffee",
+                "Support independent SMS Workbench development.", this::openCoffee);
+            settingsRow(advancedGroup, R.drawable.nav_accounts, "UPI Support",
+                "Support via UPI.", this::openUpiSupport);
+            var preferences = supportPreferences();
+            settingsSwitchRow(advancedGroup, R.drawable.nav_inbox, "Occasional Support Reminders",
+                "Show an occasional support prompt on Home.", preferences.getBoolean("enabled", true),
+                (view, enabled) -> preferences.edit().putBoolean("enabled", enabled).remove("visible_until").apply());
+        }
+        if (BuildConfig.DEBUG) {
+            settingsRow(advancedGroup, R.drawable.nav_settings, "Rebuild Derived Index",
+                "Recompute indexed transactions table from stored SMS.", () -> {
+                    if (busy || !archiveReady || store == null) return;
+                    run("Rebuilding Derived Index...", () -> {
+                        long start = System.nanoTime();
+                        int count = store.rebuildParsedIndex(messages, daily, adjustments, zone);
+                        long ms = Math.round((System.nanoTime() - start) / 1e6);
+                        return "Indexed " + count + " messages in " + ms + " ms";
+                    }, msg -> toast(msg));
+                });
+        }
+
         var about = card(content, SURFACE);
-        text(about, "About", 19, INK, true);
+        text(about, "About", 16, MINT_INK, true);
         text(about, getString(R.string.app_name), 15, INK, true);
-        text(about, installedVersion(), 14, MUTED, false);
+        text(about, installedVersion(), 13, MUTED, false);
     }
 
     private void featureSwitch(LinearLayout panel, String label, String key, boolean initial) {
@@ -5129,7 +5236,9 @@ public final class MainActivity extends GateActivity {
             this.adjusted = adjusted;
             this.finance = finance;
             long t0 = System.nanoTime();
-            var financialItems = store != null
+            boolean canQueryStore = store != null && !demo && !items.isEmpty()
+                && android.os.Looper.myLooper() != android.os.Looper.getMainLooper();
+            var financialItems = canQueryStore
                 ? store.financialMessages(items, finance, adjusted, zone)
                 : ParsedSmsIndex.filterFinancial(items);
             long t1 = System.nanoTime();
@@ -5149,9 +5258,9 @@ public final class MainActivity extends GateActivity {
             this.plan = PaydayPlan.today(finance,financialItems,adjusted,LocalDate.now(zone),zone,balances);
             long t5 = System.nanoTime();
             this.cards = CardAccounts.index(financialItems, zone, adjusted);
-            this.derived = store != null
+            this.derived = canQueryStore
                 ? store.derivedFinancialRows(financialItems, finance, adjusted, zone)
-                : java.util.stream.Collectors.toList() == null ? Collections.emptyList() : parseDerived(financialItems, finance, adjusted);
+                : parseDerived(financialItems, finance, adjusted);
             long t6 = System.nanoTime();
             android.util.Log.i("SmsWorkbenchPerf", String.format(Locale.ENGLISH,
                 "phases_ms financial=%d/%d filter=%.1f totals=%.1f analytics=%.1f balances=%.1f payday=%.1f cards=%.1f",
@@ -5531,8 +5640,10 @@ public final class MainActivity extends GateActivity {
 
     private void updateBusyBar() {
         if (busyBar == null || busyStatus == null) return;
-        busyBar.setVisibility(busy ? View.VISIBLE : View.GONE);
-        if (busy) busyStatus.setText(busyLabel);
+        boolean activityTab = "Inbox".equals(page) || "Daily".equals(page) || "Offers".equals(page);
+        boolean show = busy && (!"Loading Inbox...".equals(busyLabel) || activityTab);
+        busyBar.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (show) busyStatus.setText(busyLabel);
     }
 
     private interface Task<T> { T run() throws Exception; }
@@ -5597,11 +5708,16 @@ public final class MainActivity extends GateActivity {
         return view;
     }
 
+    private int dim(int resId) {
+        return getResources().getDimensionPixelSize(resId);
+    }
+
     private LinearLayout card(LinearLayout container, int color) {
         var card = column();
         var layout = new LinearLayout.LayoutParams(-1, -2);
-        layout.setMargins(0, dp(8), 0, dp(4));
-        card.setPadding(dp(16), dp(12), dp(16), dp(12));
+        layout.setMargins(0, dim(R.dimen.card_gap) * 2 / 3, 0, dim(R.dimen.card_gap) / 3);
+        int pad = dim(R.dimen.card_padding);
+        card.setPadding(pad, dp(12), pad, dp(12));
         card.setBackground(color == SURFACE ? outlinedSurface() : shape(color, ThemeTokens.CARD_RADIUS));
         container.addView(card, layout);
         return card;

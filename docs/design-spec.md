@@ -1,0 +1,48 @@
+# SMS Workbench Design Spec
+
+Exact layout tokens derived from the Home, Loading, Settings, and Widget mockups (`media_1795943094247_35cd90b9.jpg` and `media_1795941766478_9ad1d80f.jpg`).
+
+## 1. Spacing & Radii (`dp`)
+
+| Token | Resource | Value | Usage |
+|---|---|---:|---|
+| Page horizontal padding | `@dimen/page_padding_h` | `16dp` | Outer left/right margin of scrollable page content |
+| Page vertical padding | `@dimen/page_padding_v` | `12dp` | Top/bottom breathing room of page content |
+| Card padding | `@dimen/card_padding` | `16dp` | Inner padding of standard and hero cards |
+| Compact card padding | `@dimen/card_padding_compact` | `14dp` | Inner padding of dense cards and quick-action tiles |
+| Card corner radius | `@dimen/card_radius` | `18dp` | Standard cards, grouped settings containers |
+| Hero corner radius | `@dimen/hero_radius` | `20dp` | Safe to Spend hero card, balance hero card, widgets |
+| Button corner radius | `@dimen/button_radius` | `14dp` | Primary/secondary action buttons |
+| Pill corner radius | `@dimen/pill_radius` | `999dp` | Status chips (`On Track`, `Over Today`, `Set Up`, `Updating`) |
+| Minimum touch row height | `@dimen/row_min_height` | `48dp` | All clickable rows, buttons, toggles, and icon targets |
+| Settings row height | `@dimen/settings_row_height` | `56dp` | Grouped Settings row with icon, title, 1-line subtitle, chevron |
+| Gap between cards | `@dimen/card_gap` | `12dp` | Vertical spacing between stacked cards |
+| Gap inside rows | `@dimen/row_gap` | `10dp` | Horizontal spacing between columns/icons/pills |
+| Pill horizontal padding | `@dimen/pill_padding_h` | `12dp` | Left/right padding inside status pills & filter chips |
+| Pill vertical padding | `@dimen/pill_padding_v` | `5dp` | Top/bottom padding inside status pills |
+| Widget horizontal padding | `@dimen/widget_padding_h` | `14dp` | Outer horizontal padding for 4×1, 4×2, 2×2 widgets |
+| Widget vertical padding | `@dimen/widget_padding_v` | `12dp` | Outer vertical padding for 4×1, 4×2, 2×2 widgets |
+
+## 2. Typography (`sp` & Weight)
+
+| Role | Style / Dimen | Size | Weight |
+|---|---|---:|---|
+| Screen title | `@dimen/text_screen_title` | `24sp` | Bold |
+| Hero figure (Balance / Safe to Spend) | `@dimen/text_hero_amount` | `28sp` | Bold |
+| Widget primary figure | `@dimen/text_widget_amount` | `26sp` | Bold |
+| Card title / Stat value | `@dimen/text_card_title` | `16sp` | Bold |
+| Body / Row title | `@dimen/text_body` | `14sp` | Medium / Regular |
+| Caption / Subtitle / Footer | `@dimen/text_caption` | `12sp` | Regular |
+| Status pill | `@dimen/text_pill` | `12sp` | Bold |
+
+## 3. Color & State Rules
+
+- All in-app surfaces, cards, text, and accents resolve from `ThemeTokens` (`ThemePalette` + `System` / `Light` / `Dark` / `AMOLED`).
+- Widgets resolve surfaces and inks from `WidgetTheme.tokens(context)` and `WidgetTheme.applySurface(...)`.
+- Over-limit / over-today states always use **amber** (`WidgetTheme.amberText(tokens)`), **never red**.
+
+## 4. Casing Rule (Init Caps)
+
+- **Init Caps** (e.g., `"Save Changes"`, `"Edit Payday Plan"`, `"Safe To Spend"`, `"Add Credit-Card Widget"`) is required for all screen titles, card headings, buttons, pills, tabs, and short status labels.
+- **Sentence case** is kept for long helper descriptions and multi-word row subtitles.
+- Proper nouns (`UPI`, `OTP`, `SMS`, `HDFC`, `PIN`, `AMOLED`, `FASTag`, `EMI`), currency symbols (`₹`), and units (`8d`, `10d`) remain unchanged.

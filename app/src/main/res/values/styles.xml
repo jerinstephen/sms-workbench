@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">SMS Workbench</string>
-    <string name="check_buy_short">Check before buying</string>
+    <string name="check_buy_short">Check Before Buying</string>
     <string name="check_buy_long">Check Before You Buy</string>
     <style name="WorkbenchTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:colorAccent">#146454</item>
@@ -18,5 +18,32 @@
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:backgroundDimEnabled">false</item>
+    </style>
+    <style name="WorkbenchWidgetTitle">
+        <item name="android:textSize">@dimen/text_body</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:includeFontPadding">false</item>
+    </style>
+    <style name="WorkbenchWidgetAmount">
+        <item name="android:textSize">@dimen/text_widget_amount</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:includeFontPadding">false</item>
+    </style>
+    <style name="WorkbenchWidgetCaption">
+        <item name="android:textSize">@dimen/text_caption</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:includeFontPadding">false</item>
+    </style>
+    <style name="WorkbenchWidgetPill">
+        <item name="android:textSize">@dimen/text_pill</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:paddingStart">@dimen/pill_padding_h</item>
+        <item name="android:paddingEnd">@dimen/pill_padding_h</item>
+        <item name="android:paddingTop">@dimen/pill_padding_v</item>
+        <item name="android:paddingBottom">@dimen/pill_padding_v</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:includeFontPadding">false</item>
     </style>
 </resources>

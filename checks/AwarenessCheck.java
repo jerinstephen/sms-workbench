@@ -141,6 +141,16 @@ public final class AwarenessCheck {
         assert !hiddenBuiltIn.categories().contains("Subscriptions");
         assert hiddenBuiltIn.restoreHiddenCategories().categories().contains("Subscriptions");
 
+        // 10. Uncategorized debits only (excludes credits, balances, transfers, duplicates)
+        var uncatDebit1 = new Ledger.Message("BANK", "Rs. 485.50 debited from a/c XX10 via UPI to LOCALSHOP.", midday, 1, false);
+        var uncatDup = new Ledger.Message("BANK", "Rs. 485.50 debited from a/c XX10 via UPI to LOCALSHOP.", midday + 10_000L, 1, false);
+        var creditMsg = new Ledger.Message("BANK", "Your account has been credited with INR 3200.", midday, 1, false);
+        var cardPayMsg = new Ledger.Message("BANK", "Payment of INR 2400 received towards HDFC Credit Card XX10.", midday, 1, false);
+        var balMsg = new Ledger.Message("BANK", "Available balance in a/c XX10 is INR 50000.", midday, 1, false);
+        var uncatBatch = new ReviewBatch(List.of(uncatDebit1, uncatDup, creditMsg, cardPayMsg, balMsg), journal, FinanceAdjustments.EMPTY);
+        assert uncatBatch.pending.size() == 1 : "Expected 1 uncategorized debit, got " + uncatBatch.pending.size();
+        assert ReviewBatch.uncategorizedTotal(uncatBatch.pending, journal, FinanceAdjustments.EMPTY).compareTo(new BigDecimal("485.50")) == 0;
+
         System.out.println("Awareness checks passed");
     }
 }

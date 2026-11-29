@@ -33,20 +33,16 @@
             android:textColor="#D0D5DF"
             android:textSize="13sp" />
 
-        <TextView
+        <ImageView
             android:id="@+id/payday_check"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
             android:layout_marginEnd="6dp"
             android:background="@drawable/widget_pill"
-            android:paddingStart="8dp"
-            android:paddingTop="3dp"
-            android:paddingEnd="8dp"
-            android:paddingBottom="3dp"
-            android:text="Check"
-            android:textColor="#D0D5DF"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+            android:contentDescription="Check Before You Buy"
+            android:padding="7dp"
+            android:src="@drawable/nav_spending"
+            android:tint="#D0D5DF" />
 
         <TextView
             android:id="@+id/payday_badge"
@@ -63,13 +59,18 @@
             android:textStyle="bold" />
     </LinearLayout>
 
+    <View
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="bottom"
         android:orientation="horizontal"
-        android:paddingTop="6dp"
-        android:paddingBottom="4dp">
+        android:paddingTop="4dp"
+        android:paddingBottom="6dp">
 
         <TextView
             android:id="@+id/payday_value"
@@ -106,6 +107,11 @@
         android:layout_height="7dp"
         android:contentDescription="Card daily spending progress"
         android:scaleType="fitXY" />
+
+    <View
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
 
     <LinearLayout
         android:layout_width="match_parent"
