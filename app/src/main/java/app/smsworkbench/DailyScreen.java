@@ -307,7 +307,7 @@ final class DailyScreen {
                     host.saveDaily(state -> state.toggle("paid", id).with("billmatch:" + id, ""), changed);
                     break;
                 case 1:
-                    var nextDay = Instant.ofEpochMilli(Math.max(reminder.scheduleAt(data, zone), System.currentTimeMillis())).atZone(zone).plusDays(1);
+                    var nextDay = Instant.ofEpochMilli(System.currentTimeMillis()).atZone(zone).plusDays(1);
                     long next = nextDay.toInstant().toEpochMilli();
                     host.saveDaily(state -> state.with("snooze:" + id, Long.toString(next)).with("notified:" + id, ""), changed);
                     break;
@@ -338,13 +338,26 @@ final class DailyScreen {
         var date = field(panel, "Date (YYYY-MM-DD)", existing == null ? day(message).toString() : existing.at().toLocalDate().toString(), false);
         var time = field(panel, "Time (HH:mm)", existing == null ? "09:00" : existing.at().toLocalTime().toString(), false);
         var rupees = field(panel, "Amount ₹ (optional)", existing == null ? "" : CategorySplit.rupees(existing.paise()).toPlainString(), true);
-        var dialog = dialog("Edit reminder", panel, "Save");
+        String key = "lead:" + message.fingerprint();
+        var timing = new android.widget.RadioGroup(host.dialogContext());
+        panel.addView(timing);
+        for (int days : new int[]{7,3,1,0}) {
+            var chip = new android.widget.RadioButton(host.dialogContext());
+            chip.setId(android.view.View.generateViewId());
+            chip.setTag(days);
+            chip.setText(days == 0 ? "Due day" : days == 1 ? "1 day before" : days + " days before");
+            chip.setMinHeight((int)(48 * host.getResources().getDisplayMetrics().density));
+            timing.addView(chip);
+            if (data.number(data.get(key)) == days) timing.check(chip.getId());
+        }
+        var dialog = dialog("Bill reminder", panel, "Save");
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             try {
                 var at = LocalDateTime.of(LocalDate.parse(value(date)), LocalTime.parse(value(time)));
                 var money = amount(rupees);
                 String id = CategoryReview.fingerprint(message);
-                host.saveDaily(state -> state.with("due:" + id, at.toString()).with("duelabel:" + id, value(title))
+                String lead = String.valueOf(timing.findViewById(timing.getCheckedRadioButtonId()).getTag());
+                host.saveDaily(state -> state.with(key,lead).with("due:" + id, at.toString()).with("duelabel:" + id, value(title))
                     .with("dueamount:" + id, money == null ? "" : Long.toString(CategorySplit.paise(money)))
                     .with("snooze:" + id, "").with("notified:" + id, ""), () -> { dialog.dismiss(); changed.run(); });
             } catch (RuntimeException invalid) { date.setError("Check the date, time and amount."); }

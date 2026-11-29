@@ -176,6 +176,18 @@ public final class MainActivity extends GateActivity {
         whenUnlocked(() -> run(() -> new InboxData(canReadSms()?store.syncNewSms():store.read()), data -> {
             setInbox(data);
             for(var message:messages) if(message.fingerprint().equals(path.get(1))){
+                if ("paid".equals(path.get(0)) || "snooze".equals(path.get(0))) {
+                    var bill = DueReminder.from(message,daily);
+                    if (bill == null || bill.closed(daily)) return;
+                    boolean paid = "paid".equals(path.get(0));
+                    String label = paid ? (bill.paise() > 0 ? "Mark paid" : "Mark done") : "Snooze one day";
+                    new AlertDialog.Builder(dialogContext()).setTitle(label + "?").setMessage(bill.label())
+                        .setNegativeButton("Cancel",null).setPositiveButton(label,(dialog,which) ->
+                            saveDaily(state -> paid ? state.with("paid:"+bill.id(),"1") :
+                                state.with("snooze:"+bill.id(),Long.toString(java.time.ZonedDateTime.now(zone).plusDays(1).toInstant().toEpochMilli()))
+                                    .with("notified:"+bill.id(),""), () -> getSystemService(android.app.NotificationManager.class).cancel("bill:"+bill.id(),717))).show();
+                    return;
+                }
                 if("category".equals(path.get(0))) notificationCategory(message,suggestedCategory); else showMessage(message);
                 return;
             }
@@ -2769,6 +2781,8 @@ public final class MainActivity extends GateActivity {
                 }).setNegativeButton("Close",null).show());
         text(notifications, "Gentle allows one smart alert a day. Balanced and Strict allow up to three and can show spending in days and work hours.", 14, MUTED, false);
         featureSwitch(notifications, "Days and work hours on expanded alerts", "comparison", true);
+        featureSwitch(notifications, "Bill reminders", "reminders", true);
+        featureSwitch(notifications, "Balance shortfall on bill reminders", "shortfall", true);
         featureSwitch(notifications, "Safe to spend on Home", "home", true);
         button(notifications, "Add payday widget", () -> addSpendingWidget(PaydayWidget.class, R.string.payday_label));
         featureSwitch(notifications, "Monthly category total on debits", "totals", true);
@@ -2789,7 +2803,13 @@ public final class MainActivity extends GateActivity {
         toggle.setTextColor(INK);
         toggle.setChecked(prefs.feature(key, initial));
         panel.addView(toggle);
-        toggle.setOnCheckedChangeListener((view, checked) -> prefs.featureSet(key, checked));
+        toggle.setOnCheckedChangeListener((view, checked) -> {
+            prefs.featureSet(key, checked);
+            if ("reminders".equals(key) && archiveReady && !demo) {
+                var snapshot = new WorkbenchData(new Archive.State(messages,deletedMessages),Collections.emptyList(),daily);
+                worker.execute(() -> BillNotifier.schedule(this,snapshot));
+            }
+        });
     }
 
     private void locationSettings() {

@@ -25,17 +25,6 @@ final class SmartAlerts {
         var zone = ZoneId.systemDefault(); var today = LocalDate.now(zone);
         var messages = data.inbox().messages();
         if (prefs.enabled("Smart")) {
-            var balance = PaydayWidget.autoBalance(messages, zone);
-            for (var message : messages) {
-                var bill = DueReminder.from(message, data.daily());
-                if (bill == null || bill.closed(data.daily()) || bill.paise() <= 0) continue;
-                long days = java.time.temporal.ChronoUnit.DAYS.between(today, bill.at().toLocalDate());
-                if (days < 0 || days > 7) continue;
-                var shortfall = CategorySplit.rupees(bill.paise()).subtract(balance);
-                emit(c, "bill:" + bill.id() + ":" + today, "Smart", shortfall.signum() > 0
-                    ? NotificationFactory.money(shortfall) + " short for " + bill.label()
-                    : bill.label() + " due in " + days + " days", "Based on detected SMS balances · Review bills", message.fingerprint());
-            }
             var monthly = new HashMap<String, BigDecimal>();
             var adjustments = data.adjustments();
             for (var message : messages) if (YearMonth.from(Instant.ofEpochMilli(message.date).atZone(zone)).equals(YearMonth.from(today)))

@@ -60,6 +60,19 @@ record DueReminder(String id, String label, long paise, LocalDateTime at, Ledger
         return LocalDate.parse(raw.replace('-', ' '), WORDS);
     }
 
+    long notifyAt(DailyLedger data, ZoneId zone) {
+        long snooze = data.number(data.get("snooze:" + id));
+        if (snooze > 0) return snooze;
+        long lead = data.number(data.get("lead:" + id));
+        if (lead != 1 && lead != 3 && lead != 7) lead = 0;
+        return at.minusDays(lead).atZone(zone).toInstant().toEpochMilli();
+    }
+
+    static java.math.BigDecimal shortfall(long due, java.math.BigDecimal knownBalance) {
+        if (due <= 0 || knownBalance == null) return java.math.BigDecimal.ZERO;
+        return CategorySplit.rupees(due).subtract(knownBalance).max(java.math.BigDecimal.ZERO);
+    }
+
     long scheduleAt(DailyLedger data, ZoneId zone) {
         return Math.max(at.atZone(zone).toInstant().toEpochMilli(), data.number(data.get("snooze:" + id)));
     }
