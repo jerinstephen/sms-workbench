@@ -2790,7 +2790,7 @@ public final class MainActivity extends GateActivity {
                 }).setNegativeButton("Close",null).show());
         text(notifications, "Gentle allows one smart alert a day. Balanced and Strict allow up to three and can show spending in days and work hours.", 14, MUTED, false);
         featureSwitch(notifications, "Days and work hours on expanded alerts", "comparison", true);
-        featureSwitch(notifications, "Bill reminders", "reminders", true);
+        featureSwitch(notifications, "Bill reminders", "reminders", FinanceAlerts.optedIn(this,false));
         featureSwitch(notifications, "Balance shortfall on bill reminders", "shortfall", true);
         featureSwitch(notifications, "Bulk category review", "review", true);
         featureSwitch(notifications, "Offer to learn repeated categories", "learn", true);
@@ -2817,6 +2817,9 @@ public final class MainActivity extends GateActivity {
         panel.addView(toggle);
         toggle.setOnCheckedChangeListener((view, checked) -> {
             prefs.featureSet(key, checked);
+            if ("reminders".equals(key) && checked && android.os.Build.VERSION.SDK_INT >= 33 &&
+                    checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 601);
             if ("reminders".equals(key) && archiveReady && !demo) {
                 var snapshot = new WorkbenchData(new Archive.State(messages,deletedMessages),Collections.emptyList(),daily);
                 worker.execute(() -> BillNotifier.schedule(this,snapshot));
@@ -4434,6 +4437,13 @@ public final class MainActivity extends GateActivity {
 
     @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] grants) {
         super.onRequestPermissionsResult(request, permissions, grants);
+        if (request == 601) {
+            if (archiveReady && !demo) {
+                var snapshot = new WorkbenchData(new Archive.State(messages,deletedMessages),Collections.emptyList(),daily);
+                worker.execute(() -> BillNotifier.schedule(this,snapshot));
+            }
+            return;
+        }
         if (grants.length == 0) return;
         if (request == 901) { render(); return; }
         if (request == PHONE_CONTACTS) {

@@ -13,7 +13,7 @@ public final class BillNotifier extends BroadcastReceiver {
     }
 
     private static boolean enabled(Context context) {
-        return new NotificationPreferences(context).feature("reminders",true) && FinanceAlerts.optedIn(context,false)
+        return new NotificationPreferences(context).feature("reminders",FinanceAlerts.optedIn(context,false))
             && FinanceAlerts.appNotificationsEnabled(context);
     }
 

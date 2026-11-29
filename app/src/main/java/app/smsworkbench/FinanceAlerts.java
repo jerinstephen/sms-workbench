@@ -168,6 +168,7 @@ public final class FinanceAlerts extends BroadcastReceiver {
             sender+" · "+CategoryReview.merchant(message),sms.fingerprint());
         boolean card = CardAccounts.isCreditCard(message) || Trip.classify(message)==Trip.Method.CARD;
         if (parsed.kind==FinanceSms.Kind.EXPENSE) {
+            if (!optedIn(context,false)) return;
             post(context,FINANCE_CHANNEL,id,NotificationFactory.transaction(context,sms,card,NotificationFactory.summary(context,sms)));
             return;
         }
@@ -210,6 +211,13 @@ public final class FinanceAlerts extends BroadcastReceiver {
     static boolean post(Context context, String tag, int id, Notification notice) {
         try {
             var manager=context.getSystemService(NotificationManager.class);
+            if (GateActivity.pinEnabled(context) && !OTP_CHANNEL.equals(notice.getChannelId()) && !"quiet_otp".equals(notice.getChannelId())) {
+                var hidden = new Notification.Builder(context,notice.getChannelId()).setSmallIcon(R.drawable.nav_spending)
+                    .setContentTitle("Workbench alert").setContentText("Unlock Workbench to review")
+                    .setContentIntent(notice.contentIntent).setAutoCancel(true).setLocalOnly(true).setOnlyAlertOnce(true);
+                NotificationFactory.privacy(context,hidden,"Workbench alert",false);
+                notice=hidden.build();
+            }
             manager.notify(tag, id, notice);
             if (NotificationFactory.GROUP.equals(notice.getGroup())) {
                 var summary=new Notification.Builder(context,notice.getChannelId()).setSmallIcon(R.drawable.nav_spending)

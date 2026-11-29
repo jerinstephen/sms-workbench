@@ -74,7 +74,7 @@ final class NotificationFactory {
         }
         for(boolean big:new boolean[]{false,true}) {
             var v=new RemoteViews(c.getPackageName(), card?(big?R.layout.notif_card_expanded:R.layout.notif_card):(big?R.layout.notif_upi_expanded:R.layout.notif_upi));
-            style(v,theme,card,false,big);
+            style(v,theme,false,big);
             String contextLine = big && !summary.comparison().isEmpty()
                 ? (summary.total().isEmpty() ? "" : summary.total()+"\n") + summary.comparison() : summary.total();
             v.setTextViewText(R.id.notif_total,contextLine);
@@ -112,7 +112,7 @@ final class NotificationFactory {
         for(var notice:manager.getActiveNotifications()) {
             if(!message.fingerprint().equals(notice.getNotification().extras.getString("workbench_fingerprint"))) continue;
             boolean card=CardAccounts.isCreditCard(message.body) || Trip.classify(message.body)==Trip.Method.CARD;
-            try { manager.notify(notice.getTag(),notice.getId(),transaction(c,message.withCategory(category),card,summary(c,message))); }
+            try { FinanceAlerts.post(c,notice.getTag(),notice.getId(),transaction(c,message.withCategory(category),card,summary(c,message))); }
             catch(SecurityException revoked) { }
         }
     }
@@ -126,7 +126,7 @@ final class NotificationFactory {
         for(boolean big:new boolean[]{false,true}){
             var v=new RemoteViews(c.getPackageName(),big?R.layout.notif_otp_expanded:R.layout.notif_otp);
             v.setTextViewText(R.id.notif_header,d.header());
-            style(v,new ThemePreferences(c).resolve(c),false,true,big);
+            style(v,new ThemePreferences(c).resolve(c),true,big);
             v.setTextViewText(R.id.notif_amount,locked?"••• •••":"Code ready");
             v.setTextViewText(R.id.notif_copy,locked?"Unlock to copy":"Copy code");
             v.setOnClickPendingIntent(R.id.notif_copy,copy);
@@ -164,7 +164,7 @@ final class NotificationFactory {
         return new NotificationPreferences(c).feature("cards",true) && c.getResources().getConfiguration().fontScale <= 1.35f;
     }
 
-    private static void style(RemoteViews v,ThemeTokens t,boolean card,boolean otp,boolean big) {
+    private static void style(RemoteViews v,ThemeTokens t,boolean otp,boolean big) {
         v.setInt(R.id.notif_root,"setBackgroundColor",t.surface());
         v.setInt(R.id.notif_icon,"setColorFilter",otp?t.income():t.accent());
         v.setTextColor(R.id.notif_header,t.muted());

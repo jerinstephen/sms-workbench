@@ -221,6 +221,7 @@ abstract class GateActivity extends Activity {
                         if (isDestroyed() || isFinishing()) return;
                         unlocked = true;
                         gatePreferences().edit().putString("verifier", Base64.encodeToString(verifier, Base64.NO_WRAP)).putInt("pin_length", 6).apply();
+                        getSystemService(NotificationManager.class).cancelAll();
                         SpendingWidget.refresh(this);
                         dialog.dismiss();
                         Toast.makeText(this, "Workbench PIN enabled.", Toast.LENGTH_SHORT).show();
