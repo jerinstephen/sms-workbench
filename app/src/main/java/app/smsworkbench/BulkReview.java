@@ -26,18 +26,14 @@ final class BulkReview {
         body.removeAllViews();
         var card=screen.card(body,screen.theme.surface());
         if (index >= batch.pending.size()) {
-            screen.text(card,"Review complete",22,screen.theme.ink(),true);
-            screen.text(card,"Come back when another expense needs a category.",16,screen.theme.muted(),false);
+            AwarenessCards.review(card,screen.theme,0,0,"","","","");
             screen.action(body,"Done",screen::dismiss);
             return;
         }
         var row=batch.pending.get(index);
         var suggestion=batch.suggest(row);
-        screen.text(card,(index+1)+" of "+batch.pending.size(),14,screen.theme.muted(),false);
-        screen.text(card,DailyLedger.vendor(row),22,screen.theme.ink(),true);
-        screen.text(card,Trip.money(CategorySplit.paise(row.transaction().amount)),30,screen.theme.ink(),true);
-        screen.text(card,"Suggested · "+data.displayName(suggestion.category()),18,screen.theme.accent(),true);
-        screen.text(card,suggestion.reason(),15,screen.theme.muted(),false);
+        AwarenessCards.review(card,screen.theme,index,batch.pending.size(),DailyLedger.vendor(row),
+            Trip.money(CategorySplit.paise(row.transaction().amount)),data.displayName(suggestion.category()),suggestion.reason());
         screen.text(body,"Swipe right to accept or left to skip.",14,screen.theme.muted(),false);
         float[] start={0};
         card.setOnTouchListener((v,event) -> {

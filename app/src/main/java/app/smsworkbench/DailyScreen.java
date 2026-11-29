@@ -339,17 +339,7 @@ final class DailyScreen {
         var time = field(panel, "Time (HH:mm)", existing == null ? "09:00" : existing.at().toLocalTime().toString(), false);
         var rupees = field(panel, "Amount ₹ (optional)", existing == null ? "" : CategorySplit.rupees(existing.paise()).toPlainString(), true);
         String key = "lead:" + message.fingerprint();
-        var timing = new android.widget.RadioGroup(host.dialogContext());
-        panel.addView(timing);
-        for (int days : new int[]{7,3,1,0}) {
-            var chip = new android.widget.RadioButton(host.dialogContext());
-            chip.setId(android.view.View.generateViewId());
-            chip.setTag(days);
-            chip.setText(days == 0 ? "Due day" : days == 1 ? "1 day before" : days + " days before");
-            chip.setMinHeight((int)(48 * host.getResources().getDisplayMetrics().density));
-            timing.addView(chip);
-            if (data.number(data.get(key)) == days) timing.check(chip.getId());
-        }
+        var timing = AwarenessCards.timing(host.dialogContext(),panel,host.themeTokens(),data.number(data.get(key)));
         var dialog = dialog("Bill reminder", panel, "Save");
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             try {

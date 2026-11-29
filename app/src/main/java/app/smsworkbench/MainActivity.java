@@ -1336,12 +1336,7 @@ public final class MainActivity extends GateActivity {
         if (!archiveReady) { loadingCards(); return; }
         if (new NotificationPreferences(this).feature("home",true) && homePlan != null) {
             var payday = card(content, DEEP);
-            text(payday, "Safe to spend", 16, ON_DEEP, true);
-            if (homePlan.invitation().isEmpty()) {
-                text(payday, money(homePlan.left()) + " left today", 32, ON_DEEP, true);
-                text(payday, homePlan.caption(), 15, ON_DEEP, false);
-                text(payday, "Spent today " + money(homePlan.spent()) + " · based on SMS detected", 13, ON_DEEP, false);
-            } else text(payday, homePlan.invitation(), 18, ON_DEEP, true);
+            AwarenessCards.home(payday,theme,homePlan);
             button(payday, "Edit payday plan", this::paydayPlan);
         }
         var hero = card(content, SURFACE);
