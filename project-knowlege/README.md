@@ -1,6 +1,6 @@
 # SMS Workbench — Project Knowledge
 
-**Version:** `0.29.33` (build `99`)  
+**Version:** `0.29.34` (build `100`)  
 **Package:** `app.smsworkbench` (`applicationId`: `app.smsworkbench.reports` for sideload, `app.smsworkbench.reports.play` for Play)  
 **Target SDK:** Android 36 (`compileSdk 36`, `minSdk 26`, `targetSdk 35` sideload / `36` play)  
 **Language & Stack:** Java 17, Android Framework Views (`RemoteViews`, `Canvas`, `AlertDialog`, `JobService`, `TileService`), Room (`androidx.room:room-runtime:2.6.1`), optional Google Play Billing (`8.3.0`), and an optional Python 3.10+ report server (`server/report_server.py`).

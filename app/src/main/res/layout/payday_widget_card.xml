@@ -59,8 +59,8 @@
             android:textStyle="bold" />
     </LinearLayout>
 
-    <View
-        android:layout_width="0dp"
+    <LinearLayout
+        android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1" />
 
@@ -108,8 +108,8 @@
         android:contentDescription="Card daily spending progress"
         android:scaleType="fitXY" />
 
-    <View
-        android:layout_width="0dp"
+    <LinearLayout
+        android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1" />
 
