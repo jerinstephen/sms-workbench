@@ -1381,6 +1381,8 @@ public final class MainActivity extends GateActivity {
         content.addView(actions);
         splitControl(actions, "Payments", false, () -> dailyScreen().reminders());
         splitControl(actions, "Reports", false, this::openMonthlyReport);
+        if (!demo && new NotificationPreferences(this).feature("review",true))
+            button(content,"Review uncategorized spending",this::bulkReview);
         if (!BuildConfig.FINANCE_ONLY && !demo) supportReminder();
         if (history != null && showBalance) {
             var trend = card(content, SURFACE);
@@ -1403,6 +1405,13 @@ public final class MainActivity extends GateActivity {
         }
         var totals = spendingByMonth.getOrDefault(month, Collections.emptyMap());
         if (!totals.isEmpty()) categoryChart(new SpendingReport(month, totals, null, messages, zone, adjustments));
+    }
+
+    private void bulkReview() {
+        var rows = messages;
+        var journal = daily;
+        var adjusted = adjustments;
+        run(() -> new ReviewBatch(rows,journal,adjusted), batch -> new BulkReview(this,batch,journal).open());
     }
 
     private SharedPreferences supportPreferences() {
@@ -2783,6 +2792,8 @@ public final class MainActivity extends GateActivity {
         featureSwitch(notifications, "Days and work hours on expanded alerts", "comparison", true);
         featureSwitch(notifications, "Bill reminders", "reminders", true);
         featureSwitch(notifications, "Balance shortfall on bill reminders", "shortfall", true);
+        featureSwitch(notifications, "Bulk category review", "review", true);
+        featureSwitch(notifications, "Offer to learn repeated categories", "learn", true);
         featureSwitch(notifications, "Safe to spend on Home", "home", true);
         button(notifications, "Add payday widget", () -> addSpendingWidget(PaydayWidget.class, R.string.payday_label));
         featureSwitch(notifications, "Monthly category total on debits", "totals", true);
