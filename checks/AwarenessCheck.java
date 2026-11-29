@@ -129,6 +129,18 @@ public final class AwarenessCheck {
         }
         assert !DerivedInsights.habitTimeInsight(manyRows, today, zone).isEmpty();
 
+        // 9. Category move & reassignment
+        var catLedger = journal.addCategory("Coffee Shops")
+            .with("category:" + debit.fingerprint(), "Coffee Shops")
+            .with("merchant:cafe", "Coffee Shops");
+        var reassigned = catLedger.reassignCategory("Coffee Shops", "Food", List.of(debit), FinanceAdjustments.EMPTY, true);
+        assert !reassigned.categories().contains("Coffee Shops");
+        assert "Food".equals(reassigned.category(debit));
+        assert "Food".equals(reassigned.get("merchant:cafe"));
+        var hiddenBuiltIn = reassigned.reassignCategory("Subscriptions", "Other", List.of(), FinanceAdjustments.EMPTY, true);
+        assert !hiddenBuiltIn.categories().contains("Subscriptions");
+        assert hiddenBuiltIn.restoreHiddenCategories().categories().contains("Subscriptions");
+
         System.out.println("Awareness checks passed");
     }
 }

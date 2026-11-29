@@ -3,12 +3,14 @@
 ## 1. Local Storage & Performance
 
 - **Database** ([WorkbenchDatabase.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/WorkbenchDatabase.java)):
-  - Room SQLite database (`workbench.sqlite`) with two tables:
-    - `parts(owner, part, payload)` — stores SMS rows (`sms:<fingerprint>`), `sms-index`, `sms-deleted`, `daily`, `order`, and `trip/<id>` in 128 KB chunks.
+  - Room SQLite database (`workbench.sqlite`, `version = 3` with non-destructive `MIGRATION_1_2` and `MIGRATION_2_3`) with three tables:
+    - `parts(owner, part, payload)` — source of truth for SMS rows (`sms:<fingerprint>`), `sms-index`, `sms-deleted`, `daily`, `order`, and `trip/<id>` in 128 KB chunks.
     - `expense_overrides(tripId, expenseId, payload)` — stores per-expense trip overrides and category edits.
-- **Unencrypted Local Storage with Backward-Compatible Reads** ([WorkbenchStore.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/WorkbenchStore.java)):
-  - New writes (`WorkbenchDatabase.put`, `WorkbenchStore.saveTrip`) store plain bytes in `workbench.sqlite` (relying on Android's private app directory and OS-level file encryption) to avoid 30,000+ per-message AES-GCM decryptions on cold start.
-  - `WorkbenchDatabase.decodePayload(...)` checks `DeviceSecrets.encrypted(raw)` on read so any legacy encrypted rows still decrypt seamlessly.
+    - `transactions(fingerprint, timestamp, amount, direction, method, bank, account_suffix, merchant, category, is_financial, parser_version, rules_version, ...)` — derived, indexed table (`timestamp`, `category`, `merchant`, `is_financial`) updated incrementally at ingest and rebuilt in background when `PARSER_VERSION` or `rulesVersion` changes.
+- **Resumable Plain-Storage Migration & Backward-Compatible Reads** ([WorkbenchStore.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/WorkbenchStore.java)):
+  - New writes (`WorkbenchDatabase.put`, `WorkbenchStore.saveTrip`) store plain bytes in `workbench.sqlite` (relying on Android's private app directory and OS-level file encryption).
+  - `migrateLegacyEncryptedToPlain(...)` rewrites legacy encrypted `parts` rows in resumable 250-row verified batches in the background while keeping `WorkbenchDatabase.decodePayload(...)` active for any unmigrated rows.
+  - Startup defers `BillNotifier.schedule(...)` and `ReviewBatch` until after the first Home frame and skips non-financial SMS (`ParsedSmsIndex.isFinancial`) during analytics.
   - External `.swb` backups remain passphrase-encrypted via [Vault.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/Vault.java).
 - **UI Snapshot Cache** ([HomeSnapshot.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/HomeSnapshot.java)):
   - Stores aggregate Home metrics in `SharedPreferences("home_snapshot")` for instant first-frame rendering while `WorkbenchStore` loads in the background.
@@ -34,14 +36,15 @@
 ## 4. Build & Verification Commands
 
 ```powershell
-# Java core, awareness, and mockup checks
-javac -encoding UTF-8 -d $env:TEMP\workbench-check -sourcepath app/src/main/java checks/AwarenessCheck.java checks/MockupFlowCheck.java
+# Java core, awareness, performance, and mockup checks
+javac -encoding UTF-8 -d $env:TEMP\workbench-check -sourcepath app/src/main/java checks/PerfCheck.java checks/AwarenessCheck.java checks/MockupFlowCheck.java
+java -ea -cp $env:TEMP\workbench-check app.smsworkbench.PerfCheck
 java -ea -cp $env:TEMP\workbench-check app.smsworkbench.AwarenessCheck
 java -ea -cp $env:TEMP\workbench-check app.smsworkbench.MockupFlowCheck
 
 # Python server & entitlement tests
 python -m unittest discover -s checks -p "check_*.py" -v
 
-# Android sideload debug & release APKs
-.\gradlew.bat :app:assembleSideloadDebug :app:assembleSideloadRelease
+# Android debug APKs (all 3 flavors)
+.\gradlew.bat :app:assembleSideloadDebug :app:assemblePlayDebug :app:assemblePlayManualDebug
 ```

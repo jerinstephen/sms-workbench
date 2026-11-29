@@ -265,10 +265,46 @@ final class DailyScreen {
     void manageCategories() {
         var ids = data.categories();
         String[] labels = ids.stream().map(data::displayName).toArray(String[]::new);
-        new AlertDialog.Builder(host.dialogContext()).setTitle("Manage categories")
-            .setItems(labels, (dialog, index) -> editCategory(ids.get(index)))
+        var builder = new AlertDialog.Builder(host.dialogContext()).setTitle("Manage categories (" + ids.size() + ")")
+            .setItems(labels, (dialog, index) -> categoryOptions(ids.get(index)))
             .setPositiveButton("Create category", (dialog, index) -> editCategory(null))
-            .setNegativeButton("Close", null).show();
+            .setNegativeButton("Close", null);
+        if (!data.hiddenCategories().isEmpty()) {
+            builder.setNeutralButton("Restore hidden", (dialog, which) ->
+                host.saveDaily(DailyLedger::restoreHiddenCategories, () -> Toast.makeText(host, "Hidden categories restored.", Toast.LENGTH_SHORT).show()));
+        }
+        builder.show();
+    }
+
+    private void categoryOptions(String id) {
+        String name = data.displayName(id);
+        var options = new ArrayList<String>();
+        options.add("Rename category");
+        options.add("Reassign assigned items");
+        if (!"Other".equals(id)) options.add("Move & remove category");
+        new AlertDialog.Builder(host.dialogContext()).setTitle(name)
+            .setItems(options.toArray(new String[0]), (d, which) -> {
+                if (which == 0) editCategory(id);
+                else if (which == 1) chooseReassignTarget(id, false);
+                else chooseReassignTarget(id, true);
+            }).setNegativeButton("Cancel", null).show();
+    }
+
+    private void chooseReassignTarget(String fromId, boolean removeSource) {
+        var targets = new ArrayList<String>();
+        for (String id : data.categories()) if (!id.equals(fromId)) targets.add(id);
+        if (targets.isEmpty()) {
+            Toast.makeText(host, "Create another category first.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] labels = targets.stream().map(data::displayName).toArray(String[]::new);
+        String title = removeSource ? "Move " + data.displayName(fromId) + " to" : "Reassign items from " + data.displayName(fromId) + " to";
+        new AlertDialog.Builder(host.dialogContext()).setTitle(title)
+            .setItems(labels, (d, which) -> {
+                String toId = targets.get(which);
+                host.saveDaily(state -> state.reassignCategory(fromId, toId, messages, reconciled, removeSource),
+                    () -> Toast.makeText(host, (removeSource ? "Moved " : "Reassigned ") + data.displayName(fromId) + " to " + data.displayName(toId) + ".", Toast.LENGTH_SHORT).show());
+            }).setNegativeButton("Cancel", null).show();
     }
 
     private void editCategory(String id) { editCategory(id, () -> {}); }

@@ -2,7 +2,7 @@
 
 ## 1. Home-Screen Widgets
 
-All widgets inherit shared refresh, snapshot reading, and privacy gating from [SpendingWidget.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/SpendingWidget.java).
+All widgets inherit shared refresh, snapshot reading, and privacy gating from [SpendingWidget.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/SpendingWidget.java), styled via [WidgetTheme.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/WidgetTheme.java) and [WidgetState.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/WidgetState.java) across Light, Dark, and AMOLED modes and all `ThemePalette` themes.
 
 ### Safe to Spend Widgets
 - **Combined & Side-by-Side** ([PaydayWidget.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/PaydayWidget.java), [PaydayWidgetRenderer.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/PaydayWidgetRenderer.java)):
@@ -23,10 +23,10 @@ All widgets inherit shared refresh, snapshot reading, and privacy gating from [S
   - Refreshes whenever `WorkbenchStore` writes new SMS, when settings/plans change, and at midnight via [PaydayMidnightReceiver.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/PaydayMidnightReceiver.java) (rescheduled on `BOOT_COMPLETED`, `TIME_SET`, and `TIMEZONE_CHANGED`).
 
 ### Other Finance Widgets
-- **Monthly Spending** (`SpendingWidget.java` / `CategoryBudgetWidget.java`): Monthly spending vs. income, category donut chart (`WidgetCategoryChart.java`), and budget progress.
-- **Daily Spending** (`DailySpendingWidget.java` / `FocusWidgetLayouts.java`): Today's spending, yesterday comparison, UPI/Card breakdown, and forecast bar chart.
+- **Monthly Spending** (`SpendingWidget.java` / `CategoryBudgetWidget.java`): Monthly spending vs. income, category donut chart (`WidgetCategoryChart.java`), budget progress, and Goal / Skipped slots when a savings goal exists.
+- **Daily Spending** (`DailySpendingWidget.java` / `FocusWidgetLayouts.java`): Today's spending, yesterday comparison, UPI/Card breakdown, forecast bar chart, and No-spend streak slot when a challenge is active.
 - **Credit Cards** (`CreditCardWidget.java` / `FocusWidgetLayouts.java`): Estimated payment due, due-date countdown, post-statement spend, and next statement countdown.
-- **Monthly Outlook** (`MonthlyOutlookWidget.java`): Safe spending limit to hit monthly savings target.
+- **Monthly Outlook** (`MonthlyOutlookWidget.java`): Safe spending limit to hit monthly savings target, plus Goal / Skipped slots when a savings goal exists.
 
 ---
 
@@ -47,5 +47,7 @@ All widgets inherit shared refresh, snapshot reading, and privacy gating from [S
   - Custom layouts (`notif_upi`, `notif_card`, `notif_otp` and expanded variants) with **Categorize**, **Copy ref**, and **Copy OTP** ([OtpCopyActivity.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/OtpCopyActivity.java) — passes through unlock + PIN with 60s action lifetime).
   - Debit notifications include adjusted monthly category totals ([Awareness.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/Awareness.java)).
 - **Smart Alerts & Bill Reminders** ([BillNotifier.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/BillNotifier.java), [SmartAlerts.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/SmartAlerts.java), [SmartAlertJob.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/SmartAlertJob.java), [AlertActionReceiver.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/AlertActionReceiver.java)):
-  - Bill reminders with configurable lead times (`Due day`, `1 day`, `3 days`, `7 days`), balance shortfall warnings, EMI shortfall alerts, budget 85%+ alerts, unusual spend prompts, active-trip prompts, and Sunday weekly recaps.
-  - Smart and trip prompts share a daily cap of 3 new prompts per local day; snooze reschedules in 1 hour; all summaries are stored in [AlertHistory.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/AlertHistory.java) (300 items, 30-day retention).
+  - Bill reminders with configurable lead times (`Due day`, `1 day`, `3 days`, `7 days`), balance shortfall warnings, EMI shortfall alerts, configurable budget alerts (opening the weekly **Pledge** dialog), unusual debit prompts, merchant-cap alerts, habit-time alerts (after >= 30 days of history), active-trip prompts, and Sunday weekly recaps (with streak and skipped-purchase progress).
+  - Smart and trip prompts share the daily cap (`1` for Gentle, `2` for Balanced, `3` for Strict); snooze reschedules in 1 hour; all summaries are stored in [AlertHistory.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/AlertHistory.java) (300 items, 30-day retention).
+- **24-Hour Wait List Reminders** ([WaitListStore.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/WaitListStore.java), [WaitListReceiver.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/WaitListReceiver.java)):
+  - User-requested `"Still want it?"` reminder after 24 hours with **Bought**, **Skip** (adds to skipped total), and **Snooze** actions; respects quiet hours and lock-screen privacy without counting toward the smart-alert daily cap.

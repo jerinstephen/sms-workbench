@@ -51,7 +51,7 @@ final class DailyLedger {
                 if (parts.length == 4 && ids.contains(parts[2]) && ids.contains(parts[3])) clean.setProperty(key,get(key));
                 return;
             }
-            if (Arrays.asList("payday","expectedemi","emipaid","merchant","merchantdate").contains(field) || "plan".equals(field) || "budget".equals(field) || "label".equals(field) || "name".equals(field)
+            if (Arrays.asList("payday","expectedemi","emipaid","merchant","merchantdate","hidecat").contains(field) || "plan".equals(field) || "budget".equals(field) || "label".equals(field) || "name".equals(field)
                     || separator >= 0 && ids.contains(key.substring(separator + 1))
                         && (!"billmatch".equals(field) || ids.contains(get(key)))) clean.setProperty(key, get(key));
         });
@@ -131,7 +131,71 @@ final class DailyLedger {
         var custom = new TreeSet<String>();
         for (String key : values.stringPropertyNames()) if (key.startsWith("name:")) custom.add(get(key));
         categories.addAll(custom);
+        categories.removeIf(id -> !"Other".equals(id) && "1".equals(get("hidecat:" + id)));
         return new ArrayList<>(categories);
+    }
+
+    List<String> hiddenCategories() {
+        var hidden = new ArrayList<String>();
+        for (String key : values.stringPropertyNames()) {
+            if (key.startsWith("hidecat:") && "1".equals(get(key))) {
+                hidden.add(key.substring("hidecat:".length()));
+            }
+        }
+        Collections.sort(hidden);
+        return hidden;
+    }
+
+    DailyLedger restoreHiddenCategories() {
+        var updated = new Properties();
+        updated.putAll(values);
+        for (String key : values.stringPropertyNames()) {
+            if (key.startsWith("hidecat:")) updated.remove(key);
+        }
+        return new DailyLedger(updated);
+    }
+
+    DailyLedger reassignCategory(String fromId, String toId, List<Ledger.Message> messages,
+                                 FinanceAdjustments adjusted, boolean removeSource) {
+        if (fromId == null || toId == null || fromId.equals(toId) || !categories().contains(toId)) {
+            throw new IllegalArgumentException("Choose a different target category.");
+        }
+        var updated = new Properties();
+        updated.putAll(values);
+        for (String key : values.stringPropertyNames()) {
+            String val = get(key);
+            if (key.startsWith("category:") && fromId.equals(val)) {
+                updated.setProperty(key, toId);
+            } else if (key.startsWith("merchant:") && fromId.equals(val)) {
+                updated.setProperty(key, toId);
+            } else if (key.startsWith("budget:") && key.endsWith(":" + fromId)) {
+                String prefix = key.substring(0, key.length() - fromId.length());
+                long fromAmt = number(val);
+                long toAmt = number(updated.getProperty(prefix + toId, "0"));
+                if (fromAmt + toAmt > 0) updated.setProperty(prefix + toId, Long.toString(fromAmt + toAmt));
+                updated.remove(key);
+            }
+        }
+        if (messages != null && adjusted != null) {
+            for (var m : messages) {
+                var parts = allocations(adjusted, m);
+                if (parts.containsKey(fromId) && parts.size() == 1) {
+                    updated.setProperty(entry("category", m), toId);
+                }
+            }
+        }
+        if (removeSource && !"Other".equals(fromId)) {
+            updated.remove("label:" + fromId);
+            boolean wasCustom = false;
+            for (String key : values.stringPropertyNames()) {
+                if (key.startsWith("name:") && fromId.equals(get(key))) {
+                    updated.remove(key);
+                    wasCustom = true;
+                }
+            }
+            if (!wasCustom) updated.setProperty("hidecat:" + fromId, "1");
+        }
+        return new DailyLedger(updated);
     }
 
     String displayName(String id) {
