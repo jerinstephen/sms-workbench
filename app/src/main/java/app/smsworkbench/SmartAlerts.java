@@ -66,6 +66,18 @@ final class SmartAlerts {
                 emit(c, "unusual:" + message.fingerprint(), "Smart", "Unusual debit · −" + NotificationFactory.money(tx.amount),
                     "Based on SMS detected · Tap to review", message.fingerprint(), CategoryReview.merchant(message.body));
             }
+            var derived = new WorkbenchStore(c).derivedFinancialRows(messages, data.daily(), adjustments, zone);
+            for (var cap : DerivedInsights.merchantCaps(derived, data.daily(), YearMonth.from(today), zone)) {
+                if (cap.over()) {
+                    emit(c, "mcap:" + cap.merchant() + ":" + YearMonth.from(today), "Smart",
+                        cap.merchant() + " passed its " + Trip.money(cap.capPaise()) + " cap",
+                        "Spent " + Trip.money(cap.spentPaise()) + " this month", "", cap.merchant());
+                }
+            }
+            String habit = DerivedInsights.habitTimeInsight(derived, today, zone);
+            if (!habit.isEmpty() && prefs.level() >= 1) {
+                emit(c, "habit:" + YearMonth.from(today), "Smart", "Spending time pattern", habit, "", "");
+            }
         }
         if (prefs.enabled("Trips")) for (var trip : data.trips()) {
             if (today.isBefore(trip.from()) || today.isAfter(trip.through())) continue;
@@ -83,7 +95,14 @@ final class SmartAlerts {
                 var amount = adjusted.expense(message);
                 if (amount != null) { spend = spend.add(amount); count++; }
             }
-            emit(c, "weekly:" + today, "Weekly", "Weekly recap · " + NotificationFactory.money(spend), count + " expenses this week based on SMS detected", "", "");
+            var financial = ParsedSmsIndex.filterFinancial(messages);
+            int streak = MindfulGoals.noSpendStreak(financial, today, zone);
+            long skipped = WaitListStore.skippedTotalPaise(c);
+            String progress = "";
+            if (streak > 0) progress += " · " + streak + "d no-spend streak";
+            if (skipped > 0) progress += " · Skipped " + Trip.money(skipped);
+            emit(c, "weekly:" + today, "Weekly", "Weekly recap · " + NotificationFactory.money(spend),
+                count + " expenses this week based on SMS detected" + progress, "", "");
         }
     }
     private static synchronized void emit(Context c, String id, String type, String title, String detail, String target, String merchant) {

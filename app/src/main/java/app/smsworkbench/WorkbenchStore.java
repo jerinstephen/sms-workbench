@@ -140,6 +140,27 @@ final class WorkbenchStore {
         return out;
     }
 
+    List<ParsedSmsIndex.Row> derivedFinancialRows(List<Ledger.Message> allMessages, DailyLedger daily, FinanceAdjustments adjusted, java.time.ZoneId zone) {
+        var dbRows = db.parts().financialRows();
+        if (!dbRows.isEmpty()) {
+            var out = new ArrayList<ParsedSmsIndex.Row>(dbRows.size());
+            for (var e : dbRows) {
+                int kind = "DEBIT".equals(e.direction) ? 1 : "CREDIT".equals(e.direction) ? 2 : "REFUND".equals(e.direction) ? 3 : "TRANSFER".equals(e.direction) ? 4 : "BILL".equals(e.direction) ? 5 : 0;
+                out.add(new ParsedSmsIndex.Row(e.fingerprint, e.timestamp, 1, e.isFinancial, e.parserVersion, e.rulesVersion,
+                    kind, e.amount, e.method, e.bank, e.accountSuffix, e.creditCard, e.category, e.merchant, e.balancePaise, e.balanceDailyReport));
+            }
+            return out;
+        }
+        var out = new ArrayList<ParsedSmsIndex.Row>();
+        int rulesVer = ParsedSmsIndex.rulesVersion(daily, adjusted);
+        for (var m : allMessages) {
+            if (ParsedSmsIndex.isFinancial(m)) {
+                out.add(ParsedSmsIndex.parse(m, daily, adjusted, zone, ParsedSmsIndex.PARSER_VERSION, rulesVer));
+            }
+        }
+        return out;
+    }
+
     WorkbenchData read() throws Exception {
         synchronized (LOCK) { return readLocked(); }
     }

@@ -85,7 +85,8 @@ public class SpendingWidget extends AppWidgetProvider {
 
     private record Snapshot(LocalDate day, BigDecimal income, DailyWidgetTotals daily, CardWidgetSummary card,
             WidgetSpendingInsights insights, ExpenseForecast forecast, CardComparison cardForecast,
-            MonthlyOutlook outlook, PaydayPlan.SplitOverview paydaySplit) {}
+            MonthlyOutlook outlook, PaydayPlan.SplitOverview paydaySplit,
+            int streakDays, boolean challengeActive, long goalPaise, long skippedPaise) {}
 
     private static void refreshOnMain(Context context, Runnable finished) {
         long request = ++refreshId;
@@ -203,15 +204,20 @@ public class SpendingWidget extends AppWidgetProvider {
                 paydaySplit = PaydayPlan.split(data.daily(), messages, adjustments, day, zone,
                     BankBalances.history(messages, zone), cardAccounts, primaryCard, primarySummary, userCardBudget);
             }
+            var financial = ParsedSmsIndex.filterFinancial(messages);
+            int streak = MindfulGoals.noSpendStreak(financial, day, zone);
+            boolean challengeActive = MindfulGoalStore.activeChallenge(context) != null;
+            long goalPaise = CategorySplit.paise(PaydayPlan.amount(data.daily().get("payday:goal")));
+            long skippedPaise = WaitListStore.skippedTotalPaise(context);
             return new Snapshot(day, income,
                 daily ? DailyWidgetTotals.from(data, day, zone, adjustments) : null, cardTotals,
                 monthly || daily ? WidgetSpendingInsights.from(data, adjustments, day, zone) : null,
                 daily ? ExpenseForecast.from(messages, data.daily(), adjustments, day, zone, model) : null,
                 cardForecast,
                 outlook ? MonthlyOutlook.from(data, day, zone, ExpenseForecast.selectedModel(model)) : null,
-                paydaySplit);
+                paydaySplit, streak, challengeActive, goalPaise, skippedPaise);
         } catch (Exception unavailable) {
-            return new Snapshot(null, null, null, null, null, null, null, null, null);
+            return new Snapshot(null, null, null, null, null, null, null, null, null, 0, false, 0L, 0L);
         }
     }
 
@@ -237,12 +243,14 @@ public class SpendingWidget extends AppWidgetProvider {
         }
         if (hosts.outlook().length > 0 && (result != null || spendingPrivacy != 0)) {
             MonthlyOutlookWidget.show(context, hosts.manager(), hosts.outlook(), click(context, OPEN), day,
-                result == null ? null : result.outlook(), spendingPrivacy);
+                result == null ? null : result.outlook(), spendingPrivacy,
+                result == null ? 0L : result.goalPaise(), result == null ? 0L : result.skippedPaise());
         }
         if (result != null || spendingPrivacy != 0) {
             for (int[] ids : new int[][] {hosts.categories(), hosts.monthly()}) {
                 if (ids.length > 0) CategoryBudgetWidget.show(context, hosts.manager(), ids, click(context, OPEN),
-                    day, result == null ? null : result.insights(), result == null ? null : result.income(), spendingPrivacy);
+                    day, result == null ? null : result.insights(), result == null ? null : result.income(), spendingPrivacy,
+                    result == null ? 0L : result.goalPaise(), result == null ? 0L : result.skippedPaise());
             }
         }
         if (hosts.daily().length > 0 && (result != null || spendingPrivacy != 0)) {
@@ -251,7 +259,8 @@ public class SpendingWidget extends AppWidgetProvider {
             int status = spendingPrivacy != 0 ? spendingPrivacy
                 : daily == null || insights == null ? R.string.widget_unavailable : 0;
             FocusWidgetLayouts.daily(context, hosts.manager(), hosts.daily(),
-                click(context, DailySpendingWidget.OPEN), daily, insights, day, day == null ? null : result.forecast(), status);
+                click(context, DailySpendingWidget.OPEN), daily, insights, day, day == null ? null : result.forecast(), status,
+                result != null && result.challengeActive() ? result.streakDays() : -1);
         }
         if (hosts.card().length > 0 && (result != null || cardPrivacy != 0)) {
             var cards = day == null ? null : result.card();

@@ -101,6 +101,34 @@ public final class AwarenessCheck {
         assert "Tomorrow ₹412".equals(WidgetState.footerLabel(WidgetState.Kind.OVER_TODAY, "₹412", "", ""));
         assert "Updated 2:05 pm".equals(WidgetState.statusLabel(WidgetState.Kind.STALE, "", "2:05 pm"));
 
+        // 7. Goals, challenges, streaks & quiet reset
+        var threeDaysAgo = new Ledger.Message("HDFCBK", "INR 200 debited via UPI to Cafe.", midday - 3L * 86_400_000L, 1, false);
+        assert MindfulGoals.noSpendStreak(List.of(threeDaysAgo), today, zone) == 3;
+        var spentTodayMsg = new Ledger.Message("HDFCBK", "INR 100 debited via UPI to Mart.", midday, 1, false);
+        assert MindfulGoals.noSpendStreak(List.of(threeDaysAgo, spentTodayMsg), today, zone) == 0;
+        var challenge = new MindfulGoals.Challenge("week", today.minusDays(2), 7);
+        assert MindfulGoals.challengeCompletedDays(challenge, List.of(threeDaysAgo), today, zone) == 3;
+        assert MindfulGoals.challengeCompletedDays(challenge, List.of(spentTodayMsg), today, zone) == 0;
+        assert MindfulGoals.milestoneLabel(1000_00L, 1000_00L, 1).contains("Goal reached");
+
+        // 8. DerivedInsights: month comparison, top merchants, net worth, income, caps, habit time (>= 30d)
+        var d1 = new ParsedSmsIndex.Row("f1", midday - 86_400_000L * 5, 1, true, 1, 1, 1, 500_00L, "UPI", "HDFC", null, false, "Food", "swiggy", null, false);
+        var d2 = new ParsedSmsIndex.Row("f2", midday - 86_400_000L * 35, 1, true, 1, 1, 1, 250_00L, "UPI", "HDFC", null, false, "Food", "swiggy", null, false);
+        var incRow = new ParsedSmsIndex.Row("f3", midday - 86_400_000L * 10, 1, true, 1, 1, 2, 50000_00L, "BANK", "HDFC", null, false, null, "salary", null, false);
+        var cmp = DerivedInsights.compareMonths(List.of(d1, d2), YearMonth.from(today), zone);
+        assert cmp.currentPaise() == 500_00L && cmp.previousPaise() == 250_00L && cmp.deltaPercent() == 100;
+        var tops = DerivedInsights.topMerchants(List.of(d1, d2), YearMonth.from(today), zone, 5);
+        assert tops.size() == 1 && "swiggy".equals(tops.get(0).merchant());
+        assert DerivedInsights.detectIncome(List.of(incRow), zone).medianMonthlyPaise() == 50000_00L;
+        var caps = DerivedInsights.merchantCaps(List.of(d1), journal.with("merchantcap:swiggy", "400"), YearMonth.from(today), zone);
+        assert caps.size() == 1 && caps.get(0).over();
+        assert DerivedInsights.habitTimeInsight(List.of(d1, d2), today, zone).isEmpty();
+        var manyRows = new ArrayList<ParsedSmsIndex.Row>();
+        for (int i = 0; i < 12; i++) {
+            manyRows.add(new ParsedSmsIndex.Row("h" + i, midday - i * 3L * 86_400_000L, 1, true, 1, 1, 1, 100_00L, "UPI", "HDFC", null, false, "Food", "cafe", null, false));
+        }
+        assert !DerivedInsights.habitTimeInsight(manyRows, today, zone).isEmpty();
+
         System.out.println("Awareness checks passed");
     }
 }

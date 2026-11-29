@@ -144,6 +144,17 @@ public final class PerfCheck {
             (f6 - f5) / 1e6,
             (f6 - f1) / 1e6,
             (f7 - f6) / 1e6);
+
+        var derivedRows = new ArrayList<ParsedSmsIndex.Row>(financial.size());
+        for (var m : financial) derivedRows.add(ParsedSmsIndex.parse(m, daily, adjusted, zone, 1, 1));
+        long i0 = System.nanoTime();
+        var iCmp = DerivedInsights.compareMonths(derivedRows, YearMonth.from(today), zone);
+        var iTop = DerivedInsights.topMerchants(derivedRows, YearMonth.from(today), zone, 5);
+        var iInc = DerivedInsights.detectIncome(derivedRows, zone);
+        var iHab = DerivedInsights.habitTimeInsight(derivedRows, today, zone);
+        long i1 = System.nanoTime();
+        System.out.printf(Locale.ENGLISH, "30k DerivedInsights (ms): %.1f (top=%d)%n", (i1 - i0) / 1e6, iTop.size());
+        assert iCmp != null && iInc != null && iHab != null;
         assert analytics.size() > 0 && plan != null && cards.size() >= 0 && review.pending.size() >= 0;
     }
 }

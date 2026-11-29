@@ -14,6 +14,11 @@ import java.time.format.DateTimeFormatter;
 public final class CategoryBudgetWidget extends SpendingWidget {
     static void show(Context ctx, AppWidgetManager manager, int[] ids, PendingIntent open,
             LocalDate day, WidgetSpendingInsights data, BigDecimal income, int privacy) {
+        show(ctx, manager, ids, open, day, data, income, privacy, 0L, 0L);
+    }
+
+    static void show(Context ctx, AppWidgetManager manager, int[] ids, PendingIntent open,
+            LocalDate day, WidgetSpendingInsights data, BigDecimal income, int privacy, long goalPaise, long skippedPaise) {
         var tokens = WidgetTheme.tokens(ctx);
         var base = new RemoteViews(ctx.getPackageName(), R.layout.category_budget_widget);
         WidgetTheme.applySurface(ctx, base, tokens);
@@ -21,8 +26,21 @@ public final class CategoryBudgetWidget extends SpendingWidget {
         base.setTextColor(R.id.cat_title, tokens.muted());
         base.setTextColor(R.id.income_prompt, tokens.ink());
         base.setTextColor(R.id.cat_legend, tokens.ink());
-        base.setViewVisibility(R.id.cat_goal_slot, View.GONE);
-        base.setViewVisibility(R.id.cat_skipped_slot, View.GONE);
+        if (privacy == 0 && goalPaise > 0) {
+            base.setViewVisibility(R.id.cat_goal_slot, View.VISIBLE);
+            base.setTextColor(R.id.cat_goal_slot, tokens.muted());
+            base.setTextViewText(R.id.cat_goal_slot, "Goal: " + Trip.money(goalPaise));
+            if (skippedPaise > 0) {
+                base.setViewVisibility(R.id.cat_skipped_slot, View.VISIBLE);
+                base.setTextColor(R.id.cat_skipped_slot, tokens.income());
+                base.setTextViewText(R.id.cat_skipped_slot, "Skipped: " + Trip.money(skippedPaise));
+            } else {
+                base.setViewVisibility(R.id.cat_skipped_slot, View.GONE);
+            }
+        } else {
+            base.setViewVisibility(R.id.cat_goal_slot, View.GONE);
+            base.setViewVisibility(R.id.cat_skipped_slot, View.GONE);
+        }
         base.setOnClickPendingIntent(R.id.widget_root, open);
         if (privacy != 0 || data == null || day == null) {
             base.setTextViewText(R.id.focus_status, ctx.getString(privacy == 0 ? R.string.widget_unavailable : privacy));

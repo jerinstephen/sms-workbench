@@ -1482,6 +1482,7 @@ public final class MainActivity extends GateActivity {
         splitControl(actions, "Reports", false, this::openMonthlyReport);
         if (!demo && new NotificationPreferences(this).feature("review",true))
             button(content,"Review uncategorized spending",this::bulkReview);
+        if (!demo) mindfulGoalsCard();
         if (!BuildConfig.FINANCE_ONLY && !demo) supportReminder();
         if (history != null && showBalance) {
             var trend = card(content, SURFACE);
@@ -1504,6 +1505,95 @@ public final class MainActivity extends GateActivity {
         }
         var totals = spendingByMonth.getOrDefault(month, Collections.emptyMap());
         if (!totals.isEmpty()) categoryChart(new SpendingReport(month, totals, null, messages, zone, adjustments));
+        derivedInsightsCard();
+    }
+
+    private void derivedInsightsCard() {
+        var rows = derivedRows;
+        if (rows == null || rows.isEmpty()) return;
+        var cardView = card(content, SURFACE);
+        text(cardView, "Derived insights", 18, INK, true);
+        var cmp = DerivedInsights.compareMonths(rows, month, zone);
+        if (cmp.previousPaise() > 0) {
+            String dir = cmp.deltaPercent() >= 0 ? "+" + cmp.deltaPercent() + "%" : cmp.deltaPercent() + "%";
+            financeRow(cardView, "Month comparison", "vs " + month.minusMonths(1).format(MONTH_SHORT) + " (" + Trip.money(cmp.previousPaise()) + ")", dir);
+        }
+        var nw = DerivedInsights.netWorth(bankBalances, cardAccounts);
+        financeRow(cardView, "Net worth estimate", "Bank " + Trip.money(nw.bankPaise()) + " · Card " + Trip.money(nw.cardOutstandingPaise()), Trip.money(nw.netPaise()));
+        var inc = DerivedInsights.detectIncome(rows, zone);
+        if (inc.medianMonthlyPaise() > 0) {
+            financeRow(cardView, "Detected income", "Typical payday: day " + inc.typicalDay(), Trip.money(inc.medianMonthlyPaise()));
+        }
+        var top = DerivedInsights.topMerchants(rows, month, zone, 5);
+        if (!top.isEmpty()) {
+            text(cardView, "Top merchants", 15, INK, true);
+            for (var tm : top) {
+                financeRow(cardView, tm.merchant(), tm.count() + (tm.count() == 1 ? " purchase" : " purchases"), Trip.money(tm.totalPaise()));
+            }
+        }
+        for (var cap : DerivedInsights.merchantCaps(rows, daily, month, zone)) {
+            financeRow(cardView, "Cap · " + cap.merchant(), Trip.money(cap.spentPaise()) + " of " + Trip.money(cap.capPaise()),
+                cap.over() ? "Over cap" : "On track");
+        }
+        String habit = DerivedInsights.habitTimeInsight(rows, LocalDate.now(zone), zone);
+        if (!habit.isEmpty()) {
+            text(cardView, habit, 13, MUTED, false);
+        }
+        button(cardView, "Set merchant cap", () -> {
+            var panel = column();
+            var mInput = planInput(panel, "Merchant name", "", InputType.TYPE_CLASS_TEXT);
+            var cInput = planInput(panel, "Monthly cap ₹", "", InputType.TYPE_CLASS_NUMBER);
+            new AlertDialog.Builder(dialogContext()).setTitle("Merchant group cap").setView(panel)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Save", (d, w) -> {
+                    String key = DailyLedger.key(mInput.getText().toString().trim());
+                    BigDecimal cap = PaydayPlan.amount(cInput.getText().toString().trim());
+                    if (key.isEmpty()) return;
+                    saveDaily(state -> state.with("merchantcap:" + key, cap.signum() > 0 ? cap.toPlainString() : ""),
+                        () -> toast("Merchant cap updated."));
+                }).show();
+        });
+    }
+
+    private void mindfulGoalsCard() {
+        var today = LocalDate.now(zone);
+        var financial = ParsedSmsIndex.filterFinancial(messages);
+        int streak = MindfulGoals.noSpendStreak(financial, today, zone);
+        long goalPaise = CategorySplit.paise(PaydayPlan.amount(daily.get("payday:goal")));
+        long skippedPaise = WaitListStore.skippedTotalPaise(this);
+        var challenge = MindfulGoalStore.activeChallenge(this);
+        var cardView = card(content, SURFACE);
+        text(cardView, "Goals & challenges", 17, INK, true);
+        if (goalPaise > 0) {
+            text(cardView, "Savings to protect: " + Trip.money(goalPaise), 14, INK, false);
+        }
+        if (skippedPaise > 0) {
+            text(cardView, "Skipped purchases saved: " + Trip.money(skippedPaise), 14, theme.income(), true);
+        }
+        if (challenge != null) {
+            int done = MindfulGoals.challengeCompletedDays(challenge, financial, today, zone);
+            text(cardView, challenge.label() + " · Day " + done + " of " + challenge.targetDays(), 14, PINE, true);
+        }
+        if (streak > 0) {
+            text(cardView, "No-spend streak: " + streak + (streak == 1 ? " day" : " days"), 13, MUTED, false);
+        }
+        String milestone = MindfulGoals.milestoneLabel(goalPaise, skippedPaise, streak);
+        if (!milestone.isEmpty()) {
+            text(cardView, "★ " + milestone, 14, theme.income(), true);
+        }
+        var row = new LinearLayout(this);
+        cardView.addView(row);
+        splitControl(row, challenge == null ? "Start no-spend challenge" : "Change challenge", false, () -> {
+            String[] names = {"1 day", "Weekend (2 days)", "1 week (7 days)", "Clear challenge"};
+            String[] kinds = {"day", "weekend", "week", ""};
+            int[] days = {1, 2, 7, 0};
+            new AlertDialog.Builder(dialogContext()).setTitle("No-spend challenge")
+                .setItems(names, (d, which) -> {
+                    if (days[which] == 0) MindfulGoalStore.clearChallenge(this);
+                    else MindfulGoalStore.startChallenge(this, kinds[which], today, days[which]);
+                    render();
+                }).setNegativeButton("Close", null).show();
+        });
     }
 
     private void bulkReview() {
@@ -5007,6 +5097,7 @@ public final class MainActivity extends GateActivity {
     }
 
     private PaydayPlan.Today homePlan;
+    private List<ParsedSmsIndex.Row> derivedRows = Collections.emptyList();
 
     private final class InboxData {
         final List<Ledger.Message> items;
@@ -5018,6 +5109,7 @@ public final class MainActivity extends GateActivity {
         final FinanceAdjustments adjusted;
         final DailyLedger finance;
         final PaydayPlan.Today plan;
+        final List<ParsedSmsIndex.Row> derived;
 
         InboxData(List<Ledger.Message> items) {
             this(new Archive.State(items, deletedMessages));
@@ -5057,12 +5149,22 @@ public final class MainActivity extends GateActivity {
             this.plan = PaydayPlan.today(finance,financialItems,adjusted,LocalDate.now(zone),zone,balances);
             long t5 = System.nanoTime();
             this.cards = CardAccounts.index(financialItems, zone, adjusted);
+            this.derived = store != null
+                ? store.derivedFinancialRows(financialItems, finance, adjusted, zone)
+                : java.util.stream.Collectors.toList() == null ? Collections.emptyList() : parseDerived(financialItems, finance, adjusted);
             long t6 = System.nanoTime();
             android.util.Log.i("SmsWorkbenchPerf", String.format(Locale.ENGLISH,
                 "phases_ms financial=%d/%d filter=%.1f totals=%.1f analytics=%.1f balances=%.1f payday=%.1f cards=%.1f",
                 financialItems.size(), items.size(),
                 (t1 - t0) / 1e6, (t2 - t1) / 1e6, (t3 - t2) / 1e6, (t4 - t3) / 1e6, (t5 - t4) / 1e6, (t6 - t5) / 1e6));
         }
+    }
+
+    private List<ParsedSmsIndex.Row> parseDerived(List<Ledger.Message> rows, DailyLedger finance, FinanceAdjustments adj) {
+        int rulesVer = ParsedSmsIndex.rulesVersion(finance, adj);
+        var out = new ArrayList<ParsedSmsIndex.Row>(rows.size());
+        for (var m : rows) out.add(ParsedSmsIndex.parse(m, finance, adj, zone, ParsedSmsIndex.PARSER_VERSION, rulesVer));
+        return out;
     }
 
     DailyScreen dailyScreen() { return new DailyScreen(this, zone, month, messages, adjustments, daily); }
@@ -5095,6 +5197,7 @@ public final class MainActivity extends GateActivity {
         adjustments = data.adjusted;
         daily = data.finance;
         homePlan = data.plan;
+        derivedRows = data.derived;
         if (!demo) {
             var snapshot = new WorkbenchData(new Archive.State(messages, deletedMessages), Collections.emptyList(), daily);
             mainHandler.postDelayed(() -> {

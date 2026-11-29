@@ -64,7 +64,15 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
         @Query("DELETE FROM transactions") void clearTransactions();
         @Query("SELECT fingerprint FROM transactions WHERE is_financial = 1 ORDER BY timestamp DESC") List<String> financialFingerprints();
         @Query("SELECT * FROM transactions WHERE is_financial = 1 ORDER BY timestamp DESC") List<TransactionRow> financialRows();
+        @Query("SELECT * FROM transactions WHERE is_financial = 1 AND timestamp >= :start AND timestamp < :end ORDER BY timestamp DESC") List<TransactionRow> financialRange(long start, long end);
+        @Query("SELECT merchant, COUNT(*) AS txCount, SUM(amount) AS totalPaise FROM transactions WHERE is_financial = 1 AND direction = 'DEBIT' AND timestamp >= :start AND timestamp < :end AND merchant IS NOT NULL AND merchant != '' GROUP BY merchant ORDER BY totalPaise DESC LIMIT :limit") List<MerchantSum> topMerchants(long start, long end, int limit);
         @Query("SELECT COUNT(*) FROM transactions WHERE parser_version = :pv AND rules_version = :rv") int currentTransactionCount(int pv, int rv);
+    }
+
+    public static class MerchantSum {
+        public String merchant;
+        public int txCount;
+        public long totalPaise;
     }
 
     abstract Parts parts();

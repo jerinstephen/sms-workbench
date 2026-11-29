@@ -26,6 +26,11 @@ final class FocusWidgetLayouts {
 
     static void daily(Context context, AppWidgetManager manager, int[] ids, PendingIntent click,
             DailyWidgetTotals methods, WidgetSpendingInsights insights, LocalDate day, ExpenseForecast forecast, int status) {
+        daily(context, manager, ids, click, methods, insights, day, forecast, status, -1);
+    }
+
+    static void daily(Context context, AppWidgetManager manager, int[] ids, PendingIntent click,
+            DailyWidgetTotals methods, WidgetSpendingInsights insights, LocalDate day, ExpenseForecast forecast, int status, int streakDays) {
         boolean active = status == 0 && methods != null && insights != null;
         var tokens = WidgetTheme.tokens(context);
         var summary = base(context, R.layout.daily_spending_widget, click, active, status);
@@ -33,7 +38,13 @@ final class FocusWidgetLayouts {
         summary.setTextColor(R.id.focus_amount, tokens.ink());
         summary.setTextColor(R.id.daily_yesterday, tokens.ink());
         summary.setTextColor(R.id.daily_methods, tokens.muted());
-        summary.setViewVisibility(R.id.daily_streak_slot, View.GONE);
+        if (active && streakDays >= 0) {
+            summary.setViewVisibility(R.id.daily_streak_slot, View.VISIBLE);
+            summary.setTextColor(R.id.daily_streak_slot, tokens.income());
+            summary.setTextViewText(R.id.daily_streak_slot, "No-spend streak: " + streakDays + (streakDays == 1 ? " day" : " days"));
+        } else {
+            summary.setViewVisibility(R.id.daily_streak_slot, View.GONE);
+        }
         float density = context.getResources().getDisplayMetrics().density;
         int horizontal = Math.round(14 * density);
         int vertical = Math.round(8 * density);

@@ -17,6 +17,11 @@ public final class MonthlyOutlookWidget extends SpendingWidget {
 
     static void show(Context context, AppWidgetManager manager, int[] ids, PendingIntent open, LocalDate day,
             MonthlyOutlook data, int privacy) {
+        show(context, manager, ids, open, day, data, privacy, 0L, 0L);
+    }
+
+    static void show(Context context, AppWidgetManager manager, int[] ids, PendingIntent open, LocalDate day,
+            MonthlyOutlook data, int privacy, long goalPaise, long skippedPaise) {
         var tokens = WidgetTheme.tokens(context);
         var views = new RemoteViews(context.getPackageName(), R.layout.monthly_outlook_widget);
         WidgetTheme.applySurface(context, views, tokens);
@@ -24,8 +29,21 @@ public final class MonthlyOutlookWidget extends SpendingWidget {
         views.setTextColor(R.id.outlook_title, tokens.ink());
         views.setTextColor(R.id.outlook_result_label, tokens.muted());
         views.setTextColor(R.id.outlook_caption, tokens.muted());
-        views.setViewVisibility(R.id.outlook_goal_slot, View.GONE);
-        views.setViewVisibility(R.id.outlook_skipped_slot, View.GONE);
+        if (privacy == 0 && goalPaise > 0) {
+            views.setViewVisibility(R.id.outlook_goal_slot, View.VISIBLE);
+            views.setTextColor(R.id.outlook_goal_slot, tokens.muted());
+            views.setTextViewText(R.id.outlook_goal_slot, "Goal: " + Trip.money(goalPaise));
+            if (skippedPaise > 0) {
+                views.setViewVisibility(R.id.outlook_skipped_slot, View.VISIBLE);
+                views.setTextColor(R.id.outlook_skipped_slot, tokens.income());
+                views.setTextViewText(R.id.outlook_skipped_slot, "Skipped: " + Trip.money(skippedPaise));
+            } else {
+                views.setViewVisibility(R.id.outlook_skipped_slot, View.GONE);
+            }
+        } else {
+            views.setViewVisibility(R.id.outlook_goal_slot, View.GONE);
+            views.setViewVisibility(R.id.outlook_skipped_slot, View.GONE);
+        }
         views.setOnClickPendingIntent(R.id.widget_root, open);
         boolean active = data != null && day != null && privacy == 0;
         views.setViewVisibility(R.id.focus_content, active ? View.VISIBLE : View.GONE);
