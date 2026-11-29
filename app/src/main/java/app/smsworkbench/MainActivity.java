@@ -1322,29 +1322,34 @@ public final class MainActivity extends GateActivity {
 
     private void homeScreen() {
         if (!archiveReady) { loadingCards(); return; }
-        var payday = card(content, DEEP);
-        text(payday, "Safe to spend until payday", 16, ON_DEEP, true);
-        text(payday, PaydayWidget.allowance(daily, messages, adjustments, LocalDate.now(zone), zone), 23, ON_DEEP, true);
-        button(payday, "Edit payday plan", this::paydayPlan);
-        button(payday, "Add home screen widget", () -> addSpendingWidget(PaydayWidget.class, R.string.payday_label));
-        var hero = card(content, DEEP);
+        if (new NotificationPreferences(this).feature("home",true) && homePlan != null) {
+            var payday = card(content, DEEP);
+            text(payday, "Safe to spend", 16, ON_DEEP, true);
+            if (homePlan.invitation().isEmpty()) {
+                text(payday, money(homePlan.left()) + " left today", 32, ON_DEEP, true);
+                text(payday, homePlan.caption(), 15, ON_DEEP, false);
+                text(payday, "Spent today " + money(homePlan.spent()) + " · based on SMS detected", 13, ON_DEEP, false);
+            } else text(payday, homePlan.invitation(), 18, ON_DEEP, true);
+            button(payday, "Edit payday plan", this::paydayPlan);
+        }
+        var hero = card(content, SURFACE);
         var heading = new LinearLayout(this);
         heading.setGravity(Gravity.CENTER_VERTICAL);
         hero.addView(heading);
         var history = selectedHistory();
         boolean estimated = history != null && history.estimate().movements() > 0;
-        text(heading, estimated ? "Estimated balance" : "Available balance", 16, ON_DEEP, true)
+        text(heading, estimated ? "Estimated balance" : "Available balance", 16, INK, true)
             .setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         if (history == null) {
-            text(hero, "No balance SMS detected", 20, ON_DEEP, true);
+            text(hero, "No balance SMS detected", 20, INK, true);
             control(hero, smsActionLabel(), true, "mint", this::connectSms);
         } else {
             inboxIcon(heading, showBalance ? R.drawable.balance_hide : R.drawable.balance_show,
                 showBalance ? "Hide balance" : "Show balance", false, () -> { showBalance = !showBalance; render(); });
-            text(hero, showBalance ? money(history.estimate().amount()) : "₹ ••••••", 32, ON_DEEP, true);
+            text(hero, showBalance ? money(history.estimate().amount()) : "₹ ••••••", 22, INK, true);
             if (bankBalances.size() > 1) control(hero, balanceAccountLabel(history) + "  ▾", false, "chip", this::chooseBalanceAccount);
-            else text(hero, balanceAccountLabel(history), 14, ON_DEEP, false);
-            text(hero, currentBalanceTimestamp(history), 12, ON_DEEP, false);
+            else text(hero, balanceAccountLabel(history), 14, INK, false);
+            text(hero, currentBalanceTimestamp(history), 12, INK, false);
         }
         var stats = analytics.getOrDefault(month, new MonthAnalytics());
         var period = card(content, SURFACE);
@@ -2753,6 +2758,8 @@ public final class MainActivity extends GateActivity {
         var notifications = card(content, SURFACE);
         text(notifications, "Notifications", 21, INK, true);
         text(notifications, "Transactions, OTP, smart alerts, trips and quiet hours", 14, MUTED, false);
+        featureSwitch(notifications, "Safe to spend on Home", "home", true);
+        button(notifications, "Add payday widget", () -> addSpendingWidget(PaydayWidget.class, R.string.payday_label));
         featureSwitch(notifications, "Monthly category total on debits", "totals", true);
         button(notifications, "Notification settings", () -> startActivity(new Intent(this, AlertsActivity.class).putExtra(AlertsActivity.SETTINGS,true)));
         button(notifications, "Alert center", () -> startActivity(new Intent(this, AlertsActivity.class)));
@@ -4440,6 +4447,8 @@ public final class MainActivity extends GateActivity {
             "Spending".equals(page) ? "Spending" : "Inbox");
     }
 
+    private PaydayPlan.Today homePlan;
+
     private final class InboxData {
         final List<Ledger.Message> items;
         final Set<String> deleted;
@@ -4449,6 +4458,7 @@ public final class MainActivity extends GateActivity {
         final List<CardAccounts.Account> cards;
         final FinanceAdjustments adjusted;
         final DailyLedger finance;
+        final PaydayPlan.Today plan;
 
         InboxData(List<Ledger.Message> items) {
             this(new Archive.State(items, deletedMessages));
@@ -4477,6 +4487,7 @@ public final class MainActivity extends GateActivity {
             }
             this.analytics = MonthAnalytics.index(items, zone, adjusted);
             this.balances = BankBalances.history(items, zone);
+            this.plan = PaydayPlan.today(finance,items,adjusted,LocalDate.now(zone),zone,balances);
             this.cards = CardAccounts.index(items, zone, adjusted);
         }
     }
@@ -4510,6 +4521,7 @@ public final class MainActivity extends GateActivity {
         cardAccounts = data.cards;
         adjustments = data.adjusted;
         daily = data.finance;
+        homePlan = data.plan;
         if (!demo) {
             var snapshot = new WorkbenchData(new Archive.State(messages, deletedMessages), Collections.emptyList(), daily);
             worker.execute(() -> BillNotifier.schedule(getApplicationContext(), snapshot));
