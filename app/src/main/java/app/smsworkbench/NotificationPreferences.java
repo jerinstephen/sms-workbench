@@ -9,6 +9,8 @@ final class NotificationPreferences {
     NotificationPreferences(Context context) { prefs = context.getSharedPreferences("notification_preferences", Context.MODE_PRIVATE); }
     boolean enabled(String type) { return prefs.getBoolean(type, false); }
     void enabled(String type, boolean value) { prefs.edit().putBoolean(type, value).apply(); }
+    boolean feature(String key, boolean initial) { return prefs.getBoolean("awareness_" + key, initial); }
+    void featureSet(String key, boolean value) { prefs.edit().putBoolean("awareness_" + key, value).apply(); }
     String privacy() { return prefs.getString("privacy", "amounts"); }
     void privacy(String mode) { prefs.edit().putString("privacy", mode).apply(); }
     int start() { return prefs.getInt("quiet_start", 23 * 60); }

@@ -105,8 +105,17 @@ public final class FinanceAlerts extends BroadcastReceiver {
         } else {
             var parsed = FinanceSms.parse(1, message);
             if (parsed == null) return;
-            if (financeEnabled) sendFinancial(context, parsed, message, sender, id,parts[0].getTimestampMillis());
-            if (location && parsed.kind == FinanceSms.Kind.EXPENSE) ExpenseLocation.capture(context, sender, message, parts[0].getTimestampMillis(), goAsync());
+            long timestamp = parts[0].getTimestampMillis();
+            var pending = goAsync();
+            new Thread(() -> {
+                try {
+                    if (financeEnabled) sendFinancial(context, parsed, message, sender, id, timestamp);
+                } finally {
+                    if (location && parsed.kind == FinanceSms.Kind.EXPENSE)
+                        ExpenseLocation.capture(context, sender, message, timestamp, pending);
+                    else pending.finish();
+                }
+            }, "spending-alert").start();
         }
     }
 
@@ -158,8 +167,8 @@ public final class FinanceAlerts extends BroadcastReceiver {
         AlertHistory.add(context,"money:"+sms.fingerprint(),"Money",NotificationFactory.money(parsed.amount)+" · "+parsed.kind.label,
             sender+" · "+CategoryReview.merchant(message),sms.fingerprint());
         boolean card = CardAccounts.isCreditCard(message) || Trip.classify(message)==Trip.Method.CARD;
-        if (parsed.kind==FinanceSms.Kind.EXPENSE && (card || FinanceSms.isUpi(message))) {
-            post(context,FINANCE_CHANNEL,id,NotificationFactory.transaction(context,new Ledger.Message(sender,message,timestamp,1,false),card));
+        if (parsed.kind==FinanceSms.Kind.EXPENSE) {
+            post(context,FINANCE_CHANNEL,id,NotificationFactory.transaction(context,sms,card,NotificationFactory.summary(context,sms)));
             return;
         }
         var open = new Intent(context, MainActivity.class).setAction(OPEN_SPENDING)

@@ -27,7 +27,17 @@ final class NotificationFactory {
     }
     static String currency(String raw){return raw.isEmpty()?"":money(new BigDecimal(raw.replace(",","")));}
     private static final String AMOUNT="(?:INR|Rs\\.?|₹)\\s*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)";
-    static Notification transaction(Context c,Ledger.Message sms,boolean card) {
+    static Awareness.Summary summary(Context c, Ledger.Message sms) {
+        var prefs = new NotificationPreferences(c);
+        if (!prefs.feature("totals",true)) return Awareness.Summary.EMPTY;
+        try {
+            var data = new WorkbenchStore(c).read();
+            return new Awareness.Summary(Awareness.totalLine(data,sms,java.time.ZoneId.systemDefault()), "");
+        } catch (Exception unavailable) {
+            return Awareness.Summary.EMPTY;
+        }
+    }
+    static Notification transaction(Context c,Ledger.Message sms,boolean card, Awareness.Summary summary) {
         var tx=sms.transaction();
         String bank=BankBalances.bankFor(sms); if(bank==null || bank.isEmpty()) bank=sms.sender;
         String merchant=CategoryReview.merchant(sms.body);
@@ -38,7 +48,7 @@ final class NotificationFactory {
             var d=new CardSpend(bank+" Card"+(suffix.isEmpty()?"":" ••"+suffix),merchant,tx.amount,currency(match("outstanding(?: balance| amount)?[. :]*"+AMOUNT,sms.body)),ref,Ledger.category(sms));
             header=d.header();party=d.merchant();metric=d.outstanding();category=d.category().equals("Food")?"Food and dining":d.category();
         } else {
-            var d=new UpiDebit(bank+" · UPI",merchant,tx.amount,currency(match("(?:avail(?:able)?|avl|closing)\\.?\\s*(?:a/c\\s*)?bal(?:ance)?[. :]*"+AMOUNT,sms.body)),ref);
+            var d=new UpiDebit(bank+(FinanceSms.isUpi(sms.body)?" · UPI":" · Debit"),merchant,tx.amount,currency(match("(?:avail(?:able)?|avl|closing)\\.?\\s*(?:a/c\\s*)?bal(?:ance)?[. :]*"+AMOUNT,sms.body)),ref);
             header=d.header();party=d.payee().isEmpty()?"": "Sent to "+d.payee();metric=d.balance();
         }
         var open=activity(c,sms,"details");
@@ -47,6 +57,8 @@ final class NotificationFactory {
         b.setColor(0xFFE28EB3);
         for(boolean big:new boolean[]{false,true}) {
             var v=new RemoteViews(c.getPackageName(), card?(big?R.layout.notif_card_expanded:R.layout.notif_card):(big?R.layout.notif_upi_expanded:R.layout.notif_upi));
+            v.setTextViewText(R.id.notif_total,summary.total());
+            v.setViewVisibility(R.id.notif_total,summary.total().isEmpty()?View.GONE:View.VISIBLE);
             v.setTextViewText(R.id.notif_header,header);
             v.setTextViewText(R.id.notif_amount,"−"+money(tx.amount));
             v.setTextViewText(R.id.notif_metric,metric);v.setViewVisibility(R.id.notif_side,metric.isEmpty()?View.GONE:View.VISIBLE);
@@ -80,7 +92,7 @@ final class NotificationFactory {
         for(var notice:manager.getActiveNotifications()) {
             if(!message.fingerprint().equals(notice.getNotification().extras.getString("workbench_fingerprint"))) continue;
             boolean card=CardAccounts.isCreditCard(message.body) || Trip.classify(message.body)==Trip.Method.CARD;
-            try { manager.notify(notice.getTag(),notice.getId(),transaction(c,message.withCategory(category),card)); }
+            try { manager.notify(notice.getTag(),notice.getId(),transaction(c,message.withCategory(category),card,summary(c,message))); }
             catch(SecurityException revoked) { }
         }
     }

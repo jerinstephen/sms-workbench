@@ -233,7 +233,7 @@ public final class MainActivity extends GateActivity {
                 if (always) next=next.with("merchant:"+vendor,category)
                     .with("merchantdate:"+vendor,Long.toString(System.currentTimeMillis()));
                 return next;
-            },()-> { NotificationFactory.updateCategory(this,message,category); dialog.dismiss(); toast("Category saved"); });
+            },()-> { worker.execute(() -> NotificationFactory.updateCategory(this,message,category)); dialog.dismiss(); toast("Category saved"); });
         });
         var scroll=new ScrollView(this); scroll.addView(panel); dialog.setContentView(scroll);
         var window=dialog.getWindow();
@@ -2753,6 +2753,7 @@ public final class MainActivity extends GateActivity {
         var notifications = card(content, SURFACE);
         text(notifications, "Notifications", 21, INK, true);
         text(notifications, "Transactions, OTP, smart alerts, trips and quiet hours", 14, MUTED, false);
+        featureSwitch(notifications, "Monthly category total on debits", "totals", true);
         button(notifications, "Notification settings", () -> startActivity(new Intent(this, AlertsActivity.class).putExtra(AlertsActivity.SETTINGS,true)));
         button(notifications, "Alert center", () -> startActivity(new Intent(this, AlertsActivity.class)));
         if (!BuildConfig.FINANCE_ONLY) locationSettings();
@@ -2760,6 +2761,17 @@ public final class MainActivity extends GateActivity {
         text(about, "About", 19, INK, true);
         text(about, getString(R.string.app_name), 15, INK, true);
         text(about, installedVersion(), 14, MUTED, false);
+    }
+
+    private void featureSwitch(LinearLayout panel, String label, String key, boolean initial) {
+        var prefs = new NotificationPreferences(this);
+        var toggle = new Switch(this);
+        toggle.setText(label);
+        toggle.setMinHeight(dp(48));
+        toggle.setTextColor(INK);
+        toggle.setChecked(prefs.feature(key, initial));
+        panel.addView(toggle);
+        toggle.setOnCheckedChangeListener((view, checked) -> prefs.featureSet(key, checked));
     }
 
     private void locationSettings() {

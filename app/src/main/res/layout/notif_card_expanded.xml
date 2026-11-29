@@ -13,6 +13,7 @@
       <TextView android:id="@+id/notif_metric" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="" android:textSize="12sp" android:textColor="#E8EAED" android:includeFontPadding="false"/>
     </LinearLayout>
   </LinearLayout>
+  <TextView android:id="@+id/notif_total" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="12sp" android:textColor="?android:attr/textColorPrimary"/>
   <TextView android:id="@+id/notif_party" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="" android:textSize="12sp" android:textColor="#BBC0C7" android:includeFontPadding="false"/>
   <TextView android:id="@+id/notif_category" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="" android:textSize="11sp" android:textColor="#E6C866" android:includeFontPadding="false" android:layout_marginTop="3dp"/>
   <TextView android:id="@+id/notif_details" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="" android:textSize="11sp" android:textColor="#BBC0C7" android:includeFontPadding="false" android:layout_marginTop="5dp" android:maxLines="3"/>
