@@ -1458,6 +1458,19 @@ public final class MainActivity extends GateActivity {
         }
         if (!demo && new NotificationPreferences(this).feature("review",true))
             button(content, "Review Uncategorized Spending", this::bulkReview);
+        if (!demo) {
+            int autoCount = 0;
+            for (var r : derivedRows) {
+                if (r.categorySource() != null && !AutoCategorizer.SOURCE_USER.equals(r.categorySource())
+                        && !AutoCategorizer.SOURCE_RULE.equals(r.categorySource())) {
+                    autoCount++;
+                }
+            }
+            if (autoCount > 0) {
+                button(content, "Categorized Automatically · " + autoCount + (autoCount == 1 ? " Item" : " Items"),
+                    this::bulkReview);
+            }
+        }
         if (!demo) mindfulGoalsCard();
         if (messages.isEmpty() && !demo && !BuildConfig.FINANCE_ONLY) button(content, "Try Sample Data", this::openDemo);
         var actions = new LinearLayout(this);
@@ -3390,6 +3403,41 @@ public final class MainActivity extends GateActivity {
         settingsSwitchRow(mindfulGroup, R.drawable.nav_inbox, "Bulk Category Review",
             "Show uncategorized spending review prompts on Home.", mindfulness.feature("review", true),
             (v, enabled) -> { mindfulness.feature("review", enabled); render(); });
+        settingsSwitchRow(mindfulGroup, R.drawable.nav_inbox, "Auto-Categorize",
+            "Automatically categorize common Indian merchants and UPI debits on-device.",
+            mindfulness.feature("auto_categorize", true),
+            (v, enabled) -> {
+                mindfulness.feature("auto_categorize", enabled);
+                ensureParsedIndexIfNeeded();
+                render();
+            });
+        settingsRow(mindfulGroup, R.drawable.nav_inbox, "Reset Auto Categories",
+            "Clear automatic categories while preserving your manual edits.", () -> {
+                if (busy || store == null) return;
+                worker.execute(() -> {
+                    store.clearAutoCategories();
+                    runOnUiThread(() -> {
+                        toast("Cleared automatic categories.");
+                        ensureParsedIndexIfNeeded();
+                        render();
+                    });
+                });
+            });
+        settingsSwitchRow(mindfulGroup, R.drawable.nav_spending, "AI Categorization Fallback",
+            "Optional: send only merchant name and amount range for low-confidence items.",
+            mindfulness.feature("auto_ai_fallback", false),
+            (v, enabled) -> {
+                if (!enabled) {
+                    mindfulness.feature("auto_ai_fallback", false);
+                    return;
+                }
+                new AlertDialog.Builder(dialogContext())
+                    .setTitle("Enable AI Categorization Fallback?")
+                    .setMessage("Only low-confidence items will be sent to your configured model server, sharing only merchant name and amount range (never raw SMS).")
+                    .setNegativeButton("Cancel", (d, w) -> { mindfulness.feature("auto_ai_fallback", false); render(); })
+                    .setPositiveButton("Allow", (d, w) -> mindfulness.feature("auto_ai_fallback", true))
+                    .show();
+            });
         settingsSwitchRow(mindfulGroup, R.drawable.nav_inbox, "Learn Repeated Categories",
             "Offer to remember merchant category rules automatically.", mindfulness.feature("learn", true),
             (v, enabled) -> mindfulness.feature("learn", enabled));
@@ -4350,10 +4398,22 @@ public final class MainActivity extends GateActivity {
             for (var m : messages) if (!m.hasSplit() && m.categoryOverride == null && Ledger.expense(m) != null
                 && daily.category(m).isEmpty() && vendor.equals(DailyLedger.key(CategoryReview.merchant(m.body)))) matches.add(m);
             String[] rows = matches.stream().map(m -> MESSAGE_DATE.format(Instant.ofEpochMilli(m.date).atZone(zone)) + " · " + money(Ledger.expense(m))).toArray(String[]::new);
-            Runnable future = () -> saveDaily(d -> d.with("merchant:" + vendor,category).with("merchantdate:" + vendor,Long.toString(System.currentTimeMillis())).with("category:" + message.fingerprint(),category),this::render);
-            new AlertDialog.Builder(dialogContext()).setTitle(hint + " → " + category + " · " + rows.length + " older matches")
-                .setItems(rows,null).setNegativeButton("Cancel",null).setNeutralButton("Future only",(v,w)->future.run())
-                .setPositiveButton("Apply to matches",(v,w)->saveDaily(d -> d.with("merchant:"+vendor,category).with("merchantdate:"+vendor,"0").with("category:"+message.fingerprint(),category),this::render)).show();
+            var previousDaily = daily;
+            Runnable future = () -> saveDaily(d -> d.with("merchant:" + vendor, category)
+                .with("merchantdate:" + vendor, Long.toString(System.currentTimeMillis()))
+                .with("category:" + message.fingerprint(), category), this::render);
+            new AlertDialog.Builder(dialogContext()).setTitle("Apply to " + rows.length + " Similar Transactions?")
+                .setItems(rows, null).setNegativeButton("Cancel", null).setNeutralButton("Future Only", (v, w) -> future.run())
+                .setPositiveButton("Apply to All", (v, w) -> saveDaily(d -> d.with("merchant:" + vendor, category)
+                    .with("merchantdate:" + vendor, "0").with("category:" + message.fingerprint(), category), () -> {
+                        render();
+                        new AlertDialog.Builder(dialogContext())
+                            .setTitle("Applied to " + rows.length + " Similar Transactions")
+                            .setMessage("Saved " + hint + " → " + category + ".")
+                            .setPositiveButton("OK", null)
+                            .setNeutralButton("Undo", (ud, uw) -> saveDaily(d -> previousDaily, this::render))
+                            .show();
+                    })).show();
         });
         var builder = new AlertDialog.Builder(dialogContext()).setTitle("Change spending category").setView(scroll)
             .setNegativeButton(returnToList == null ? "Cancel" : "Back", (dialog, choice) -> {

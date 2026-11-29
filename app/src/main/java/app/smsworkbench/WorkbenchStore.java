@@ -48,6 +48,8 @@ final class WorkbenchStore {
         e.accountSuffix = r.cardLast4();
         e.merchant = r.merchant();
         e.category = r.category();
+        e.categorySource = r.categorySource();
+        e.confidence = r.confidence();
         e.isFinancial = r.financial();
         e.parserVersion = r.parserVersion();
         e.rulesVersion = r.rulesVersion();
@@ -103,19 +105,53 @@ final class WorkbenchStore {
         prefs.edit().putBoolean("plain_done", true).apply();
     }
 
+    boolean autoCategorizeEnabled() {
+        return new NotificationPreferences(context).feature("auto_categorize", true);
+    }
+
+    int autoCategorizedCount() {
+        return db.parts().autoCategorizedCount();
+    }
+
+    void clearAutoCategories() {
+        synchronized (LOCK) {
+            db.parts().clearAutoCategories();
+        }
+    }
+
     boolean parsedIndexNeedsRebuild(DailyLedger daily, FinanceAdjustments adjusted, int messageCount) {
-        int rulesVer = ParsedSmsIndex.rulesVersion(daily, adjusted);
+        int rulesVer = ParsedSmsIndex.rulesVersion(daily, adjusted, autoCategorizeEnabled());
         return db.parts().currentTransactionCount(ParsedSmsIndex.PARSER_VERSION, rulesVer) != messageCount;
     }
 
+    private Map<String, String> dictionary() {
+        try {
+            return AutoCategorizer.loadDictionary(context.getAssets().open("merchants.json"));
+        } catch (Exception ignored) {
+            return AutoCategorizer.loadDictionary(null);
+        }
+    }
+
     int rebuildParsedIndex(List<Ledger.Message> messages, DailyLedger daily, FinanceAdjustments adjusted, java.time.ZoneId zone) {
-        int rulesVer = ParsedSmsIndex.rulesVersion(daily, adjusted);
+        boolean autoEnabled = autoCategorizeEnabled();
+        int rulesVer = ParsedSmsIndex.rulesVersion(daily, adjusted, autoEnabled);
+        var dictionary = dictionary();
         synchronized (LOCK) {
             db.runInTransaction(() -> {
+                var userRows = new HashMap<String, WorkbenchDatabase.TransactionRow>();
+                for (var u : db.parts().userCategorizedRows()) userRows.put(u.fingerprint, u);
                 db.parts().clearTransactions();
                 var batch = new ArrayList<WorkbenchDatabase.TransactionRow>(250);
                 for (var m : messages) {
-                    batch.add(toEntity(ParsedSmsIndex.parse(m, daily, adjusted, zone, ParsedSmsIndex.PARSER_VERSION, rulesVer)));
+                    var entity = toEntity(ParsedSmsIndex.parse(m, daily, adjusted, zone,
+                        ParsedSmsIndex.PARSER_VERSION, rulesVer, dictionary, autoEnabled));
+                    var preserved = userRows.get(entity.fingerprint);
+                    if (preserved != null && preserved.category != null && !preserved.category.isEmpty()) {
+                        entity.category = preserved.category;
+                        entity.categorySource = AutoCategorizer.SOURCE_USER;
+                        entity.confidence = AutoCategorizer.CONF_HIGH;
+                    }
+                    batch.add(entity);
                     if (batch.size() >= 250) {
                         db.parts().saveTransactions(batch);
                         batch.clear();
@@ -147,7 +183,8 @@ final class WorkbenchStore {
             for (var e : dbRows) {
                 int kind = "DEBIT".equals(e.direction) ? 1 : "CREDIT".equals(e.direction) ? 2 : "REFUND".equals(e.direction) ? 3 : "TRANSFER".equals(e.direction) ? 4 : "BILL".equals(e.direction) ? 5 : 0;
                 out.add(new ParsedSmsIndex.Row(e.fingerprint, e.timestamp, 1, e.isFinancial, e.parserVersion, e.rulesVersion,
-                    kind, e.amount, e.method, e.bank, e.accountSuffix, e.creditCard, e.category, e.merchant, e.balancePaise, e.balanceDailyReport));
+                    kind, e.amount, e.method, e.bank, e.accountSuffix, e.creditCard, e.category, e.merchant, e.balancePaise, e.balanceDailyReport,
+                    e.categorySource, e.confidence));
             }
             return out;
         }
@@ -371,11 +408,24 @@ final class WorkbenchStore {
             db.parts().remove("sms:" + id);
             db.parts().deleteTransaction(id);
         }
-        int rulesVer = ParsedSmsIndex.rulesVersion(null, null);
+        boolean autoEnabled = autoCategorizeEnabled();
+        var dictionary = dictionary();
+        var curDaily = cached == null ? null : cached.daily();
+        var curAdj = cached == null ? null : cached.adjustments();
+        int rulesVer = ParsedSmsIndex.rulesVersion(curDaily, curAdj, autoEnabled);
+        var userRows = new HashMap<String, WorkbenchDatabase.TransactionRow>();
+        for (var u : db.parts().userCategorizedRows()) userRows.put(u.fingerprint, u);
         var parsedBatch = new ArrayList<WorkbenchDatabase.TransactionRow>();
         for (var m : changed) {
-            parsedBatch.add(toEntity(ParsedSmsIndex.parse(m, null, null, java.time.ZoneId.systemDefault(),
-                ParsedSmsIndex.PARSER_VERSION, rulesVer)));
+            var entity = toEntity(ParsedSmsIndex.parse(m, curDaily, curAdj,
+                java.time.ZoneId.systemDefault(), ParsedSmsIndex.PARSER_VERSION, rulesVer, dictionary, autoEnabled));
+            var preserved = userRows.get(entity.fingerprint);
+            if (preserved != null && preserved.category != null && !preserved.category.isEmpty()) {
+                entity.category = preserved.category;
+                entity.categorySource = AutoCategorizer.SOURCE_USER;
+                entity.confidence = AutoCategorizer.CONF_HIGH;
+            }
+            parsedBatch.add(entity);
             if (parsedBatch.size() >= 250) {
                 db.parts().saveTransactions(parsedBatch);
                 parsedBatch.clear();

@@ -8,10 +8,24 @@ final class ParsedSmsIndex {
 
     record Row(String fingerprint, long date, int type, boolean financial, int parserVersion, int rulesVersion,
                int kind, long amountPaise, String method, String bank, String cardLast4, boolean creditCard,
-               String category, String merchant, Long balancePaise, boolean balanceDailyReport) {}
+               String category, String merchant, Long balancePaise, boolean balanceDailyReport,
+               String categorySource, String confidence) {
+        Row(String fingerprint, long date, int type, boolean financial, int parserVersion, int rulesVersion,
+                int kind, long amountPaise, String method, String bank, String cardLast4, boolean creditCard,
+                String category, String merchant, Long balancePaise, boolean balanceDailyReport) {
+            this(fingerprint, date, type, financial, parserVersion, rulesVersion, kind, amountPaise,
+                method, bank, cardLast4, creditCard, category, merchant, balancePaise, balanceDailyReport, null, null);
+        }
+    }
 
     static int rulesVersion(DailyLedger daily, FinanceAdjustments adjusted) {
+        return rulesVersion(daily, adjusted, true);
+    }
+
+    static int rulesVersion(DailyLedger daily, FinanceAdjustments adjusted, boolean autoEnabled) {
         int hash = 17;
+        hash = 31 * hash + AutoCategorizer.version();
+        hash = 31 * hash + (autoEnabled ? 1 : 0);
         if (daily != null) {
             for (var key : daily.keys()) {
                 if (key.startsWith("merchant:") || key.startsWith("category:") || key.startsWith("budget:")
@@ -46,11 +60,17 @@ final class ParsedSmsIndex {
 
     static Row parse(Ledger.Message m, DailyLedger daily, FinanceAdjustments adjusted,
                      ZoneId zone, int parserVersion, int rulesVersion) {
+        return parse(m, daily, adjusted, zone, parserVersion, rulesVersion, null, true);
+    }
+
+    static Row parse(Ledger.Message m, DailyLedger daily, FinanceAdjustments adjusted,
+                     ZoneId zone, int parserVersion, int rulesVersion,
+                     Map<String, String> dictionary, boolean autoEnabled) {
         String fp = m.fingerprint();
         boolean financial = isFinancial(m);
         if (!financial) {
             return new Row(fp, m.date, m.type, false, parserVersion, rulesVersion,
-                0, 0L, "", null, null, false, null, null, null, false);
+                0, 0L, "", null, null, false, null, null, null, false, null, null);
         }
         var tx = m.transaction();
         int kind = tx == null ? 0 : (tx.kind == FinanceSms.Kind.EXPENSE ? 1
@@ -67,7 +87,8 @@ final class ParsedSmsIndex {
             cardLast4 = TransactionParties.cardSuffix(m.body);
             creditCard = CardAccounts.isCreditCard(m.body) && !CardAccounts.isDebitCard(m.body);
         }
-        String category = daily == null ? null : daily.category(m);
+        var catResult = AutoCategorizer.classify(m, daily, dictionary, autoEnabled);
+        String category = catResult.applied() ? catResult.category() : null;
         String merchant = DailyLedger.key(CategoryReview.merchant(m.body));
         Long balancePaise = null;
         boolean balanceDaily = false;
@@ -79,6 +100,7 @@ final class ParsedSmsIndex {
             }
         }
         return new Row(fp, m.date, m.type, true, parserVersion, rulesVersion,
-            kind, amountPaise, methodName, bank, cardLast4, creditCard, category, merchant, balancePaise, balanceDaily);
+            kind, amountPaise, methodName, bank, cardLast4, creditCard, category, merchant, balancePaise, balanceDaily,
+            catResult.source(), catResult.confidence());
     }
 }

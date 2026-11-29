@@ -9,7 +9,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.*;
 
-@Database(entities = {WorkbenchDatabase.Part.class, WorkbenchDatabase.OverrideRow.class, WorkbenchDatabase.TransactionRow.class}, version = 3, exportSchema = false)
+@Database(entities = {WorkbenchDatabase.Part.class, WorkbenchDatabase.OverrideRow.class, WorkbenchDatabase.TransactionRow.class}, version = 4, exportSchema = false)
 public abstract class WorkbenchDatabase extends RoomDatabase {
     @Entity(tableName = "parts", primaryKeys = {"owner", "part"})
     public static class Part {
@@ -38,6 +38,8 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
         @ColumnInfo(name = "account_suffix") public String accountSuffix;
         public String merchant;
         public String category;
+        @ColumnInfo(name = "category_source") public String categorySource;
+        public String confidence;
         @ColumnInfo(name = "is_financial") public boolean isFinancial;
         @ColumnInfo(name = "parser_version") public int parserVersion;
         @ColumnInfo(name = "rules_version") public int rulesVersion;
@@ -67,6 +69,9 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
         @Query("SELECT * FROM transactions WHERE is_financial = 1 AND timestamp >= :start AND timestamp < :end ORDER BY timestamp DESC") List<TransactionRow> financialRange(long start, long end);
         @Query("SELECT merchant, COUNT(*) AS txCount, SUM(amount) AS totalPaise FROM transactions WHERE is_financial = 1 AND direction = 'DEBIT' AND timestamp >= :start AND timestamp < :end AND merchant IS NOT NULL AND merchant != '' GROUP BY merchant ORDER BY totalPaise DESC LIMIT :limit") List<MerchantSum> topMerchants(long start, long end, int limit);
         @Query("SELECT COUNT(*) FROM transactions WHERE parser_version = :pv AND rules_version = :rv") int currentTransactionCount(int pv, int rv);
+        @Query("SELECT COUNT(*) FROM transactions WHERE is_financial = 1 AND category_source IN ('merchant_list', 'keyword', 'auto')") int autoCategorizedCount();
+        @Query("SELECT * FROM transactions WHERE category_source = 'user'") List<TransactionRow> userCategorizedRows();
+        @Query("UPDATE transactions SET category = NULL, category_source = NULL, confidence = NULL WHERE category_source IN ('merchant_list', 'keyword', 'auto')") void clearAutoCategories();
     }
 
     public static class MerchantSum {
@@ -95,9 +100,17 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
         }
     };
 
+    static final Migration MIGRATION_3_4 = new Migration(3, 4) {
+        @Override public void migrate(@NonNull SupportSQLiteDatabase db) {
+            db.execSQL("ALTER TABLE `transactions` ADD COLUMN `category_source` TEXT");
+            db.execSQL("ALTER TABLE `transactions` ADD COLUMN `confidence` TEXT");
+            db.execSQL("UPDATE `transactions` SET `category_source` = 'user', `confidence` = 'high' WHERE `category` IS NOT NULL AND `category` != ''");
+        }
+    };
+
     static synchronized WorkbenchDatabase open(Context context) {
         if (instance == null) instance = Room.databaseBuilder(context.getApplicationContext(),
-            WorkbenchDatabase.class, "workbench.sqlite").addMigrations(MIGRATION_1_2, MIGRATION_2_3).build();
+            WorkbenchDatabase.class, "workbench.sqlite").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build();
         return instance;
     }
 

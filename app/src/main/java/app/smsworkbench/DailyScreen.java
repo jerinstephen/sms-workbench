@@ -73,9 +73,17 @@ final class DailyScreen {
         if (matched.isEmpty()) { notice("SMS-detected transactions", "No matching expenses."); return; }
         int start = page * 35;
         int end = Math.min(matched.size(), start + 35);
-        String[] rows = matched.subList(start, end).stream().map(item -> DailyLedger.vendor(item) + "\n"
-            + Trip.money(CategorySplit.paise(Ledger.total(data.allocations(reconciled, item)))) + " · "
-            + day(item) + " · " + reconciled.method(item).label).toArray(String[]::new);
+        Map<String, String> loaded;
+        try { loaded = AutoCategorizer.loadDictionary(host.getAssets().open("merchants.json")); }
+        catch (Exception ignored) { loaded = AutoCategorizer.loadDictionary(null); }
+        final var autoMap = loaded;
+        String[] rows = matched.subList(start, end).stream().map(item -> {
+            var auto = AutoCategorizer.classify(item, data, autoMap, true);
+            String tag = auto.applied() && AutoCategorizer.CONF_MEDIUM.equals(auto.confidence()) ? " · [Auto: " + auto.category() + "]" : "";
+            return DailyLedger.vendor(item) + tag + "\n"
+                + Trip.money(CategorySplit.paise(Ledger.total(data.allocations(reconciled, item)))) + " · "
+                + day(item) + " · " + reconciled.method(item).label;
+        }).toArray(String[]::new);
         var dialog = new AlertDialog.Builder(host.dialogContext()).setTitle("SMS-detected · " + matched.size() + " expenses")
             .setItems(rows, (opened, index) -> { edit(matched.get(start + index)); }).setNeutralButton("Close", null);
         if (page > 0) dialog.setNegativeButton("Previous", (opened, index) -> results(query, page - 1));
