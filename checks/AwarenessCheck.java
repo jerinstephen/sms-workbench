@@ -64,7 +64,7 @@ public final class AwarenessCheck {
         // 3. Over-limit state: spending 500 on a 421.60 UPI budget -> overToday > 0, left == 0, tomorrow adjusted
         var bigUpi = new Ledger.Message("HDFCBK", "INR 500 debited via UPI to Mart.", midday, 1, false);
         var overPlan = journal.with("payday:date", today.plusDays(10).toString())
-            .with("payday:balance", "6700").with("payday:since", Long.toString(midday - 1000));
+            .with("payday:balance", "6700").with("payday:upi_share", "68").with("payday:since", Long.toString(midday - 1000));
         var overSplit = PaydayPlan.split(overPlan, List.of(bigUpi), FinanceAdjustments.EMPTY,
             today, zone, List.of(), List.of(), null, null, null);
         assert overSplit.upi().left().signum() == 0;
@@ -76,6 +76,17 @@ public final class AwarenessCheck {
             journal.with("payday:date", today.toString()).with("payday:balance", "5000"),
             List.of(), FinanceAdjustments.EMPTY, today, zone, List.of(), List.of(), null, null, null);
         assert "Set your payday".equals(paydayReset.invitation());
+
+        // 5. Card billing cycle Safe to Spend: close 19, today Nov 29 -> 21 days left until Dec 19, max 30,000
+        var ccMsg = new Ledger.Message("HDFCBK", "INR 100 spent on Credit Card XX9084 at Store.", midday - 86_400_000L * 20, 1, false);
+        var ccAccount = CardAccounts.index(List.of(ccMsg), zone, FinanceAdjustments.EMPTY).get(0);
+        var ccSummary = CardBillingSummary.from(ccAccount, today, zone, true, 19, 8, null);
+        assert ccSummary.daysLeftInCycle() == 21;
+        var ccPlan = PaydayPlan.cardToday(journal, ccAccount, ccSummary, new BigDecimal("200"),
+            new BigDecimal("30000"), today, 10, "");
+        assert ccPlan.hasCycle();
+        assert ccPlan.dayBudget().compareTo(new BigDecimal("1428.57")) == 0;
+        assert ccPlan.toPayday().compareTo(new BigDecimal("30000")) == 0;
 
         System.out.println("Awareness checks passed");
     }

@@ -20,6 +20,10 @@ Smart alerts are opt-in. They identify upcoming bills, categories at 85% or more
 
 Android owns the outer shade, notification groups, lock screen, heads-up timing and channel behavior. Custom layouts provide app content within system size limits. Existing channel importance and stricter lock-screen policies remain controlled by Android.
 
+## Loading states
+
+App chrome (header, sub-tabs, filter chips, and bottom navigation) renders immediately on launch without a blank loading screen. When a saved Home summary snapshot exists, Home displays the saved numbers first with a progress bar and `"Updating · showing numbers from <time>"`, transitions to `"✓ Updated just now"` when fresh data arrives, or preserves the saved numbers behind an amber `"Couldn't refresh · showing numbers from <time>"` banner with `Retry` if loading fails. On a first launch with no saved snapshot, Home, Money, and Insights render layout-matched placeholder cards. First-time phone SMS imports display a `"Reading your SMS"` progress card with message counts, percentage, `Pause` / `Resume`, and `"Partial results"` while keeping the app usable.
+
 ## Validation
 
 `checks/CoreCheck.java` covers the existing finance, trip and encrypted restore behavior. `checks/MockupFlowCheck.java` covers item assignment, exact receipt/tax rounding, older receipt migration, quiet-hour boundaries and history retention. Both run in the Android build and merged-release workflows.

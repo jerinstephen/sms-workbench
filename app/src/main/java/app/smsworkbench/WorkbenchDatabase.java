@@ -46,18 +46,21 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
         return instance;
     }
 
-    // Split ciphertext so large inboxes and receipt images fit Android cursor windows.
-    void put(String owner, byte[] clear) throws Exception {
-        byte[] encrypted = DeviceSecrets.encrypt(DeviceSecrets.INBOX_KEY, clear);
+    // Split payload so large inboxes and receipt images fit Android cursor windows.
+    void put(String owner, byte[] clear) {
         parts().remove(owner);
         final int chunk = 128 * 1024;
-        for (int offset = 0; offset < encrypted.length; offset += chunk) {
+        for (int offset = 0; offset < clear.length; offset += chunk) {
             var row = new Part();
             row.owner = owner;
             row.part = offset / chunk;
-            row.payload = Arrays.copyOfRange(encrypted, offset, Math.min(encrypted.length, offset + chunk));
+            row.payload = Arrays.copyOfRange(clear, offset, Math.min(clear.length, offset + chunk));
             parts().insert(row);
         }
+    }
+
+    static byte[] decodePayload(byte[] raw) throws Exception {
+        return DeviceSecrets.encrypted(raw) ? DeviceSecrets.decrypt(DeviceSecrets.INBOX_KEY, raw) : raw;
     }
 
     byte[] get(String owner) throws Exception {
@@ -67,6 +70,6 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
             if (row.part != next++) throw new IOException("Incomplete database record.");
             bytes.write(row.payload);
         }
-        return DeviceSecrets.decrypt(DeviceSecrets.INBOX_KEY, bytes.toByteArray());
+        return decodePayload(bytes.toByteArray());
     }
 }

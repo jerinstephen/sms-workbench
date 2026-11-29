@@ -129,6 +129,12 @@ public final class MainActivity extends GateActivity {
     private String busyLabel = "Working...";
     private LinearLayout busyBar;
     private TextView busyStatus;
+    private String freshnessState = "updating";
+    private long lastLoadedAt;
+    private boolean importingSms;
+    private int importProcessed;
+    private int importTotal;
+    private volatile boolean importPaused;
     private boolean demo;
     private boolean archiveReady;
 
@@ -145,27 +151,17 @@ public final class MainActivity extends GateActivity {
         models = new ModelSettings(this);
         phoneRegion = ContactNames.region(this);
         registerShortcuts();
-        if ("Home".equals(page)) {
-            resolveTheme();
-            var loading = column();
-            loading.setPadding(dp(20),dp(16),dp(20),dp(16));
-            loading.setBackgroundColor(PAPER);
-            text(loading,"Home",29,INK,true);
-            text(loading,"Loading Spending...",16,MUTED,false);
-            var progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-            progress.setIndeterminate(true);
-            progress.setIndeterminateTintList(ColorStateList.valueOf(PINE));
-            var barLayout = new LinearLayout.LayoutParams(-1, dp(4));
-            barLayout.topMargin = dp(8);
-            loading.addView(progress, barLayout);
-            setContentView(loading);
-        } else render();
+        render();
+        freshnessState = "updating";
         run("Loading Inbox...", () -> {
             store = new WorkbenchStore(this);
             return new InboxData(store.read());
         }, result -> {
             setInbox(result);
             archiveReady = true;
+            freshnessState = "loaded";
+            lastLoadedAt = System.currentTimeMillis();
+            saveHomeSnapshot();
             render();
             openNoticeIfReady();
             runPendingWidgetAction();
@@ -1341,6 +1337,10 @@ public final class MainActivity extends GateActivity {
     }
 
     private void dailyMonitor() {
+        if (!archiveReady) {
+            moneyLoadingPlaceholders();
+            return;
+        }
         var summary = card(content, DEEP);
         monthNavigation(summary);
         var data = analytics.getOrDefault(month, new MonthAnalytics());
@@ -1416,7 +1416,14 @@ public final class MainActivity extends GateActivity {
     private boolean donutView;
 
     private void homeScreen() {
-        if (!archiveReady) { loadingCards(); return; }
+        var snapshot = GateActivity.pinEnabled(this) ? null : HomeSnapshot.read(this);
+        if (importingSms) importProgressCard();
+        freshnessBanner(snapshot);
+        if (!archiveReady) {
+            if (snapshot != null) renderHomeSnapshot(snapshot);
+            else loadingCards();
+            return;
+        }
         if (new NotificationPreferences(this).feature("home",true) && homePlan != null) {
             var payday = card(content, DEEP);
             AwarenessCards.home(payday,theme,homePlan);
@@ -1542,23 +1549,204 @@ public final class MainActivity extends GateActivity {
         return report.movementsByDay.containsKey(1) && report.movementsByDay.containsKey(period.lengthOfMonth());
     }
 
+    private void placeholderBlock(LinearLayout parent, int widthDp, int heightDp, int bottomDp) {
+        var bar = new View(this);
+        bar.setBackground(shape(PALE, 8));
+        var lp = new LinearLayout.LayoutParams(widthDp < 0 ? -1 : dp(widthDp), dp(heightDp));
+        lp.bottomMargin = dp(bottomDp);
+        parent.addView(bar, lp);
+    }
+
+    private void freshnessBanner(HomeSnapshot snapshot) {
+        if (importingSms) return;
+        String timeLabel = snapshot != null ? snapshot.formattedTime(zone)
+            : lastLoadedAt > 0 ? java.time.Instant.ofEpochMilli(lastLoadedAt).atZone(zone)
+                .format(java.time.format.DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)).toLowerCase(Locale.ENGLISH)
+            : "earlier";
+        if ("failed".equals(freshnessState)) {
+            var banner = card(content, 0xFF3A2D18);
+            var row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            banner.addView(row);
+            var msg = text(row, "Couldn't refresh · showing numbers from " + timeLabel, 13, 0xFFF5C451, true);
+            msg.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+            control(row, "Retry", true, "chip", this::retryRefresh);
+            return;
+        }
+        if ("loaded".equals(freshnessState)) {
+            text(content, "✓ Updated just now", 12, theme.income(), true);
+            return;
+        }
+        if (snapshot != null || archiveReady) {
+            text(content, "Updating · showing numbers from " + timeLabel, 12, MUTED, false);
+        }
+    }
+
+    private void retryRefresh() {
+        freshnessState = "updating";
+        render();
+        run("Refreshing...", () -> {
+            if (store == null) store = new WorkbenchStore(this);
+            return new InboxData(canReadSms() ? store.syncNewSms() : store.read());
+        }, result -> {
+            setInbox(result);
+            archiveReady = true;
+            freshnessState = "loaded";
+            lastLoadedAt = System.currentTimeMillis();
+            saveHomeSnapshot();
+            render();
+        });
+    }
+
+    private void importProgressCard() {
+        var cardView = card(content, SURFACE);
+        var head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        cardView.addView(head);
+        text(head, "Reading your SMS", 16, INK, true).setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        int pct = importTotal > 0 ? Math.min(100, Math.round(importProcessed * 100f / importTotal)) : 0;
+        text(head, pct + "%", 15, PINE, true);
+        var bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        bar.setMax(Math.max(1, importTotal));
+        bar.setProgress(Math.min(importProcessed, Math.max(1, importTotal)));
+        bar.setIndeterminate(importTotal <= 0);
+        bar.setProgressTintList(ColorStateList.valueOf(PINE));
+        var barLp = new LinearLayout.LayoutParams(-1, dp(6));
+        barLp.topMargin = dp(8);
+        barLp.bottomMargin = dp(8);
+        cardView.addView(bar, barLp);
+        var fmt = java.text.NumberFormat.getIntegerInstance();
+        String countText = importTotal > 0
+            ? fmt.format(importProcessed) + " of " + fmt.format(importTotal) + " messages"
+            : fmt.format(importProcessed) + " messages read";
+        var row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        cardView.addView(row);
+        var info = column();
+        row.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+        text(info, countText, 13, INK, true);
+        text(info, "You can keep using the app", 12, MUTED, false);
+        control(row, importPaused ? "Resume" : "Pause", false, "chip", () -> {
+            importPaused = !importPaused;
+            render();
+        });
+    }
+
+    private void renderHomeSnapshot(HomeSnapshot snap) {
+        var hero = card(content, SURFACE);
+        text(hero, (snap.estimated() ? "Estimated balance · " : "Available balance · ") + snap.accountLabel(), 14, MUTED, true);
+        text(hero, snap.balanceText(), 28, INK, true);
+        String subtitle = importingSms
+            ? "Partial results · Based on " + java.text.NumberFormat.getIntegerInstance().format(importProcessed) + " SMS"
+            : (snap.estimated() ? "Estimated · " : "") + "Updated " + snap.formattedTime(zone);
+        text(hero, subtitle, 12, MUTED, false);
+
+        var stats = card(content, SURFACE);
+        var row = new LinearLayout(this);
+        stats.addView(row);
+        var sCol = column();
+        row.addView(sCol, new LinearLayout.LayoutParams(0, -2, 1));
+        text(sCol, "Spent", 12, MUTED, false);
+        text(sCol, snap.spentText(), 16, theme.expense(), true);
+        var iCol = column();
+        row.addView(iCol, new LinearLayout.LayoutParams(0, -2, 1));
+        text(iCol, "Income", 12, MUTED, false);
+        text(iCol, snap.incomeText(), 16, theme.income(), true);
+        var tCol = column();
+        row.addView(tCol, new LinearLayout.LayoutParams(0, -2, 1));
+        text(tCol, "Transactions", 12, MUTED, false);
+        text(tCol, Integer.toString(snap.transactionCount()), 16, INK, true);
+
+        if (snap.uncategorizedCount() > 0 && !snap.uncategorizedText().isEmpty()) {
+            var uncat = card(content, 0xFF3A2D18);
+            text(uncat, snap.uncategorizedText() + " to categorize", 15, 0xFFF5C451, true);
+            text(uncat, snap.uncategorizedCount() + " items waiting", 12, MUTED, false);
+        }
+
+        var actions = new LinearLayout(this);
+        content.addView(actions);
+        splitControl(actions, "Payments", false, () -> dailyScreen().reminders());
+        splitControl(actions, "Reports", false, this::openMonthlyReport);
+    }
+
+    private void saveHomeSnapshot() {
+        if (demo || GateActivity.pinEnabled(this)) return;
+        var history = selectedHistory();
+        String acct = history == null ? "Account" : balanceAccountLabel(history);
+        BigDecimal bal = history == null ? BigDecimal.ZERO : history.estimate().amount();
+        boolean est = history != null && history.estimate().movements() > 0;
+        var stats = analytics.getOrDefault(month, new MonthAnalytics());
+        int txCount = stats.incomeCount + stats.expenseCount;
+        var uncat = new ReviewBatch(messages, daily, adjustments).pending;
+        BigDecimal uncatAmt = BigDecimal.ZERO;
+        for (var item : uncat) uncatAmt = uncatAmt.add(Ledger.total(daily.allocations(adjustments, item)));
+        HomeSnapshot.save(this, acct, bal, est, stats.total.expenses, stats.total.income, txCount, uncatAmt, uncat.size());
+    }
+
     private void loadingCards() {
-        var loading = card(content, SURFACE);
-        loading.setContentDescription("Loading financial data");
-        text(loading, "Loading Financial Data...", 15, INK, true);
-        var progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        progress.setIndeterminate(true);
-        progress.setIndeterminateTintList(ColorStateList.valueOf(PINE));
-        var barLayout = new LinearLayout.LayoutParams(-1, dp(4));
-        barLayout.topMargin = dp(4);
-        barLayout.bottomMargin = dp(10);
-        loading.addView(progress, barLayout);
-        for (int width : new int[]{142, 220, 176}) {
-            var bar = new View(this);
-            bar.setBackground(shape(PALE, 8));
-            var dimensions = new LinearLayout.LayoutParams(dp(width), dp(16));
-            dimensions.bottomMargin = dp(10);
-            loading.addView(bar, dimensions);
+        text(content, "Getting your numbers...", 13, MUTED, false);
+        var hero = card(content, SURFACE);
+        hero.setContentDescription("Loading financial data");
+        placeholderBlock(hero, 150, 14, 10);
+        placeholderBlock(hero, 190, 28, 10);
+        placeholderBlock(hero, 120, 12, 4);
+
+        var stats = card(content, SURFACE);
+        var statRow = new LinearLayout(this);
+        stats.addView(statRow);
+        for (int i = 0; i < 3; i++) {
+            var col = column();
+            statRow.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+            placeholderBlock(col, 56, 12, 6);
+            placeholderBlock(col, 74, 18, 2);
+        }
+
+        var actionRow = new LinearLayout(this);
+        actionRow.setPadding(0, dp(10), 0, dp(10));
+        content.addView(actionRow);
+        for (int i = 0; i < 4; i++) {
+            var wrap = column();
+            wrap.setGravity(Gravity.CENTER_HORIZONTAL);
+            actionRow.addView(wrap, new LinearLayout.LayoutParams(0, -2, 1));
+            var circle = new View(this);
+            circle.setBackground(shape(PALE, 22));
+            wrap.addView(circle, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        }
+
+        var cats = card(content, SURFACE);
+        for (int i = 0; i < 3; i++) placeholderBlock(cats, i == 0 ? 180 : i == 1 ? 230 : 150, 14, 10);
+    }
+
+    private void moneyLoadingPlaceholders() {
+        var summary = card(content, DEEP);
+        placeholderBlock(summary, 140, 14, 8);
+        placeholderBlock(summary, 170, 24, 4);
+        var chips = new LinearLayout(this);
+        chips.setPadding(0, dp(8), 0, dp(8));
+        content.addView(chips);
+        for (String label : new String[]{"All", "UPI", "Card", "Cash", "Bank"}) {
+            splitControl(chips, label, "All".equals(label), () -> {});
+        }
+        for (int i = 0; i < 4; i++) {
+            var rowCard = card(content, SURFACE);
+            placeholderBlock(rowCard, 160, 14, 8);
+            placeholderBlock(rowCard, 210, 12, 2);
+        }
+    }
+
+    private void insightsLoadingPlaceholders() {
+        var chart = card(content, SURFACE);
+        placeholderBlock(chart, 160, 16, 12);
+        placeholderBlock(chart, -1, 110, 8);
+        for (int r = 0; r < 2; r++) {
+            var row = new LinearLayout(this);
+            content.addView(row);
+            for (int c = 0; c < 2; c++) {
+                var tile = card(row, SURFACE);
+                tile.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+                placeholderBlock(tile, 80, 12, 8);
+                placeholderBlock(tile, 100, 20, 4);
+            }
         }
     }
 
@@ -1710,6 +1898,12 @@ public final class MainActivity extends GateActivity {
         limit.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         limit.setText(cardPrefs().getString("limit:" + id, ""));
         form.addView(limit);
+        text(form, "Cycle budget (₹, optional)", 15, INK, true);
+        var budget = new EditText(this);
+        budget.setSingleLine(true);
+        budget.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        budget.setText(cardPrefs().getString("budget:" + id, ""));
+        form.addView(budget);
         var scroll = new ScrollView(this);
         scroll.addView(form);
         var dialog = new AlertDialog.Builder(this).setTitle("Billing cycle and limit").setView(scroll)
@@ -1721,8 +1915,14 @@ public final class MainActivity extends GateActivity {
                 limit.setError("Enter a positive limit with up to two decimal places");
                 return;
             }
+            String budgetValue = budget.getText().toString().trim();
+            if (!budgetValue.isEmpty() && (!budgetValue.matches("[0-9]{1,12}(\\.[0-9]{1,2})?") || new BigDecimal(budgetValue).signum() <= 0)) {
+                budget.setError("Enter a positive budget with up to two decimal places");
+                return;
+            }
             cardPrefs().edit().putInt(keys[0] + id, fields.get(0).getValue())
-                .putInt(keys[1] + id, fields.get(1).getValue()).putString("limit:" + id, value).apply();
+                .putInt(keys[1] + id, fields.get(1).getValue()).putString("limit:" + id, value)
+                .putString("budget:" + id, budgetValue).apply();
             SpendingWidget.refresh(this);
             dialog.dismiss();
             render();
@@ -2199,6 +2399,10 @@ public final class MainActivity extends GateActivity {
     private int analyticsGroup;
 
     private void spending() {
+        if (!archiveReady) {
+            insightsLoadingPlaceholders();
+            return;
+        }
         var totals = spendingByMonth.getOrDefault(month, Collections.emptyMap());
         var selected = analytics.getOrDefault(month, new MonthAnalytics());
         var summary = card(content, DEEP);
@@ -4644,9 +4848,24 @@ public final class MainActivity extends GateActivity {
     }
 
     private void syncSms() {
-        toast("Reading phone SMS…");
-        ingest(() -> PhoneInbox.read(getContentResolver()), "Phone SMS synced.", "No SMS found on this phone.",
-            "Spending".equals(page) ? "Spending" : "Inbox");
+        importingSms = true;
+        importProcessed = 0;
+        importTotal = 0;
+        importPaused = false;
+        render();
+        ingest(() -> PhoneInbox.read(getContentResolver(), Integer.MAX_VALUE, Collections.emptySet(), -1, null,
+                new PhoneInbox.Progress() {
+                    @Override public void onProgress(int processed, int total, List<Ledger.Message> snapshot) {
+                        runOnUiThread(() -> {
+                            importProcessed = processed;
+                            importTotal = total;
+                            if (!isDestroyed() && "Home".equals(page)) render();
+                        });
+                    }
+                    @Override public boolean isPaused() { return importPaused; }
+                }),
+            "Phone SMS synced.", "No SMS found on this phone.",
+            "Spending".equals(page) ? "Spending" : "Home");
     }
 
     private PaydayPlan.Today homePlan;
@@ -5071,12 +5290,22 @@ public final class MainActivity extends GateActivity {
         worker.execute(() -> {
             try {
                 T value = task.run();
-                runOnUiThread(() -> { busy = false; updateBusyBar(); if (!isDestroyed()) done.accept(value); });
+                runOnUiThread(() -> {
+                    busy = false;
+                    importingSms = false;
+                    importPaused = false;
+                    updateBusyBar();
+                    if (!isDestroyed()) done.accept(value);
+                });
             } catch (Exception error) {
                 runOnUiThread(() -> {
                     busy = false;
+                    importingSms = false;
+                    importPaused = false;
+                    freshnessState = "failed";
                     updateBusyBar();
                     if (!isDestroyed()) {
+                        render();
                         String detail = error instanceof javax.crypto.AEADBadTagException
                             ? "Wrong passphrase or damaged backup."
                             : error instanceof IOException ? error.getMessage() : "Check the file format or connection and retry.";

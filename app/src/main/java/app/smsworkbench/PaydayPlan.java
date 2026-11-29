@@ -20,7 +20,7 @@ final class PaydayPlan {
     record CardToday(String cardId, String cardLabel, BigDecimal dayBudget, BigDecimal left, BigDecimal spent,
                      BigDecimal overToday, BigDecimal tomorrow, BigDecimal toPayday, BigDecimal cycleSpend,
                      BigDecimal estimatedBill, Long dueInDays, boolean estimatedBudget, String budgetSource,
-                     String invitation) {}
+                     boolean hasCycle, String invitation) {}
 
     record SplitOverview(UpiToday upi, CardToday card, BigDecimal combinedDaily, int upiSharePercent,
                          long days, String invitation) {}
@@ -199,10 +199,10 @@ final class PaydayPlan {
         if (card == null || summary == null) {
             return new CardToday("", "Card", everydayCardShare, everydayCardShare, BigDecimal.ZERO,
                 BigDecimal.ZERO, everydayCardShare, everydayCardShare.multiply(BigDecimal.valueOf(Math.max(1, paydayDays))),
-                BigDecimal.ZERO, null, null, true, "Based on your plan", invite);
+                BigDecimal.ZERO, null, null, true, "Based on your plan", false, invite);
         }
         String cardId = card.id().toString();
-        String label = card.id().bank() + " ••" + card.id().lastFour();
+        String label = card.id().issuer() + " ••" + card.id().lastFour();
         BigDecimal cycleSpend = summary.spending() == null ? BigDecimal.ZERO : summary.spending();
         BigDecimal spentToday = card.daily().getOrDefault(today, BigDecimal.ZERO);
         long cycleDaysLeft = summary.daysLeftInCycle() > 0 ? summary.daysLeftInCycle() : Math.max(1, paydayDays);
@@ -245,7 +245,7 @@ final class PaydayPlan {
         Long dueDays = summary.paymentDue() == null ? null : Math.max(0L, summary.paymentDue().toEpochDay() - today.toEpochDay());
         BigDecimal estimatedBill = summary.remaining() != null ? summary.remaining() : cycleSpend;
         return new CardToday(cardId, label, dailyBudget, left, spentToday, over, tomorrow,
-            roomRemaining, cycleSpend, estimatedBill, dueDays, estimated, source, invite);
+            roomRemaining, cycleSpend, estimatedBill, dueDays, estimated, source, summary.cycle() != null, invite);
     }
 
     private static BigDecimal recentCycleAverage(CardAccounts.Account card, YearMonth current) {

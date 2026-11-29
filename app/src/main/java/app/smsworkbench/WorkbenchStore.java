@@ -261,7 +261,7 @@ final class WorkbenchStore {
                     bytes.write(cursor.getBlob(1));
                     more = cursor.moveToNext();
                 } while (more && owner.equals(cursor.getString(0)));
-                var clear = DeviceSecrets.decrypt(DeviceSecrets.INBOX_KEY,bytes.toByteArray());
+                var clear = WorkbenchDatabase.decodePayload(bytes.toByteArray());
                 byId.put(owner.substring(4),Archive.decodeRows(clear).messages().get(0));
             }
         }
@@ -307,7 +307,7 @@ final class WorkbenchStore {
         var choices = new LinkedHashMap<String, Trip.Choice>();
         var categories = new LinkedHashMap<String, String>();
         for (var row : db.parts().overrides(trip.id())) {
-            try (var in = new DataInputStream(new ByteArrayInputStream(DeviceSecrets.decrypt(DeviceSecrets.INBOX_KEY, row.payload)))) {
+            try (var in = new DataInputStream(new ByteArrayInputStream(WorkbenchDatabase.decodePayload(row.payload)))) {
                 String category = in.readUTF();
                 if (!category.isEmpty()) categories.put(row.expenseId, category);
                 if (in.readBoolean()) {
@@ -369,7 +369,7 @@ final class WorkbenchStore {
             var row = new WorkbenchDatabase.OverrideRow();
             row.tripId = next.id();
             row.expenseId = id;
-            row.payload = DeviceSecrets.encrypt(DeviceSecrets.INBOX_KEY, bytes.toByteArray());
+            row.payload = bytes.toByteArray();
             db.parts().save(row);
         }
     }

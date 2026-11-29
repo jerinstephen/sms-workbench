@@ -179,7 +179,7 @@ final class PaydayWidgetRenderer {
             card4x2.setTextViewText(R.id.payday_footer_left_1, "Spent " + wholeMoney(context, card.spent()) + " today");
             card4x2.setTextViewText(R.id.payday_footer_right_1,
                 over ? "Tomorrow " + wholeMoney(context, card.tomorrow())
-                    : wholeMoney(context, card.toPayday()) + " to payday");
+                    : wholeMoney(context, card.toPayday()) + (card.hasCycle() ? " left in cycle" : " to payday"));
             card4x2.setTextViewText(R.id.payday_footer_left_2,
                 "Cycle spend " + wholeMoney(context, card.cycleSpend())
                     + (card.estimatedBudget() ? " · Estimated" : ""));

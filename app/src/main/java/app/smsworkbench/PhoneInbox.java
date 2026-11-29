@@ -9,15 +9,24 @@ import java.util.Collections;
 import java.util.Set;
 
 final class PhoneInbox {
+    interface Progress {
+        void onProgress(int processed, int total, List<Ledger.Message> snapshot);
+        boolean isPaused();
+    }
+
     static List<Ledger.Message> read(ContentResolver resolver) throws IOException {
-        return read(resolver, Integer.MAX_VALUE, Collections.emptySet(),-1,null);
+        return read(resolver, Integer.MAX_VALUE, Collections.emptySet(),-1,null, null);
     }
 
     static List<Ledger.Message> latest(ContentResolver resolver, int limit, Set<String> deleted) throws IOException {
-        return read(resolver, limit, deleted,-1,null);
+        return read(resolver, limit, deleted,-1,null, null);
     }
 
     static List<Ledger.Message> read(ContentResolver resolver, int limit, Set<String> deleted,long afterId,long[] highest) throws IOException {
+        return read(resolver, limit, deleted, afterId, highest, null);
+    }
+
+    static List<Ledger.Message> read(ContentResolver resolver, int limit, Set<String> deleted, long afterId, long[] highest, Progress progress) throws IOException {
         String[] fields = {
             Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE, Telephony.Sms.TYPE, Telephony.Sms._ID
         };
@@ -33,8 +42,14 @@ final class PhoneInbox {
         try (var cursor = resolver.query(Telephony.Sms.CONTENT_URI, fields, selection, types,
                 Telephony.Sms.DATE + " DESC, " + Telephony.Sms._ID + " DESC")) {
             if (cursor == null) throw new IOException("Android did not return an SMS inbox.");
+            int total = cursor.getCount();
+            int seen = 0;
             long estimatedBytes = 8;
             while (messages.size() < limit && cursor.moveToNext()) {
+                while (progress != null && progress.isPaused()) {
+                    try { Thread.sleep(150); } catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); break; }
+                }
+                seen++;
                 if (highest != null) highest[0]=Math.max(highest[0],cursor.getLong(4));
                 String body = cursor.getString(1);
                 if (body == null) continue;
@@ -48,6 +63,9 @@ final class PhoneInbox {
                     throw new IOException("The phone inbox exceeds this preview’s archive capacity.");
                 }
                 messages.add(message);
+                if (progress != null && (seen % 250 == 0 || seen == total)) {
+                    progress.onProgress(seen, total, new ArrayList<>(messages));
+                }
             }
         } catch (SecurityException error) {
             throw new IOException("Android denied access to the SMS inbox. Check SMS permission in App info.", error);
