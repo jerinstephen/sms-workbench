@@ -13,12 +13,12 @@ All widgets inherit shared refresh, snapshot reading, and privacy gating from [S
   - **4×2** (`payday_widget_upi.xml`): `"UPI · Safe to spend"`, `On track` / amber `over today` pill, `"₹X left today of ₹Y"`, progress bar, `"Spent ₹X · N payments"`, `"Payday in N days"` (or `"Tomorrow ₹Z"` when over), `"Balance ₹B · Estimated"`, pace dots, and a **Check** tap target. Tap opens `Daily` filtered to `UPI`.
   - **2×2**: Circular ring (`UPI left today`).
 - **Credit Card Safe to Spend** (`CardPaydayWidget.java`):
-  - **4×2** (`payday_widget_card.xml`): `"<Bank> ••<Last4> · Safe to spend"`, `"Due in Nd"` / `On track` / amber `over today` pill, `"₹X left today of ₹Y"`, progress bar, `"Spent ₹X today"`, `"₹R left in cycle"` (or `"to payday"`), `"Cycle spend ₹C · Estimated"`, `"Estimated bill ₹B"`, and a **Check** tap target. Tap opens `Accounts`.
+  - **4×2** (`payday_widget_card.xml`): Short title (`"HDFC ••9084"`), single status pill (`"Due in Nd"` / `"On track"` / amber `"₹X over today"`), compact **Check** icon target (`34dp × 34dp`), `"₹X left today of ₹Y"`, progress bar, `"Spent ₹X today"`, `"₹R left in cycle"` (or `"to payday"`), `"Cycle spend ₹C · Estimated"`, and `"Estimated bill ₹B"` distributed across the full widget height. Tap opens `Accounts`.
   - **2×2**: Circular ring (`Card left today`, `"Bill due in Nd"`).
-- **Shared Widget States**:
+- **Shared Widget States (`WidgetState.java`)**:
   - **Over today's limit**: Amber ring/bar (never red), `₹0` left, amber `"₹X over today"` pill, `"Tomorrow ₹Y"`.
   - **PIN lock / Hidden amounts**: Dim lock ring with `"₹ •••• · Tap to unlock"`.
-  - **Not set up**: Dashed calendar ring with `"Set your payday"` and **Set up** pill.
+  - **Not set up (`₹0` allowance or missing setup)**: Dashed calendar ring with `"Set your payday"` / `"Not set up"` and **Set up** pill (never `"On track"`). Every widget (`Combined`, `Side-by-Side`, `UPI`, `Card`, `Ring`) routes through `WidgetState.classify(...)`.
 - **Automatic Refresh**:
   - Refreshes whenever `WorkbenchStore` writes new SMS, when settings/plans change, and at midnight via [PaydayMidnightReceiver.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/PaydayMidnightReceiver.java) (rescheduled on `BOOT_COMPLETED`, `TIME_SET`, and `TIMEZONE_CHANGED`).
 

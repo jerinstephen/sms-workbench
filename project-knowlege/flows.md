@@ -21,7 +21,7 @@ flowchart TD
 
 ---
 
-## 2. SMS Ingestion, Derived `transactions` Table & Alerts
+## 2. SMS Ingestion, Derived `transactions` Table & Auto-Categorization
 
 ```mermaid
 flowchart LR
@@ -29,7 +29,8 @@ flowchart LR
     S2["Live SMS_RECEIVED (FinanceAlerts)"] --> P
     P -- Non-Financial --> N["Store in parts (is_financial = 0) & Skip Analytics"]
     P -- Financial --> F["Parse Amount, Direction, Method, Bank, Card, Merchant, Balance"]
-    F --> DB["Write parts + Incremental Upsert into transactions"]
+    F --> AC["AutoCategorizer (user -> rule -> merchants.json -> keyword -> UPI heuristic)"]
+    AC --> DB["Write parts + Upsert transactions (Preserve category_source = user)"]
     DB --> W["SpendingWidget.refresh()"]
     DB --> SA["SmartAlerts.evaluate() (Cap: 1 Gentle / 2 Balanced / 3 Strict)"]
     SA --> Q{"Quiet Hours or Daily Cap?"}

@@ -18,27 +18,17 @@ All primary screens are hosted in [MainActivity.java](file:///c:/mobile/sms/sms-
 ## 2. Home Screen (`homeScreen()`)
 
 - **Chrome-First Loading & Freshness**:
-  - Header, tabs, and bottom navigation render immediately on frame 1 (no blank loading screen).
-  - If a cached [HomeSnapshot.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/HomeSnapshot.java) exists (when PIN lock is off), Home renders the last saved balance, monthly stats, uncategorized prompt, and quick actions immediately with `"Updating · showing numbers from <time>"`.
-  - Transitions to `"✓ Updated just now"` when fresh data arrives.
+  - Header, tabs, and bottom navigation render immediately on frame 1 (no blank loading screen); `"Loading Inbox..."` and its progress bar appear only on the **Activity** tab.
+  - If a cached [HomeSnapshot.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/HomeSnapshot.java) exists (when PIN lock is off), Home renders the last saved numbers immediately with a compact `"Updating · Showing Numbers From <Time>"` status pill.
+  - Transitions to `"✓ Updated Just Now"` pill when fresh data arrives.
   - On refresh failure, keeps saved numbers on screen behind an amber `"Couldn't refresh · showing numbers from <time>"` banner with a **Retry** button.
   - On first launch with no saved snapshot, renders layout-matched grey placeholder cards (`"Getting your numbers..."`).
-- **Pausable SMS Import Card** (`importProgressCard()`):
-  - Displays `"Reading your SMS"`, percentage, progress bar, `"<processed> of <total> messages"`, `"You can keep using the app"`, **Pause / Resume** button, and `"Partial results · Based on <N> SMS"` on the balance card.
-- **Safe to Spend Payday Card** ([AwarenessCards.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/AwarenessCards.java), [PaydayPlan.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/PaydayPlan.java)):
-  - Shows daily Safe to Spend allowance, payday countdown, and **Edit payday plan** dialog:
-    - Available balance now (auto-detected from bank SMS or manual).
-    - Savings to protect.
-    - Monthly take-home income (optional, used for work-hour comparisons at 160 hrs/month).
-    - Other confirmed bills before payday + checkboxes for auto-detected upcoming bills.
-    - Next payday date (`YYYY-MM-DD`, auto-inferred from salary SMS or manual).
-    - Optional **Card cycle budget ₹** and **UPI share %** overrides.
-- **Bank Balance Hero Card**:
-  - Shows **Available balance** or **Estimated balance** (when post-snapshot SMS debits/credits exist), account selector when multiple banks exist, and show/hide balance toggle.
-- **Monthly SMS Summary Card**:
-  - Current month Income and Expenses totals + transaction counts, plus previous month comparison.
-- **Quick Actions & Review**:
-  - **Payments** (opens bill/due reminders in `DailyScreen`), **Reports** (opens AI/ChatGPT spending report flow), **Review uncategorized spending** ([BulkReview.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/BulkReview.java) swipe-card review with merchant rules), **Goals & challenges** ([MindfulGoals.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/MindfulGoals.java), [MindfulGoalStore.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/MindfulGoalStore.java) — links `"Savings to protect"` + skipped-purchase tally, 1-day/weekend/7-day no-spend challenges, quiet streak reset, and calm milestones), **Try sample data** (when empty in `sideload`), and optional **Support SMS Workbench** card (`sideload` only).
+- **Home Section Order**:
+  1. **Safe to Spend Payday Hero Card** ([AwarenessCards.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/AwarenessCards.java), [PaydayPlan.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/PaydayPlan.java)) with **Edit Payday Plan**.
+  2. **Monthly SMS Summary Card** (equal-weight padded `Income` and `Expenses` columns with auto-shrinking single-line amounts).
+  3. **Review Uncategorized Spending** (deduplicated uncategorized spending debits only via `ReviewBatch`) + **Categorized Automatically · N Items** count linking to review.
+  4. **Goals & Challenges** ([MindfulGoals.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/MindfulGoals.java), [MindfulGoalStore.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/MindfulGoalStore.java)).
+  5. **Quick Actions** (**Payments**, **Reports**, **Try Sample Data** when empty) followed by **Available / Estimated Balance** and trend.
 
 ---
 
@@ -101,11 +91,13 @@ All primary screens are hosted in [MainActivity.java](file:///c:/mobile/sms/sms-
 
 ## 7. Settings, Security, Alerts & Tools
 
-- **Appearance** (`appearanceScreen()`): `System`, `Light`, `Dark`, `AMOLED` modes; `Workbench Rose` (default), `Pine`, `Ocean`, `Lavender`, `Amber` palettes.
-- **PIN Lock** ([GateActivity.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/GateActivity.java)): 6-digit app lock, screenshot protection toggle, and widget/notification privacy gating.
-- **Backup & Restore** (`backup()`, [ScheduledBackups.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/ScheduledBackups.java)): Passphrase-encrypted `.swb` archive export/import and scheduled `JobService` backups to a document-provider folder.
-- **Alert Center** ([AlertsActivity.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/AlertsActivity.java)): 30-day device-local alert history (up to 300 entries), read/unread states, quiet hours, and notification toggles.
-- **Check Before You Buy** (`checkBeforeYouBuy()`): Quick dialog comparing a planned purchase amount against today's remaining UPI and Credit Card allowances, showing skipped-purchase savings, optional **Big-spend pause** warning, and **"Wait before buying"** (adds to the 24-hour wait list).
-- **Manage Categories** (`DailyScreen.manageCategories()`, `DailyLedger.reassignCategory(...)`): Create, rename, **Reassign assigned items** across categories, **Move & remove category** (moves all assigned transactions, merchant rules, and budgets to a target category and hides/removes the old one), and **Restore hidden**.
-- **Mindful Alert Settings**: Mindful spending level (`Gentle = 1`, `Balanced = 2`, `Strict = 3` smart prompts/day), **Budget alert threshold** (`75%–90%`, opening the weekly budget pledge `"Hold the rest of this week to ₹X"`), and **Big-spend pause** threshold (active in Check Before You Buy and Trip Add Expense).
-- **Debug Tools** (debug builds only): [AwarenessGallery.java](file:///c:/mobile/sms/sms-workbench/app/src/debug/java/app/smsworkbench/AwarenessGallery.java) (previews themes, empty states, 200% text, and widget states) and **Rebuild Derived Index** in Settings.
+Settings uses grouped cards (**Account & Data**, **Appearance**, **Mindful Spending**, **Privacy & Security**, **Widgets**, **Advanced**) with icon, Init Caps title, 1-line description, and chevron/inline switch (per [design-spec.md](file:///c:/mobile/sms/sms-workbench/docs/design-spec.md)):
+
+- **Account & Data**: **Backup & Restore** (encrypted `.swb` + scheduled `JobService` backups), **Manage Categories** (create, rename, reassign, merge/hide, restore), **Clear Imported Bank SMS** (`FINANCE_ONLY`).
+- **Appearance**: **Theme & Palette** (`System`, `Light`, `Dark`, `AMOLED`; `Workbench Rose`, `Pine`, `Ocean`, `Lavender`, `Amber`), **Allow Screenshots**.
+- **Mindful Spending**: **Mindful Spending Level** (`Gentle = 1`, `Balanced = 2`, `Strict = 3`), **Budget Alert Threshold** (`75%–90%`), **Big-Spend Pause**, **Auto-Categorize** (default ON), **Reset Auto Categories** (clears only auto rows), **AI Categorization Fallback** (default OFF behind consent dialog), **Notification Settings**, **Alert Center** ([AlertsActivity.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/AlertsActivity.java)).
+- **Privacy & Security**: **Workbench PIN Lock** ([GateActivity.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/GateActivity.java)), **Styled Transaction & OTP Cards**, **Privacy Policy**.
+- **Widgets**: **Show Amounts on Home-Screen Widgets**, **Show Amounts on Credit-Card Widget**, and pin buttons for all widgets.
+- **Advanced**: **ChatGPT & Model Server**, support links (`sideload` only), and **Rebuild Derived Index** (debug builds only, at bottom of Advanced).
+- **Check Before You Buy** (`checkBeforeYouBuy()`): Quick dialog comparing a planned purchase amount against today's remaining UPI and Credit Card allowances, skipped-purchase savings, **Big-Spend Pause**, and **Wait Before Buying** (24h wait list).
+- **Debug Tools** (debug builds only): [AwarenessGallery.java](file:///c:/mobile/sms/sms-workbench/app/src/debug/java/app/smsworkbench/AwarenessGallery.java) (previews themes, empty states, 200% text, and widget states).

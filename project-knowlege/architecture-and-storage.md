@@ -3,10 +3,10 @@
 ## 1. Local Storage & Performance
 
 - **Database** ([WorkbenchDatabase.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/WorkbenchDatabase.java)):
-  - Room SQLite database (`workbench.sqlite`, `version = 3` with non-destructive `MIGRATION_1_2` and `MIGRATION_2_3`) with three tables:
+  - Room SQLite database (`workbench.sqlite`, `version = 4` with non-destructive `MIGRATION_1_2`, `MIGRATION_2_3`, and `MIGRATION_3_4`) with three tables:
     - `parts(owner, part, payload)` — source of truth for SMS rows (`sms:<fingerprint>`), `sms-index`, `sms-deleted`, `daily`, `order`, and `trip/<id>` in 128 KB chunks.
     - `expense_overrides(tripId, expenseId, payload)` — stores per-expense trip overrides and category edits.
-    - `transactions(fingerprint, timestamp, amount, direction, method, bank, account_suffix, merchant, category, is_financial, parser_version, rules_version, ...)` — derived, indexed table (`timestamp`, `category`, `merchant`, `is_financial`) updated incrementally at ingest and rebuilt in background when `PARSER_VERSION` or `rulesVersion` changes.
+    - `transactions(fingerprint, timestamp, amount, direction, method, bank, account_suffix, merchant, category, category_source, confidence, is_financial, parser_version, rules_version, ...)` — derived, indexed table (`timestamp`, `category`, `merchant`, `is_financial`) updated incrementally at ingest and rebuilt in background when `PARSER_VERSION` or `rulesVersion` changes (preserving all `category_source = 'user'` rows).
 - **Resumable Plain-Storage Migration & Backward-Compatible Reads** ([WorkbenchStore.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/WorkbenchStore.java)):
   - New writes (`WorkbenchDatabase.put`, `WorkbenchStore.saveTrip`) store plain bytes in `workbench.sqlite` (relying on Android's private app directory and OS-level file encryption).
   - `migrateLegacyEncryptedToPlain(...)` rewrites legacy encrypted `parts` rows in resumable 250-row verified batches in the background while keeping `WorkbenchDatabase.decodePayload(...)` active for any unmigrated rows.
@@ -21,7 +21,7 @@
 
 - **SMS Ingestion & Archive**: [PhoneInbox.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/PhoneInbox.java) (supports chunked progress & pause/resume), [Archive.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/Archive.java), [BankSmsScope.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/BankSmsScope.java), [StatementCsv.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/StatementCsv.java).
 - **Transaction & Balance Parsing**: [FinanceSms.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/FinanceSms.java), [TransactionParties.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/TransactionParties.java), [BankBalances.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/BankBalances.java), [CardAccounts.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/CardAccounts.java), [CardBillingSummary.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/CardBillingSummary.java).
-- **Ledger, Categorization & Splits**: [Ledger.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/Ledger.java), [DailyLedger.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/DailyLedger.java), [FinanceAdjustments.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/FinanceAdjustments.java), [CategoryReview.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/CategoryReview.java), [CategorySplit.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/CategorySplit.java), [PeopleSplit.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/PeopleSplit.java), [BulkCategorizer.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/BulkCategorizer.java).
+- **Ledger, Categorization & Splits**: [Ledger.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/Ledger.java), [DailyLedger.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/DailyLedger.java), [AutoCategorizer.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/AutoCategorizer.java) (with `assets/merchants.json` first-match-wins pipeline: `user` → `rule` → `merchant_list` → `keyword` → UPI `auto` heuristic, never overwriting `user`), [FinanceAdjustments.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/FinanceAdjustments.java), [CategoryReview.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/CategoryReview.java), [ReviewBatch.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/ReviewBatch.java), [CategorySplit.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/CategorySplit.java), [PeopleSplit.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/PeopleSplit.java), [BulkCategorizer.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/BulkCategorizer.java).
 - **Analytics & Planning**: [MonthAnalytics.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/MonthAnalytics.java), [PaydayPlan.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/PaydayPlan.java), [ExpenseForecast.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/ExpenseForecast.java), [MonthlyOutlook.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/MonthlyOutlook.java), [SpendingReport.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/SpendingReport.java), [MoneyInsights.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/MoneyInsights.java).
 - **Trips**: [Trip.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/Trip.java), [TripBook.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/TripBook.java), [TripExtras.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/TripExtras.java), [TripReconciliation.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/TripReconciliation.java), [ReceiptSplits.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/ReceiptSplits.java), [TripSpendChart.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/TripSpendChart.java).
 
@@ -36,14 +36,18 @@
 ## 4. Build & Verification Commands
 
 ```powershell
-# Java core, awareness, performance, and mockup checks
-javac -encoding UTF-8 -d $env:TEMP\workbench-check -sourcepath app/src/main/java checks/PerfCheck.java checks/AwarenessCheck.java checks/MockupFlowCheck.java
+# Java core, awareness, performance, mockup, and auto-categorization checks
+javac -encoding UTF-8 -d $env:TEMP\workbench-check -sourcepath app/src/main/java checks/PerfCheck.java checks/AwarenessCheck.java checks/MockupFlowCheck.java checks/AutoCategorizeCheck.java
 java -ea -cp $env:TEMP\workbench-check app.smsworkbench.PerfCheck
 java -ea -cp $env:TEMP\workbench-check app.smsworkbench.AwarenessCheck
 java -ea -cp $env:TEMP\workbench-check app.smsworkbench.MockupFlowCheck
+java -ea -cp $env:TEMP\workbench-check app.smsworkbench.AutoCategorizeCheck
 
-# Python server & entitlement tests
+# Python server, entitlement, Room migration, and Init Caps casing tests
 python -m unittest discover -s checks -p "check_*.py" -v
+
+# Reusable 30,000-SMS XML generator
+python checks/generate_30k_sms.py --out checks/out/sms_30k.xml --count 30000
 
 # Android debug APKs (all 3 flavors)
 .\gradlew.bat :app:assembleSideloadDebug :app:assemblePlayDebug :app:assemblePlayManualDebug
