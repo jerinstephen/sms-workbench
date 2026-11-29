@@ -20,13 +20,13 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           packages: platforms;android-36 build-tools;36.0.0
-      - name: Build manual-entry preview
+      - name: Build Bank SMS preview
         run: |
-          gradle --no-daemon :app:assemblePlayManualRelease -PplayApplicationId=app.smsworkbench.reports.manualpreview
+          gradle --no-daemon :app:assemblePlayRelease -PplayApplicationId=app.smsworkbench.reports.banksmspreview
           mkdir -p preview
-          cp app/build/outputs/apk/playManual/release/*unsigned.apk preview/
+          cp app/build/outputs/apk/play/release/*unsigned.apk preview/
       - uses: actions/upload-artifact@v4
         with:
-          name: manual-entry-preview
+          name: bank-sms-preview
           path: preview/
           if-no-files-found: error
