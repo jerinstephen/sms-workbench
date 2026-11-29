@@ -167,6 +167,8 @@ public final class MainActivity extends GateActivity {
             runPendingWidgetAction();
             scheduleRecentSms();
             offerPhoneImport();
+            startPlainMigrationIfNeeded();
+            ensureParsedIndexIfNeeded();
         });
     }
 
@@ -1598,12 +1600,52 @@ public final class MainActivity extends GateActivity {
         });
     }
 
+    private String importCardTitle = "Reading your SMS";
+
+    private void ensureParsedIndexIfNeeded() {
+        if (demo || store == null) return;
+        worker.execute(() -> {
+            if (store.parsedIndexNeedsRebuild(daily, adjustments, messages.size())) {
+                store.rebuildParsedIndex(messages, daily, adjustments, zone);
+            }
+        });
+    }
+
+    private void startPlainMigrationIfNeeded() {
+        if (demo || store == null || !store.needsPlainMigration() || importingSms) return;
+        worker.execute(() -> {
+            try {
+                store.migrateLegacyEncryptedToPlain(new WorkbenchStore.MigrationProgress() {
+                    @Override public void onProgress(int processed, int total) {
+                        runOnUiThread(() -> {
+                            importingSms = true;
+                            importCardTitle = "Optimizing local storage";
+                            importProcessed = processed;
+                            importTotal = total;
+                            if (!isDestroyed() && "Home".equals(page)) render();
+                        });
+                    }
+                    @Override public boolean isPaused() { return importPaused; }
+                });
+            } catch (Exception ignored) {
+                // Legacy decode fallback remains active; migration resumes next launch.
+            } finally {
+                runOnUiThread(() -> {
+                    importingSms = false;
+                    importPaused = false;
+                    importCardTitle = "Reading your SMS";
+                    if (!isDestroyed() && "Home".equals(page)) render();
+                });
+            }
+        });
+    }
+
     private void importProgressCard() {
         var cardView = card(content, SURFACE);
         var head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
         cardView.addView(head);
-        text(head, "Reading your SMS", 16, INK, true).setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        text(head, importCardTitle, 16, INK, true).setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         int pct = importTotal > 0 ? Math.min(100, Math.round(importProcessed * 100f / importTotal)) : 0;
         text(head, pct + "%", 15, PINE, true);
         var bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
@@ -1677,10 +1719,20 @@ public final class MainActivity extends GateActivity {
         boolean est = history != null && history.estimate().movements() > 0;
         var stats = analytics.getOrDefault(month, new MonthAnalytics());
         int txCount = stats.incomeCount + stats.expenseCount;
-        var uncat = new ReviewBatch(messages, daily, adjustments).pending;
-        BigDecimal uncatAmt = BigDecimal.ZERO;
-        for (var item : uncat) uncatAmt = uncatAmt.add(Ledger.total(daily.allocations(adjustments, item)));
-        HomeSnapshot.save(this, acct, bal, est, stats.total.expenses, stats.total.income, txCount, uncatAmt, uncat.size());
+        var currentMessages = messages;
+        var currentDaily = daily;
+        var currentAdj = adjustments;
+        HomeSnapshot.save(this, acct, bal, est, stats.total.expenses, stats.total.income, txCount, BigDecimal.ZERO, 0);
+        mainHandler.postDelayed(() -> {
+            if (isDestroyed() || demo) return;
+            worker.execute(() -> {
+                var financial = ParsedSmsIndex.filterFinancial(currentMessages);
+                var uncat = new ReviewBatch(financial, currentDaily, currentAdj).pending;
+                BigDecimal uncatAmt = BigDecimal.ZERO;
+                for (var item : uncat) uncatAmt = uncatAmt.add(Ledger.total(currentDaily.allocations(currentAdj, item)));
+                HomeSnapshot.save(this, acct, bal, est, stats.total.expenses, stats.total.income, txCount, uncatAmt, uncat.size());
+            });
+        }, 500);
     }
 
     private void loadingCards() {
@@ -3062,6 +3114,17 @@ public final class MainActivity extends GateActivity {
             content.addView(reminders);
             reminders.setOnCheckedChangeListener((view, enabled) -> preferences.edit()
                 .putBoolean("enabled", enabled).remove("visible_until").apply());
+        }
+        if (BuildConfig.DEBUG) {
+            button(content, "Rebuild Derived Index", () -> {
+                if (busy || !archiveReady || store == null) return;
+                run("Rebuilding Derived Index...", () -> {
+                    long start = System.nanoTime();
+                    int count = store.rebuildParsedIndex(messages, daily, adjustments, zone);
+                    long ms = Math.round((System.nanoTime() - start) / 1e6);
+                    return "Indexed " + count + " messages in " + ms + " ms";
+                }, msg -> toast(msg));
+            });
         }
         if (BuildConfig.FINANCE_ONLY) button(content, "Workbench Pro", () -> ProBilling.show(this));
         button(content, "Appearance", () -> { page = "Appearance"; render(); });
@@ -4898,18 +4961,21 @@ public final class MainActivity extends GateActivity {
             this.deleted = state.deleted();
             this.adjusted = adjusted;
             this.finance = finance;
+            var financialItems = store != null
+                ? store.financialMessages(items, finance, adjusted, zone)
+                : ParsedSmsIndex.filterFinancial(items);
             this.totals = new TreeMap<>();
-            for (var m : items) {
+            for (var m : financialItems) {
                 var parts = finance.allocations(adjusted,m);
                 if (parts.isEmpty()) continue;
                 var period = YearMonth.from(Instant.ofEpochMilli(m.date).atZone(zone));
                 var buckets = totals.computeIfAbsent(period,k -> new HashMap<>());
                 parts.forEach((k,v) -> buckets.merge(k,v,BigDecimal::add));
             }
-            this.analytics = MonthAnalytics.index(items, zone, adjusted);
-            this.balances = BankBalances.history(items, zone);
-            this.plan = PaydayPlan.today(finance,items,adjusted,LocalDate.now(zone),zone,balances);
-            this.cards = CardAccounts.index(items, zone, adjusted);
+            this.analytics = MonthAnalytics.index(financialItems, zone, adjusted);
+            this.balances = BankBalances.history(financialItems, zone);
+            this.plan = PaydayPlan.today(finance,financialItems,adjusted,LocalDate.now(zone),zone,balances);
+            this.cards = CardAccounts.index(financialItems, zone, adjusted);
         }
     }
 
@@ -4945,7 +5011,11 @@ public final class MainActivity extends GateActivity {
         homePlan = data.plan;
         if (!demo) {
             var snapshot = new WorkbenchData(new Archive.State(messages, deletedMessages), Collections.emptyList(), daily);
-            worker.execute(() -> BillNotifier.schedule(getApplicationContext(), snapshot));
+            mainHandler.postDelayed(() -> {
+                if (!isDestroyed() && !demo) {
+                    worker.execute(() -> BillNotifier.schedule(getApplicationContext(), snapshot));
+                }
+            }, 400);
         }
     }
 

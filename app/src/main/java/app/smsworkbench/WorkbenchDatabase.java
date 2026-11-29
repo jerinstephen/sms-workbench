@@ -3,11 +3,13 @@ package app.smsworkbench;
 import android.content.Context;
 import androidx.annotation.NonNull;
 import androidx.room.*;
+import androidx.room.migration.Migration;
+import androidx.sqlite.db.SupportSQLiteDatabase;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.*;
 
-@Database(entities = {WorkbenchDatabase.Part.class, WorkbenchDatabase.OverrideRow.class}, version = 1, exportSchema = false)
+@Database(entities = {WorkbenchDatabase.Part.class, WorkbenchDatabase.OverrideRow.class, WorkbenchDatabase.ParsedSms.class}, version = 2, exportSchema = false)
 public abstract class WorkbenchDatabase extends RoomDatabase {
     @Entity(tableName = "parts", primaryKeys = {"owner", "part"})
     public static class Part {
@@ -23,6 +25,26 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
         @NonNull public byte[] payload = new byte[0];
     }
 
+    @Entity(tableName = "parsed_sms", indices = {@Index("date"), @Index("financial")})
+    public static class ParsedSms {
+        @PrimaryKey @NonNull public String fingerprint = "";
+        public long date;
+        public int type;
+        public boolean financial;
+        public int parserVersion;
+        public int rulesVersion;
+        public int kind;
+        public long amountPaise;
+        @NonNull public String method = "";
+        public String bank;
+        public String cardLast4;
+        public boolean creditCard;
+        public String category;
+        public String merchant;
+        public Long balancePaise;
+        public boolean balanceDailyReport;
+    }
+
     @Dao
     public interface Parts {
         @Query("SELECT owner, payload FROM parts WHERE owner GLOB 'sms:*' ORDER BY owner, part")
@@ -35,14 +57,30 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
         @Query("DELETE FROM parts WHERE owner = :owner") void remove(String owner);
         @Query("SELECT * FROM parts WHERE owner = :owner ORDER BY part") List<Part> read(String owner);
         @Query("SELECT EXISTS(SELECT 1 FROM parts WHERE owner = :owner)") boolean exists(String owner);
+        @Query("SELECT owner FROM parts WHERE part = 0 ORDER BY owner") List<String> owners();
+        @Insert(onConflict = OnConflictStrategy.REPLACE) void saveParsed(List<ParsedSms> rows);
+        @Query("DELETE FROM parsed_sms WHERE fingerprint = :fp") void deleteParsed(String fp);
+        @Query("DELETE FROM parsed_sms") void clearParsed();
+        @Query("SELECT fingerprint FROM parsed_sms WHERE financial = 1 ORDER BY date DESC") List<String> financialFingerprints();
+        @Query("SELECT * FROM parsed_sms WHERE financial = 1 ORDER BY date DESC") List<ParsedSms> financialRows();
+        @Query("SELECT COUNT(*) FROM parsed_sms") int parsedCount();
+        @Query("SELECT COUNT(*) FROM parsed_sms WHERE parserVersion = :pv AND rulesVersion = :rv") int currentParsedCount(int pv, int rv);
     }
 
     abstract Parts parts();
     private static WorkbenchDatabase instance;
 
+    private static final Migration MIGRATION_1_2 = new Migration(1, 2) {
+        @Override public void migrate(@NonNull SupportSQLiteDatabase db) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS `parsed_sms` (`fingerprint` TEXT NOT NULL, `date` INTEGER NOT NULL, `type` INTEGER NOT NULL, `financial` INTEGER NOT NULL, `parserVersion` INTEGER NOT NULL, `rulesVersion` INTEGER NOT NULL, `kind` INTEGER NOT NULL, `amountPaise` INTEGER NOT NULL, `method` TEXT NOT NULL, `bank` TEXT, `cardLast4` TEXT, `creditCard` INTEGER NOT NULL, `category` TEXT, `merchant` TEXT, `balancePaise` INTEGER, `balanceDailyReport` INTEGER NOT NULL, PRIMARY KEY(`fingerprint`))");
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_parsed_sms_date` ON `parsed_sms` (`date`)");
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_parsed_sms_financial` ON `parsed_sms` (`financial`)");
+        }
+    };
+
     static synchronized WorkbenchDatabase open(Context context) {
         if (instance == null) instance = Room.databaseBuilder(context.getApplicationContext(),
-            WorkbenchDatabase.class, "workbench.sqlite").build();
+            WorkbenchDatabase.class, "workbench.sqlite").addMigrations(MIGRATION_1_2).build();
         return instance;
     }
 

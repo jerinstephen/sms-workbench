@@ -1,0 +1,47 @@
+# Architecture, Storage, and Verification
+
+## 1. Local Storage & Performance
+
+- **Database** ([WorkbenchDatabase.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/WorkbenchDatabase.java)):
+  - Room SQLite database (`workbench.sqlite`) with two tables:
+    - `parts(owner, part, payload)` — stores SMS rows (`sms:<fingerprint>`), `sms-index`, `sms-deleted`, `daily`, `order`, and `trip/<id>` in 128 KB chunks.
+    - `expense_overrides(tripId, expenseId, payload)` — stores per-expense trip overrides and category edits.
+- **Unencrypted Local Storage with Backward-Compatible Reads** ([WorkbenchStore.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/WorkbenchStore.java)):
+  - New writes (`WorkbenchDatabase.put`, `WorkbenchStore.saveTrip`) store plain bytes in `workbench.sqlite` (relying on Android's private app directory and OS-level file encryption) to avoid 30,000+ per-message AES-GCM decryptions on cold start.
+  - `WorkbenchDatabase.decodePayload(...)` checks `DeviceSecrets.encrypted(raw)` on read so any legacy encrypted rows still decrypt seamlessly.
+  - External `.swb` backups remain passphrase-encrypted via [Vault.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/Vault.java).
+- **UI Snapshot Cache** ([HomeSnapshot.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/HomeSnapshot.java)):
+  - Stores aggregate Home metrics in `SharedPreferences("home_snapshot")` for instant first-frame rendering while `WorkbenchStore` loads in the background.
+
+---
+
+## 2. Core Domain & Parsing Modules
+
+- **SMS Ingestion & Archive**: [PhoneInbox.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/PhoneInbox.java) (supports chunked progress & pause/resume), [Archive.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/Archive.java), [BankSmsScope.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/BankSmsScope.java), [StatementCsv.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/StatementCsv.java).
+- **Transaction & Balance Parsing**: [FinanceSms.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/FinanceSms.java), [TransactionParties.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/TransactionParties.java), [BankBalances.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/BankBalances.java), [CardAccounts.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/CardAccounts.java), [CardBillingSummary.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/CardBillingSummary.java).
+- **Ledger, Categorization & Splits**: [Ledger.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/Ledger.java), [DailyLedger.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/DailyLedger.java), [FinanceAdjustments.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/FinanceAdjustments.java), [CategoryReview.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/CategoryReview.java), [CategorySplit.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/CategorySplit.java), [PeopleSplit.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/PeopleSplit.java), [BulkCategorizer.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/BulkCategorizer.java).
+- **Analytics & Planning**: [MonthAnalytics.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/MonthAnalytics.java), [PaydayPlan.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/PaydayPlan.java), [ExpenseForecast.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/ExpenseForecast.java), [MonthlyOutlook.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/MonthlyOutlook.java), [SpendingReport.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/SpendingReport.java), [MoneyInsights.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/MoneyInsights.java).
+- **Trips**: [Trip.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/Trip.java), [TripBook.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/TripBook.java), [TripExtras.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/TripExtras.java), [TripReconciliation.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/TripReconciliation.java), [ReceiptSplits.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/ReceiptSplits.java), [TripSpendChart.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/TripSpendChart.java).
+
+---
+
+## 3. Optional Report Server
+
+- [server/report_server.py](file:///c:/mobile/sms/sms-workbench/server/report_server.py): Standard-library Python 3 HTTP server (`127.0.0.1:8080`) accepting `POST /report` and `POST /categories` with bearer token auth (`SMS_REPORT_TOKEN`) and forwarding sanitized aggregates/hints to OpenAI Responses API or local Ollama (`127.0.0.1:11434`).
+
+---
+
+## 4. Build & Verification Commands
+
+```powershell
+# Java core, awareness, and mockup checks
+javac -encoding UTF-8 -d $env:TEMP\workbench-check -sourcepath app/src/main/java checks/AwarenessCheck.java checks/MockupFlowCheck.java
+java -ea -cp $env:TEMP\workbench-check app.smsworkbench.AwarenessCheck
+java -ea -cp $env:TEMP\workbench-check app.smsworkbench.MockupFlowCheck
+
+# Python server & entitlement tests
+python -m unittest discover -s checks -p "check_*.py" -v
+
+# Android sideload debug & release APKs
+.\gradlew.bat :app:assembleSideloadDebug :app:assembleSideloadRelease
+```

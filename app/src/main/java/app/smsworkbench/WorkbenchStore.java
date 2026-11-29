@@ -32,6 +32,115 @@ final class WorkbenchStore {
         legacyTrips = new AtomicFile(new File(context.getFilesDir(), "trips.bin"));
     }
 
+    interface MigrationProgress {
+        void onProgress(int processed, int total);
+        boolean isPaused();
+    }
+
+    private static WorkbenchDatabase.ParsedSms toEntity(ParsedSmsIndex.Row r) {
+        var e = new WorkbenchDatabase.ParsedSms();
+        e.fingerprint = r.fingerprint();
+        e.date = r.date();
+        e.type = r.type();
+        e.financial = r.financial();
+        e.parserVersion = r.parserVersion();
+        e.rulesVersion = r.rulesVersion();
+        e.kind = r.kind();
+        e.amountPaise = r.amountPaise();
+        e.method = r.method();
+        e.bank = r.bank();
+        e.cardLast4 = r.cardLast4();
+        e.creditCard = r.creditCard();
+        e.category = r.category();
+        e.merchant = r.merchant();
+        e.balancePaise = r.balancePaise();
+        e.balanceDailyReport = r.balanceDailyReport();
+        return e;
+    }
+
+    boolean needsPlainMigration() {
+        return !context.getSharedPreferences("workbench_migration", Context.MODE_PRIVATE).getBoolean("plain_done", false);
+    }
+
+    void migrateLegacyEncryptedToPlain(MigrationProgress progress) throws Exception {
+        var prefs = context.getSharedPreferences("workbench_migration", Context.MODE_PRIVATE);
+        if (prefs.getBoolean("plain_done", false)) return;
+        List<String> owners;
+        synchronized (LOCK) {
+            owners = db.parts().owners();
+        }
+        int total = owners.size();
+        int batchSize = 250;
+        for (int start = 0; start < total; start += batchSize) {
+            while (progress != null && progress.isPaused()) {
+                try { Thread.sleep(150); } catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); return; }
+            }
+            final int batchStart = start;
+            final int batchEnd = Math.min(total, start + batchSize);
+            synchronized (LOCK) {
+                db.runInTransaction(() -> {
+                    for (int i = batchStart; i < batchEnd; i++) {
+                        String owner = owners.get(i);
+                        var parts = db.parts().read(owner);
+                        if (parts.isEmpty()) continue;
+                        var bytes = new ByteArrayOutputStream();
+                        for (var row : parts) bytes.write(row.payload);
+                        byte[] raw = bytes.toByteArray();
+                        if (!DeviceSecrets.encrypted(raw)) continue;
+                        byte[] clear = DeviceSecrets.decrypt(DeviceSecrets.INBOX_KEY, raw);
+                        if (owner.startsWith("sms:") && Archive.decodeRows(clear).messages().size() != 1) {
+                            throw new IOException("Row verification failed for " + owner);
+                        }
+                        db.put(owner, clear);
+                        if (!Arrays.equals(db.get(owner), clear)) {
+                            throw new IOException("Plain write verification failed for " + owner);
+                        }
+                    }
+                    return null;
+                });
+            }
+            if (progress != null) progress.onProgress(batchEnd, total);
+        }
+        prefs.edit().putBoolean("plain_done", true).apply();
+    }
+
+    boolean parsedIndexNeedsRebuild(DailyLedger daily, FinanceAdjustments adjusted, int messageCount) {
+        int rulesVer = ParsedSmsIndex.rulesVersion(daily, adjusted);
+        return db.parts().currentParsedCount(ParsedSmsIndex.PARSER_VERSION, rulesVer) != messageCount;
+    }
+
+    int rebuildParsedIndex(List<Ledger.Message> messages, DailyLedger daily, FinanceAdjustments adjusted, java.time.ZoneId zone) {
+        int rulesVer = ParsedSmsIndex.rulesVersion(daily, adjusted);
+        synchronized (LOCK) {
+            db.runInTransaction(() -> {
+                db.parts().clearParsed();
+                var batch = new ArrayList<WorkbenchDatabase.ParsedSms>(250);
+                for (var m : messages) {
+                    batch.add(toEntity(ParsedSmsIndex.parse(m, daily, adjusted, zone, ParsedSmsIndex.PARSER_VERSION, rulesVer)));
+                    if (batch.size() >= 250) {
+                        db.parts().saveParsed(batch);
+                        batch.clear();
+                    }
+                }
+                if (!batch.isEmpty()) db.parts().saveParsed(batch);
+                return null;
+            });
+        }
+        return messages.size();
+    }
+
+    List<Ledger.Message> financialMessages(List<Ledger.Message> allMessages, DailyLedger daily, FinanceAdjustments adjusted, java.time.ZoneId zone) {
+        var fps = new HashSet<>(db.parts().financialFingerprints());
+        if (fps.isEmpty() && !allMessages.isEmpty()) {
+            return ParsedSmsIndex.filterFinancial(allMessages);
+        }
+        var out = new ArrayList<Ledger.Message>(fps.size());
+        for (var m : allMessages) {
+            if (fps.contains(m.fingerprint())) out.add(m);
+        }
+        return out;
+    }
+
     WorkbenchData read() throws Exception {
         synchronized (LOCK) { return readLocked(); }
     }
@@ -225,16 +334,34 @@ final class WorkbenchStore {
     private void writeInboxRows(Archive.State old, Archive.State next) throws Exception {
         var prior = new HashMap<String, Ledger.Message>();
         if (old != null) for (var m : old.messages()) prior.put(m.fingerprint(),m);
+        var changed = new ArrayList<Ledger.Message>();
         var bytes = new ByteArrayOutputStream();
         try (var index = new DataOutputStream(bytes)) {
             index.writeInt(next.messages().size());
             for (var m : next.messages()) {
                 String id = m.fingerprint();
                 index.writeUTF(id);
-                if (prior.remove(id) != m) db.put("sms:" + id, Archive.encodeRows(new Archive.State(Collections.singletonList(m),Collections.emptySet())));
+                if (prior.remove(id) != m) {
+                    db.put("sms:" + id, Archive.encodeRows(new Archive.State(Collections.singletonList(m),Collections.emptySet())));
+                    changed.add(m);
+                }
             }
         }
-        for (String id : prior.keySet()) db.parts().remove("sms:" + id);
+        for (String id : prior.keySet()) {
+            db.parts().remove("sms:" + id);
+            db.parts().deleteParsed(id);
+        }
+        int rulesVer = ParsedSmsIndex.rulesVersion(null, null);
+        var parsedBatch = new ArrayList<WorkbenchDatabase.ParsedSms>();
+        for (var m : changed) {
+            parsedBatch.add(toEntity(ParsedSmsIndex.parse(m, null, null, java.time.ZoneId.systemDefault(),
+                ParsedSmsIndex.PARSER_VERSION, rulesVer)));
+            if (parsedBatch.size() >= 250) {
+                db.parts().saveParsed(parsedBatch);
+                parsedBatch.clear();
+            }
+        }
+        if (!parsedBatch.isEmpty()) db.parts().saveParsed(parsedBatch);
         db.put("sms-index", bytes.toByteArray());
         if (old == null || !old.deleted().equals(next.deleted()))
             db.put("sms-deleted", Archive.encode(new Archive.State(Collections.emptyList(),next.deleted())));
