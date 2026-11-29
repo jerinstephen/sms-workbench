@@ -40,6 +40,37 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/payday_info" />
         </receiver>
+        <receiver android:name="app.smsworkbench.UpiPaydayWidget"
+            android:exported="false" android:label="UPI · Safe to spend">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/upi_payday_info" />
+        </receiver>
+        <receiver android:name="app.smsworkbench.CardPaydayWidget"
+            android:exported="false" android:label="Credit card · Safe to spend">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/card_payday_info" />
+        </receiver>
+        <receiver android:name="app.smsworkbench.PaydayMidnightReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="app.smsworkbench.PAYDAY_MIDNIGHT" />
+            </intent-filter>
+        </receiver>
+        <service android:name="app.smsworkbench.CheckBuyTileService"
+            android:exported="true"
+            android:icon="@drawable/trip_upi"
+            android:label="Check Before You Buy"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
         <receiver android:name="app.smsworkbench.MonthlyOutlookWidget"
             android:exported="false" android:label="@string/widget_outlook_label">
             <intent-filter>
@@ -65,6 +96,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
         <service android:name="app.smsworkbench.SmsSyncJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false" />
         <service android:name="app.smsworkbench.SmartAlertJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false" />

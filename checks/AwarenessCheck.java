@@ -45,6 +45,38 @@ public final class AwarenessCheck {
         assert batch.record("cafe","Food");
         assert !batch.record("cafe","Food");
         assert !batch.record("","Food");
+
+        // 1. Daily amount & default 68/32 UPI/card split
+        var emptySplit = PaydayPlan.split(
+            journal.with("payday:date", today.plusDays(10).toString()).with("payday:balance", "6200"),
+            List.of(), FinanceAdjustments.EMPTY, today, zone, List.of(), List.of(), null, null, null);
+        assert emptySplit.upiSharePercent() == 68;
+        assert emptySplit.upi().dayBudget().compareTo(new BigDecimal("421.60")) == 0;
+        assert emptySplit.card().dayBudget().compareTo(new BigDecimal("198.40")) == 0;
+        assert emptySplit.combinedDaily().compareTo(new BigDecimal("620.00")) == 0;
+
+        // 2. Inferred 60-day UPI and card split (75% UPI / 25% Card)
+        var cardDebit = new Ledger.Message("HDFCBK", "INR 100 spent on Credit Card XX9084 at Store.", midday - 86_400_000L, 1, false);
+        var upiHistory = new Ledger.Message("HDFCBK", "INR 300 debited via UPI to Cafe.", midday - 86_400_000L, 1, false);
+        int inferred = PaydayPlan.inferUpiShare(journal, List.of(upiHistory, cardDebit), FinanceAdjustments.EMPTY, today, zone, List.of());
+        assert inferred == 75;
+
+        // 3. Over-limit state: spending 500 on a 421.60 UPI budget -> overToday > 0, left == 0, tomorrow adjusted
+        var bigUpi = new Ledger.Message("HDFCBK", "INR 500 debited via UPI to Mart.", midday, 1, false);
+        var overPlan = journal.with("payday:date", today.plusDays(10).toString())
+            .with("payday:balance", "6700").with("payday:since", Long.toString(midday - 1000));
+        var overSplit = PaydayPlan.split(overPlan, List.of(bigUpi), FinanceAdjustments.EMPTY,
+            today, zone, List.of(), List.of(), null, null, null);
+        assert overSplit.upi().left().signum() == 0;
+        assert overSplit.upi().overToday().compareTo(BigDecimal.ZERO) > 0;
+        assert overSplit.upi().tomorrow().compareTo(overSplit.upi().dayBudget()) < 0;
+
+        // 4. Payday-day reset: payday == today -> "Set your payday" invitation
+        var paydayReset = PaydayPlan.split(
+            journal.with("payday:date", today.toString()).with("payday:balance", "5000"),
+            List.of(), FinanceAdjustments.EMPTY, today, zone, List.of(), List.of(), null, null, null);
+        assert "Set your payday".equals(paydayReset.invitation());
+
         System.out.println("Awareness checks passed");
     }
 }

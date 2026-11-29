@@ -63,7 +63,8 @@ public class SpendingWidget extends AppWidgetProvider {
         else MAIN.post(() -> refreshOnMain(app, () -> {}));
     }
 
-    private record Hosts(AppWidgetManager manager, int[] monthly, int[] daily, int[] card, int[] categories, int[] outlook, int[] payday) {
+    private record Hosts(AppWidgetManager manager, int[] monthly, int[] daily, int[] card, int[] categories,
+                         int[] outlook, int[] payday, int[] upiPayday, int[] cardPayday) {
         static Hosts of(Context context) {
             var manager = AppWidgetManager.getInstance(context);
             return new Hosts(manager,
@@ -71,12 +72,20 @@ public class SpendingWidget extends AppWidgetProvider {
                 manager.getAppWidgetIds(new ComponentName(context, DailySpendingWidget.class)),
                 manager.getAppWidgetIds(new ComponentName(context, CreditCardWidget.class)),
                 manager.getAppWidgetIds(new ComponentName(context, CategoryBudgetWidget.class)),
-                manager.getAppWidgetIds(new ComponentName(context, MonthlyOutlookWidget.class)), manager.getAppWidgetIds(new ComponentName(context, PaydayWidget.class)));
+                manager.getAppWidgetIds(new ComponentName(context, MonthlyOutlookWidget.class)),
+                manager.getAppWidgetIds(new ComponentName(context, PaydayWidget.class)),
+                manager.getAppWidgetIds(new ComponentName(context, UpiPaydayWidget.class)),
+                manager.getAppWidgetIds(new ComponentName(context, CardPaydayWidget.class)));
+        }
+
+        boolean anyPayday() {
+            return payday.length > 0 || upiPayday.length > 0 || cardPayday.length > 0;
         }
     }
 
     private record Snapshot(LocalDate day, BigDecimal income, DailyWidgetTotals daily, CardWidgetSummary card,
-            WidgetSpendingInsights insights, ExpenseForecast forecast, CardComparison cardForecast, MonthlyOutlook outlook, String allowance) {}
+            WidgetSpendingInsights insights, ExpenseForecast forecast, CardComparison cardForecast,
+            MonthlyOutlook outlook, PaydayPlan.SplitOverview paydaySplit) {}
 
     private static void refreshOnMain(Context context, Runnable finished) {
         long request = ++refreshId;
@@ -94,7 +103,9 @@ public class SpendingWidget extends AppWidgetProvider {
         boolean readMonthly = spendingPrivacy == 0 && (hosts.monthly().length > 0 || hosts.categories().length > 0);
         boolean readDaily = spendingPrivacy == 0 && hosts.daily().length > 0;
         boolean readCards = cardPrivacy == 0 && hosts.card().length > 0;
-        boolean readOutlook = spendingPrivacy == 0 && (hosts.outlook().length > 0 || hosts.payday().length > 0);
+        boolean readOutlook = (spendingPrivacy == 0 && (hosts.outlook().length > 0 || hosts.payday().length > 0 || hosts.upiPayday().length > 0))
+            || (cardPrivacy == 0 && hosts.cardPayday().length > 0);
+        if (hosts.anyPayday()) PaydayMidnightReceiver.scheduleNext(context);
         if (!readMonthly && !readDaily && !readCards && !readOutlook) {
             finished.run();
             return;
@@ -168,11 +179,37 @@ public class SpendingWidget extends AppWidgetProvider {
                     if (stats != null) income = stats.total.income;
                 }
             }
+            PaydayPlan.SplitOverview paydaySplit = null;
+            if (outlook) {
+                var cardAccounts = CardAccounts.index(messages, zone, adjustments);
+                var settings = context.getSharedPreferences("card_settings", Context.MODE_PRIVATE);
+                CardAccounts.Account primaryCard = null;
+                CardBillingSummary primarySummary = null;
+                BigDecimal userCardBudget = null;
+                for (var account : cardAccounts) {
+                    if (!account.credit() || settings.getBoolean("hidden:" + account.id(), false)) continue;
+                    primaryCard = account;
+                    boolean configured = settings.contains("close:" + account.id());
+                    primarySummary = CardBillingSummary.from(account, day, zone, configured,
+                        settings.getInt("close:" + account.id(), 19), settings.getInt("due:" + account.id(), 8),
+                        settings.getString("limit:" + account.id(), ""));
+                    String rawBudget = settings.getString("budget:" + account.id(), "");
+                    if (!rawBudget.isEmpty()) {
+                        BigDecimal parsed = PaydayPlan.amount(rawBudget);
+                        if (parsed.signum() > 0) userCardBudget = parsed;
+                    }
+                    break;
+                }
+                paydaySplit = PaydayPlan.split(data.daily(), messages, adjustments, day, zone,
+                    BankBalances.history(messages, zone), cardAccounts, primaryCard, primarySummary, userCardBudget);
+            }
             return new Snapshot(day, income,
                 daily ? DailyWidgetTotals.from(data, day, zone, adjustments) : null, cardTotals,
                 monthly || daily ? WidgetSpendingInsights.from(data, adjustments, day, zone) : null,
-                daily ? ExpenseForecast.from(messages, data.daily(), adjustments, day, zone,
-                    model) : null, cardForecast, outlook ? MonthlyOutlook.from(data, day, zone, ExpenseForecast.selectedModel(model)) : null, outlook ? PaydayWidget.allowance(data.daily(), messages, adjustments, day, zone) : null);
+                daily ? ExpenseForecast.from(messages, data.daily(), adjustments, day, zone, model) : null,
+                cardForecast,
+                outlook ? MonthlyOutlook.from(data, day, zone, ExpenseForecast.selectedModel(model)) : null,
+                paydaySplit);
         } catch (Exception unavailable) {
             return new Snapshot(null, null, null, null, null, null, null, null, null);
         }
@@ -187,11 +224,16 @@ public class SpendingWidget extends AppWidgetProvider {
     private static void publish(Context context, Hosts hosts, Snapshot result, int spendingPrivacy, int cardPrivacy) {
         LocalDate day = result == null ? null : result.day();
         if (hosts.payday().length > 0 && (result != null || spendingPrivacy != 0)) {
-            var views = new android.widget.RemoteViews(context.getPackageName(), R.layout.payday_widget);
-            views.setTextViewText(R.id.payday_value, spendingPrivacy != 0 ? context.getString(spendingPrivacy)
-                : result.allowance() == null ? context.getString(R.string.widget_unavailable) : result.allowance());
-            views.setOnClickPendingIntent(R.id.widget_root, click(context, PaydayWidget.OPEN));
-            hosts.manager().updateAppWidget(hosts.payday(), views);
+            PaydayWidgetRenderer.publishCombined(context, hosts.manager(), hosts.payday(),
+                result == null ? null : result.paydaySplit(), spendingPrivacy);
+        }
+        if (hosts.upiPayday().length > 0 && (result != null || spendingPrivacy != 0)) {
+            PaydayWidgetRenderer.publishUpi(context, hosts.manager(), hosts.upiPayday(),
+                result == null ? null : result.paydaySplit(), spendingPrivacy);
+        }
+        if (hosts.cardPayday().length > 0 && (result != null || cardPrivacy != 0)) {
+            PaydayWidgetRenderer.publishCard(context, hosts.manager(), hosts.cardPayday(),
+                result == null ? null : result.paydaySplit(), cardPrivacy);
         }
         if (hosts.outlook().length > 0 && (result != null || spendingPrivacy != 0)) {
             MonthlyOutlookWidget.show(context, hosts.manager(), hosts.outlook(), click(context, OPEN), day,

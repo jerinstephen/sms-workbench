@@ -1,5 +1,7 @@
 <resources>
     <string name="app_name">SMS Workbench</string>
+    <string name="check_buy_short">Check before buying</string>
+    <string name="check_buy_long">Check Before You Buy</string>
     <style name="WorkbenchTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:colorAccent">#146454</item>
         <item name="android:windowBackground">#F3F6F4</item>

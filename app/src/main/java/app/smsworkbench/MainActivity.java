@@ -126,6 +126,9 @@ public final class MainActivity extends GateActivity {
         @Override public void onChange(boolean selfChange) { scheduleRecentSms(); }
     };
     private boolean busy;
+    private String busyLabel = "Working...";
+    private LinearLayout busyBar;
+    private TextView busyStatus;
     private boolean demo;
     private boolean archiveReady;
 
@@ -141,16 +144,23 @@ public final class MainActivity extends GateActivity {
         applyScreenshotPreference();
         models = new ModelSettings(this);
         phoneRegion = ContactNames.region(this);
+        registerShortcuts();
         if ("Home".equals(page)) {
             resolveTheme();
             var loading = column();
             loading.setPadding(dp(20),dp(16),dp(20),dp(16));
             loading.setBackgroundColor(PAPER);
             text(loading,"Home",29,INK,true);
-            text(loading,"Loading spending…",16,MUTED,false);
+            text(loading,"Loading Spending...",16,MUTED,false);
+            var progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+            progress.setIndeterminate(true);
+            progress.setIndeterminateTintList(ColorStateList.valueOf(PINE));
+            var barLayout = new LinearLayout.LayoutParams(-1, dp(4));
+            barLayout.topMargin = dp(8);
+            loading.addView(progress, barLayout);
             setContentView(loading);
         } else render();
-        run(() -> {
+        run("Loading Inbox...", () -> {
             store = new WorkbenchStore(this);
             return new InboxData(store.read());
         }, result -> {
@@ -158,6 +168,7 @@ public final class MainActivity extends GateActivity {
             archiveReady = true;
             render();
             openNoticeIfReady();
+            runPendingWidgetAction();
             scheduleRecentSms();
             offerPhoneImport();
         });
@@ -171,8 +182,33 @@ public final class MainActivity extends GateActivity {
             visible = RECENT_MESSAGES;
             render();
             openNoticeIfReady();
+            runPendingWidgetAction();
             scheduleRecentSms();
         }
+    }
+
+    private String pendingWidgetAction;
+
+    private void registerShortcuts() {
+        var shortcuts = getSystemService(android.content.pm.ShortcutManager.class);
+        if (shortcuts == null) return;
+        var intent = new Intent(this, MainActivity.class)
+            .setAction(PaydayWidgetRenderer.ACTION_CHECK_BEFORE_BUY);
+        var checkBuy = new android.content.pm.ShortcutInfo.Builder(this, "check_before_buy_dynamic")
+            .setShortLabel(getString(R.string.check_buy_short))
+            .setLongLabel(getString(R.string.check_buy_long))
+            .setIcon(android.graphics.drawable.Icon.createWithResource(this, R.drawable.trip_upi))
+            .setIntent(intent)
+            .build();
+        shortcuts.setDynamicShortcuts(Collections.singletonList(checkBuy));
+    }
+
+    private void runPendingWidgetAction() {
+        if (!archiveReady || pendingWidgetAction == null) return;
+        String action = pendingWidgetAction;
+        pendingWidgetAction = null;
+        if (PaydayWidgetRenderer.ACTION_SETUP_PAYDAY.equals(action)) whenUnlocked(this::paydayPlan);
+        else if (PaydayWidgetRenderer.ACTION_CHECK_BEFORE_BUY.equals(action)) whenUnlocked(this::checkBeforeYouBuy);
     }
 
     private void openNoticeIfReady() {
@@ -266,7 +302,27 @@ public final class MainActivity extends GateActivity {
 
     private boolean selectIntentTab(Intent intent) {
         if (PaydayWidget.OPEN.equals(intent.getAction())) { page = "Home"; return true; }
-        if (CreditCardWidget.OPEN.equals(intent.getAction())) {
+        if (PaydayWidgetRenderer.ACTION_SETUP_PAYDAY.equals(intent.getAction())) {
+            page = "Home";
+            pendingWidgetAction = PaydayWidgetRenderer.ACTION_SETUP_PAYDAY;
+            return true;
+        }
+        if (PaydayWidgetRenderer.ACTION_CHECK_BEFORE_BUY.equals(intent.getAction())) {
+            page = "Home";
+            pendingWidgetAction = PaydayWidgetRenderer.ACTION_CHECK_BEFORE_BUY;
+            return true;
+        }
+        if (UpiPaydayWidget.OPEN.equals(intent.getAction())) {
+            page = "Daily";
+            expandedSpendingDay = LocalDate.now(zone);
+            month = YearMonth.from(expandedSpendingDay);
+            dailySearch = "";
+            dailyMethod = "UPI";
+            oldestFirst = false;
+            dailyRows = 25;
+            return true;
+        }
+        if (CardPaydayWidget.OPEN.equals(intent.getAction()) || CreditCardWidget.OPEN.equals(intent.getAction())) {
             page = "Accounts";
             return true;
         }
@@ -334,6 +390,8 @@ public final class MainActivity extends GateActivity {
         selectionCount = null;
         deleteSelected = null;
         selectShown = null;
+        busyBar = null;
+        busyStatus = null;
         root = column();
         root.setFocusableInTouchMode(true);
         root.setBackgroundColor(PAPER);
@@ -368,6 +426,21 @@ public final class MainActivity extends GateActivity {
             overflow.setLayoutParams(new LinearLayout.LayoutParams(dp(48), dp(48)));
             overflow.setOnClickListener(view -> inboxActions(overflow));
         }
+
+        busyBar = new LinearLayout(this);
+        busyBar.setOrientation(LinearLayout.VERTICAL);
+        busyBar.setPadding(dp(20), 0, dp(20), dp(6));
+        busyStatus = new TextView(this);
+        busyStatus.setTextSize(12);
+        busyStatus.setTextColor(MUTED);
+        busyStatus.setPadding(0, 0, 0, dp(4));
+        busyBar.addView(busyStatus);
+        var progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progress.setIndeterminate(true);
+        progress.setIndeterminateTintList(ColorStateList.valueOf(PINE));
+        busyBar.addView(progress, new LinearLayout.LayoutParams(-1, dp(4)));
+        root.addView(busyBar);
+        updateBusyBar();
 
         var scroll = new ScrollView(this);
         currentScroll = scroll;
@@ -1472,6 +1545,14 @@ public final class MainActivity extends GateActivity {
     private void loadingCards() {
         var loading = card(content, SURFACE);
         loading.setContentDescription("Loading financial data");
+        text(loading, "Loading Financial Data...", 15, INK, true);
+        var progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progress.setIndeterminate(true);
+        progress.setIndeterminateTintList(ColorStateList.valueOf(PINE));
+        var barLayout = new LinearLayout.LayoutParams(-1, dp(4));
+        barLayout.topMargin = dp(4);
+        barLayout.bottomMargin = dp(10);
+        loading.addView(progress, barLayout);
         for (int width : new int[]{142, 220, 176}) {
             var bar = new View(this);
             bar.setBackground(shape(PALE, 8));
@@ -1946,6 +2027,8 @@ public final class MainActivity extends GateActivity {
             curDate = autoD.toString();
         }
         var date = planInput(panel,"Next payday (YYYY-MM-DD)",curDate,InputType.TYPE_CLASS_DATETIME);
+        var cardBudget = planInput(panel,"Card cycle budget ₹ (optional)",daily.get("payday:card_budget"),numeric);
+        var upiShare = planInput(panel,"UPI share % (optional, e.g. 68)",daily.get("payday:upi_share"),InputType.TYPE_CLASS_NUMBER);
         var confirmed = new LinkedHashMap<String,CheckBox>();
         for (var m : messages) {
             var bill = DueReminder.from(m,daily);
@@ -1963,6 +2046,12 @@ public final class MainActivity extends GateActivity {
         dlg.getButton(-1).setOnClickListener(v -> {
             try {
                 var b = planAmount(balance); var g = planAmount(target); var f = planAmount(bills); var salary = planAmount(income);
+                var cb = planAmount(cardBudget);
+                String shareText = upiShare.getText().toString().trim();
+                if (!shareText.isEmpty()) {
+                    int pct = Integer.parseInt(shareText);
+                    if (pct < 0 || pct > 100) throw new IllegalArgumentException();
+                }
                 var payday = LocalDate.parse(date.getText().toString().trim());
                 if (!payday.isAfter(LocalDate.now(zone))) throw new IllegalArgumentException();
                 long now = System.currentTimeMillis();
@@ -1970,9 +2059,63 @@ public final class MainActivity extends GateActivity {
                 var checked = new HashSet<String>();
                 confirmed.forEach((id,box)->{if(box.isChecked()) checked.add(id);});
                 saveDaily(d -> { for(String id:confirmed.keySet()) d=d.with("reserve:"+id,checked.contains(id)?"1":""); return d.with("payday:balance",b.toString()).with("payday:goal",g.toString()).with("payday:bills",f.toString())
-                    .with("payday:income",salary.toPlainString()).with("payday:date",payday.toString()).with("payday:since",Long.toString(now)); },()->SpendingWidget.refresh(this));
+                    .with("payday:income",salary.toPlainString()).with("payday:card_budget",cb.signum()>0?cb.toPlainString():"")
+                    .with("payday:upi_share",shareText).with("payday:date",payday.toString()).with("payday:since",Long.toString(now)); },()->SpendingWidget.refresh(this));
             } catch (RuntimeException invalid) { toast("Enter positive amounts or zero and a future payday"); }
         });
+    }
+
+    private void checkBeforeYouBuy() {
+        var today = LocalDate.now(zone);
+        var cards = CardAccounts.index(messages, zone, adjustments);
+        var settings = getSharedPreferences("card_settings", MODE_PRIVATE);
+        CardAccounts.Account primaryCard = null;
+        CardBillingSummary primarySummary = null;
+        BigDecimal userCardBudget = null;
+        for (var account : cards) {
+            if (!account.credit() || settings.getBoolean("hidden:" + account.id(), false)) continue;
+            primaryCard = account;
+            boolean configured = settings.contains("close:" + account.id());
+            primarySummary = CardBillingSummary.from(account, today, zone, configured,
+                settings.getInt("close:" + account.id(), 19), settings.getInt("due:" + account.id(), 8),
+                settings.getString("limit:" + account.id(), ""));
+            String rawBudget = settings.getString("budget:" + account.id(), "");
+            if (!rawBudget.isEmpty()) {
+                BigDecimal parsed = PaydayPlan.amount(rawBudget);
+                if (parsed.signum() > 0) userCardBudget = parsed;
+            }
+            break;
+        }
+        var split = PaydayPlan.split(daily, messages, adjustments, today, zone,
+            BankBalances.history(messages, zone), cards, primaryCard, primarySummary, userCardBudget);
+        var panel = column();
+        text(panel, "UPI left today: " + money(split.upi().left()) + " of " + money(split.upi().dayBudget()), 15, INK, true);
+        text(panel, split.card().cardLabel() + " left today: " + money(split.card().left()) + " of " + money(split.card().dayBudget()), 15, INK, true);
+        var amountInput = planInput(panel, "Planned purchase ₹", "", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        var preview = text(panel, "Enter an amount to check if it fits today's UPI or card allowance.", 13, MUTED, false);
+        amountInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                BigDecimal amt = PaydayPlan.amount(s.toString().trim());
+                if (amt.signum() <= 0) {
+                    preview.setText("Enter an amount to check if it fits today's UPI or card allowance.");
+                    return;
+                }
+                BigDecimal upiAfter = split.upi().left().subtract(amt);
+                BigDecimal cardAfter = split.card().left().subtract(amt);
+                String upiLine = upiAfter.signum() >= 0 ? "UPI: fits today (" + money(upiAfter) + " left)"
+                    : "UPI: " + money(upiAfter.abs()) + " over today";
+                String cardLine = cardAfter.signum() >= 0 ? "Card: fits today (" + money(cardAfter) + " left)"
+                    : "Card: " + money(cardAfter.abs()) + " over today";
+                preview.setText(upiLine + "\n" + cardLine);
+            }
+            @Override public void afterTextChanged(Editable s) {}
+        });
+        new AlertDialog.Builder(dialogContext())
+            .setTitle("Check Before You Buy")
+            .setView(panel)
+            .setPositiveButton("Close", null)
+            .show();
     }
 
     private void emiTracker() {
@@ -4415,7 +4558,7 @@ public final class MainActivity extends GateActivity {
             scheduleRecentSms();
             return;
         }
-        run(() -> {
+        run("Syncing Recent SMS...", () -> {
             var data = store.syncNewSms();
             return data.inbox().messages() == messages ? null : new InboxData(data);
         }, updated -> {
@@ -4908,18 +5051,31 @@ public final class MainActivity extends GateActivity {
         }
     }
 
+    private void updateBusyBar() {
+        if (busyBar == null || busyStatus == null) return;
+        busyBar.setVisibility(busy ? View.VISIBLE : View.GONE);
+        if (busy) busyStatus.setText(busyLabel);
+    }
+
     private interface Task<T> { T run() throws Exception; }
 
     private <T> void run(Task<T> task, java.util.function.Consumer<T> done) {
+        run("Working...", task, done);
+    }
+
+    private <T> void run(String label, Task<T> task, java.util.function.Consumer<T> done) {
         if (busy) return;
         busy = true;
+        busyLabel = label;
+        updateBusyBar();
         worker.execute(() -> {
             try {
                 T value = task.run();
-                runOnUiThread(() -> { busy = false; if (!isDestroyed()) done.accept(value); });
+                runOnUiThread(() -> { busy = false; updateBusyBar(); if (!isDestroyed()) done.accept(value); });
             } catch (Exception error) {
                 runOnUiThread(() -> {
                     busy = false;
+                    updateBusyBar();
                     if (!isDestroyed()) {
                         String detail = error instanceof javax.crypto.AEADBadTagException
                             ? "Wrong passphrase or damaged backup."
