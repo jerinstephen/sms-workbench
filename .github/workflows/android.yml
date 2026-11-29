@@ -20,14 +20,13 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           packages: platforms;android-36 build-tools;36.0.0
-      - name: Build isolated sideload notification preview
+      - name: Build manual-entry preview
         run: |
-          sed -i "/^        sideload {$/a\            applicationIdSuffix '.preview'" app/build.gradle
-          gradle --no-daemon :app:assembleSideloadRelease
+          gradle --no-daemon :app:assemblePlayManualRelease -PplayApplicationId=app.smsworkbench.reports.manualpreview
           mkdir -p preview
-          cp app/build/outputs/apk/sideload/release/*unsigned.apk preview/
+          cp app/build/outputs/apk/playManual/release/*unsigned.apk preview/
       - uses: actions/upload-artifact@v4
         with:
-          name: heads-up-preview
+          name: manual-entry-preview
           path: preview/
           if-no-files-found: error
