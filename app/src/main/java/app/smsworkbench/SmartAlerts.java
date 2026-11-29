@@ -12,8 +12,8 @@ final class SmartAlerts {
     static void refresh(Context context) {
         var c = context.getApplicationContext();
         var prefs = new NotificationPreferences(c);
-        SmartAlertJob.schedule(c);
         if ((!prefs.enabled("Smart") && !prefs.enabled("Trips") && !prefs.enabled("Weekly")) || !refreshing.compareAndSet(false, true)) return;
+        SmartAlertJob.schedule(c);
         new Thread(() -> {
             try { evaluate(c, new WorkbenchStore(c).read()); }
             catch (Exception unavailable) { android.util.Log.w("Workbench", "Smart alerts could not be refreshed."); }

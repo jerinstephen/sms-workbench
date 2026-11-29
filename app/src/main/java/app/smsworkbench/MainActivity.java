@@ -141,9 +141,19 @@ public final class MainActivity extends GateActivity {
         applyScreenshotPreference();
         models = new ModelSettings(this);
         phoneRegion = ContactNames.region(this);
-        store = new WorkbenchStore(this);
-        render();
-        run(() -> new InboxData(store.read()), result -> {
+        if ("Home".equals(page)) {
+            resolveTheme();
+            var loading = column();
+            loading.setPadding(dp(20),dp(16),dp(20),dp(16));
+            loading.setBackgroundColor(PAPER);
+            text(loading,"Home",29,INK,true);
+            text(loading,"Loading spending…",16,MUTED,false);
+            setContentView(loading);
+        } else render();
+        run(() -> {
+            store = new WorkbenchStore(this);
+            return new InboxData(store.read());
+        }, result -> {
             setInbox(result);
             archiveReady = true;
             render();
