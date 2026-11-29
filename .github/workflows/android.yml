@@ -1,7 +1,7 @@
 name: Build SMS Workbench
 on:
-  push:
-    branches: [build/heads-up-preview-02934]
+  pull_request:
+    branches: [main]
 permissions:
   contents: read
 jobs:
