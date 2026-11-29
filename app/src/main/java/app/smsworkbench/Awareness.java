@@ -28,6 +28,17 @@ final class Awareness {
         return totals;
     }
 
+    static String comparison(BigDecimal amount, BigDecimal daily, BigDecimal income) {
+        var lines = new ArrayList<String>();
+        if (daily.signum() > 0) lines.add("About " + ratio(amount,daily) + " days of safe-to-spend");
+        if (income.signum() > 0) lines.add("About " + ratio(amount.multiply(BigDecimal.valueOf(160)),income) + " hours of work");
+        return String.join("\n",lines);
+    }
+
+    private static String ratio(BigDecimal amount, BigDecimal unit) {
+        return amount.divide(unit,1,java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
+    }
+
     static String totalLine(WorkbenchData data, Ledger.Message sms, ZoneId zone) {
         var month = YearMonth.from(Instant.ofEpochMilli(sms.date).atZone(zone));
         var parts = new ArrayList<String>();

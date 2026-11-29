@@ -29,10 +29,19 @@ final class NotificationFactory {
     private static final String AMOUNT="(?:INR|Rs\\.?|₹)\\s*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)";
     static Awareness.Summary summary(Context c, Ledger.Message sms) {
         var prefs = new NotificationPreferences(c);
-        if (!prefs.feature("totals",true)) return Awareness.Summary.EMPTY;
+        boolean compare = prefs.level() > 0 && prefs.feature("comparison",true);
+        if (!prefs.feature("totals",true) && !compare) return Awareness.Summary.EMPTY;
         try {
             var data = new WorkbenchStore(c).read();
-            return new Awareness.Summary(Awareness.totalLine(data,sms,java.time.ZoneId.systemDefault()), "");
+            var zone = java.time.ZoneId.systemDefault();
+            String comparison = "";
+            if (compare) {
+                var rows = data.inbox().messages();
+                var plan = PaydayPlan.today(data.daily(),rows,data.adjustments(),java.time.LocalDate.now(zone),zone,BankBalances.history(rows,zone));
+                comparison = Awareness.comparison(sms.transaction().amount,plan.invitation().isEmpty() ? plan.dayBudget() : BigDecimal.ZERO,
+                    PaydayPlan.amount(data.daily().get("payday:income")));
+            }
+            return new Awareness.Summary(prefs.feature("totals",true) ? Awareness.totalLine(data,sms,zone) : "", comparison);
         } catch (Exception unavailable) {
             return Awareness.Summary.EMPTY;
         }
@@ -57,8 +66,10 @@ final class NotificationFactory {
         b.setColor(0xFFE28EB3);
         for(boolean big:new boolean[]{false,true}) {
             var v=new RemoteViews(c.getPackageName(), card?(big?R.layout.notif_card_expanded:R.layout.notif_card):(big?R.layout.notif_upi_expanded:R.layout.notif_upi));
-            v.setTextViewText(R.id.notif_total,summary.total());
-            v.setViewVisibility(R.id.notif_total,summary.total().isEmpty()?View.GONE:View.VISIBLE);
+            String contextLine = big && !summary.comparison().isEmpty()
+                ? (summary.total().isEmpty() ? "" : summary.total()+"\n") + summary.comparison() : summary.total();
+            v.setTextViewText(R.id.notif_total,contextLine);
+            v.setViewVisibility(R.id.notif_total,contextLine.isEmpty()?View.GONE:View.VISIBLE);
             v.setTextViewText(R.id.notif_header,header);
             v.setTextViewText(R.id.notif_amount,"−"+money(tx.amount));
             v.setTextViewText(R.id.notif_metric,metric);v.setViewVisibility(R.id.notif_side,metric.isEmpty()?View.GONE:View.VISIBLE);

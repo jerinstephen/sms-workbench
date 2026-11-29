@@ -11,6 +11,8 @@ final class NotificationPreferences {
     void enabled(String type, boolean value) { prefs.edit().putBoolean(type, value).apply(); }
     boolean feature(String key, boolean initial) { return prefs.getBoolean("awareness_" + key, initial); }
     void featureSet(String key, boolean value) { prefs.edit().putBoolean("awareness_" + key, value).apply(); }
+    int level() { return Math.max(0,Math.min(2,prefs.getInt("mindful_level",0))); }
+    void level(int level) { prefs.edit().putInt("mindful_level",level).apply(); }
     String privacy() { return prefs.getString("privacy", "amounts"); }
     void privacy(String mode) { prefs.edit().putString("privacy", mode).apply(); }
     int start() { return prefs.getInt("quiet_start", 23 * 60); }

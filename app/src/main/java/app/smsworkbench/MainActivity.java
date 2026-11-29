@@ -1910,6 +1910,8 @@ public final class MainActivity extends GateActivity {
         }
         var balance = planInput(panel,"Available balance now ₹",curBal,numeric);
         var target = planInput(panel,"Savings to protect ₹",daily.get("payday:goal"),numeric);
+        var income = planInput(panel,"Monthly take-home income ₹ (optional)",daily.get("payday:income"),numeric);
+        text(panel,"Work time uses 160 working hours per month.",13,MUTED,false);
         var bills = planInput(panel,"Other confirmed bills before payday ₹",daily.get("payday:bills"),numeric);
 
         String curDate = daily.get("payday:date");
@@ -1934,7 +1936,7 @@ public final class MainActivity extends GateActivity {
         var dlg = new AlertDialog.Builder(dialogContext()).setTitle("Payday plan").setView(scroller).setPositiveButton("Save",null).setNegativeButton("Cancel",null).show();
         dlg.getButton(-1).setOnClickListener(v -> {
             try {
-                var b = planAmount(balance); var g = planAmount(target); var f = planAmount(bills);
+                var b = planAmount(balance); var g = planAmount(target); var f = planAmount(bills); var salary = planAmount(income);
                 var payday = LocalDate.parse(date.getText().toString().trim());
                 if (!payday.isAfter(LocalDate.now(zone))) throw new IllegalArgumentException();
                 long now = System.currentTimeMillis();
@@ -1942,7 +1944,7 @@ public final class MainActivity extends GateActivity {
                 var checked = new HashSet<String>();
                 confirmed.forEach((id,box)->{if(box.isChecked()) checked.add(id);});
                 saveDaily(d -> { for(String id:confirmed.keySet()) d=d.with("reserve:"+id,checked.contains(id)?"1":""); return d.with("payday:balance",b.toString()).with("payday:goal",g.toString()).with("payday:bills",f.toString())
-                    .with("payday:date",payday.toString()).with("payday:since",Long.toString(now)); },()->SpendingWidget.refresh(this));
+                    .with("payday:income",salary.toPlainString()).with("payday:date",payday.toString()).with("payday:since",Long.toString(now)); },()->SpendingWidget.refresh(this));
             } catch (RuntimeException invalid) { toast("Enter positive amounts or zero and a future payday"); }
         });
     }
@@ -2758,6 +2760,15 @@ public final class MainActivity extends GateActivity {
         var notifications = card(content, SURFACE);
         text(notifications, "Notifications", 21, INK, true);
         text(notifications, "Transactions, OTP, smart alerts, trips and quiet hours", 14, MUTED, false);
+        var mindfulness = new NotificationPreferences(this);
+        String[] levels = {"Gentle","Balanced","Strict"};
+        button(notifications, "Mindful spending level · " + levels[mindfulness.level()], () ->
+            new AlertDialog.Builder(dialogContext()).setTitle("Mindful spending level")
+                .setSingleChoiceItems(levels,mindfulness.level(),(dialog,which) -> {
+                    mindfulness.level(which); dialog.dismiss(); render();
+                }).setNegativeButton("Close",null).show());
+        text(notifications, "Gentle allows one smart alert a day. Balanced and Strict allow up to three and can show spending in days and work hours.", 14, MUTED, false);
+        featureSwitch(notifications, "Days and work hours on expanded alerts", "comparison", true);
         featureSwitch(notifications, "Safe to spend on Home", "home", true);
         button(notifications, "Add payday widget", () -> addSpendingWidget(PaydayWidget.class, R.string.payday_label));
         featureSwitch(notifications, "Monthly category total on debits", "totals", true);
