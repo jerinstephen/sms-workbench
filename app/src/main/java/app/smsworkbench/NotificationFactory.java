@@ -103,8 +103,15 @@ final class NotificationFactory {
                 v.setViewVisibility(R.id.notif_copy,ref.isEmpty()?View.GONE:View.VISIBLE);
                 if(!ref.isEmpty())v.setOnClickPendingIntent(R.id.notif_copy,copy(c,"reference",ref,sms.fingerprint()));
                 b.setCustomBigContentView(v);
-            }else { b.setCustomContentView(v); b.setCustomHeadsUpContentView(v); }
+            } else {
+                b.setCustomContentView(v);
+            }
         }
+        var banner = new RemoteViews(c.getPackageName(), R.layout.notif_money_banner);
+        String amount = "−" + money(tx.amount);
+        banner.setTextViewText(R.id.notif_amount, party.isEmpty() ? amount : amount + " · " + party);
+        banner.setTextViewText(R.id.notif_header, header);
+        b.setCustomHeadsUpContentView(banner);
         return b.build();
     }
     static void updateCategory(Context c,Ledger.Message message,String category) {
@@ -165,17 +172,18 @@ final class NotificationFactory {
     }
 
     private static void style(RemoteViews v,ThemeTokens t,boolean otp,boolean big) {
-        v.setInt(R.id.notif_root,"setBackgroundColor",t.surface());
+        boolean systemSurface = big && !otp;
         v.setInt(R.id.notif_icon,"setColorFilter",otp?t.income():t.accent());
-        v.setTextColor(R.id.notif_header,t.muted());
-        v.setTextColor(R.id.notif_amount,otp?t.ink():t.expense());
-        v.setTextColor(R.id.notif_metric,t.ink());
-        if (!otp || big) v.setTextColor(R.id.notif_metric_label,t.muted());
-        if (!otp) v.setTextColor(R.id.notif_total,t.ink());
-        if (big) v.setTextColor(R.id.notif_party,t.ink());
-        if (!otp && big) {
-            v.setTextColor(R.id.notif_category,t.accent());
-            v.setTextColor(R.id.notif_details,t.muted());
+        if (!systemSurface) {
+            v.setInt(R.id.notif_root,"setBackgroundColor",t.surface());
+            v.setTextColor(R.id.notif_header,t.muted());
+            v.setTextColor(R.id.notif_amount,otp?t.ink():t.expense());
+            v.setTextColor(R.id.notif_metric,t.ink());
+            if (!otp || big) v.setTextColor(R.id.notif_metric_label,t.muted());
+            if (!otp) v.setTextColor(R.id.notif_total,t.ink());
+            if (big) v.setTextColor(R.id.notif_party,t.ink());
+        }
+        if (systemSurface) {
             for (int id:new int[]{R.id.notif_suggest_one,R.id.notif_suggest_two,R.id.notif_suggest_three,R.id.notif_open,R.id.notif_copy})
                 pill(v,id,t.tint(),t.ink());
             pill(v,R.id.notif_edit,t.accent(),ThemeTokens.accessible(t.surface(),t.accent(),4.5));
