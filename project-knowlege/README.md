@@ -21,6 +21,7 @@ Defined in [app/build.gradle](file:///c:/mobile/sms/sms-workbench/app/build.grad
 
 ## Knowledge Index
 
+- [flows.md](file:///c:/mobile/sms/sms-workbench/project-knowlege/flows.md) — Mermaid diagrams for every major application flow.
 - [screens.md](file:///c:/mobile/sms/sms-workbench/project-knowlege/screens.md) — Every screen, tab, dialog, loading state, and user workflow.
 - [widgets-and-notifications.md](file:///c:/mobile/sms/sms-workbench/project-knowlege/widgets-and-notifications.md) — All home-screen widgets, responsive sizes, shortcuts, Quick Settings tile, and notification channels/actions.
 - [architecture-and-storage.md](file:///c:/mobile/sms/sms-workbench/project-knowlege/architecture-and-storage.md) — Room SQLite database, storage performance, encryption/backups, SMS parsing pipeline, optional Python server, and test suites.
