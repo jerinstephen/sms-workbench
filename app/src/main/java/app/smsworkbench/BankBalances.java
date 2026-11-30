@@ -24,7 +24,7 @@ final class BankBalances {
     private static final DateTimeFormatter NUMERIC_DATE = new DateTimeFormatterBuilder()
         .appendPattern("d/M/").appendValueReduced(java.time.temporal.ChronoField.YEAR, 2, 4, 2000)
         .toFormatter(Locale.ROOT).withResolverStyle(ResolverStyle.STRICT);
-    private static final Pattern POSTED_DEBIT = Pattern.compile("(?i)\\b(?:debited|withdrawn)\\b");
+    private static final Pattern POSTED_DEBIT = Pattern.compile("(?i)\\b(?:debited|withdrawn|paid|sent|transferred)\\b");
     private static final Pattern POSTED_REFUND = Pattern.compile("(?i)\\b(?:credited|refunded|reversed)\\b");
     private static final Pattern EXPECTED_CREDIT = Pattern.compile("(?i)\\b(?:will be|to be) credited\\b");
     private static final Pattern EXPECTED_REFUND = Pattern.compile("(?i)\\b(?:will (?:be|receive)|expected|within|requested|initiated|processing)\\b");
@@ -46,7 +46,7 @@ final class BankBalances {
         "(?i)\\b(from|to|into)[ \\t]+(?:(?:your|the|beneficiary|sender|(?:HDFC|Kotak|ICICI|Axis|SBI)(?: Bank)?)[ \\t]+)*$");
     private static final Pattern HDFC_DEBIT_ACCOUNT = Pattern.compile(
         "(?i)\\bHDFC Bank\\s+[X*]+(\\d{3,19})\\s+on\\s+(\\d{1,2}-[A-Z]{3}-\\d{2}(?:\\d{2})?)\\b");
-    private static final Pattern CARD_LIMIT = Pattern.compile("(?i)\\b(?:credit (?:card|limit)|available credit|cc ending)\\b");
+    private static final Pattern CARD_LIMIT = Pattern.compile("(?i)\\b(?:credit limit|available credit|available limit|avl limit)\\b");
     private static final Pattern BALANCE = Pattern.compile(
         "(?i)\\b(?:avl|avail(?:able)?)\\.?\\s*(?:a/c\\s*|account\\s*)?bal(?:ance)?\\.?\\s*(?:is\\s+)?[:=]?\\s*(?:₹|INR|Rs\\.?)\\s*(-?\\d[\\d,]*(?:\\.\\d{1,2})?)(?![\\d,]|\\.\\d)");
 
@@ -133,7 +133,9 @@ final class BankBalances {
             var tx = message.transaction();
             if (tx == null || message.toll || tx.kind == FinanceSms.Kind.BILL) continue;
             String bank = bankFor(message);
-            if (bank == null || CARD_LIMIT.matcher(message.body).find() || CardAccounts.isCreditCard(message.body)) continue;
+            if (bank == null || CARD_LIMIT.matcher(message.body).find()) continue;
+            boolean cardPaymentFromBank = FinanceSms.cardPayment(message.body) && ACCOUNT.matcher(message.body).find();
+            if (CardAccounts.isCreditCard(message.body) && !cardPaymentFromBank) continue;
             var account = accountFor(message, bank, tx.kind);
             var reports = account == null ? null : snapshots.get(account);
             if (reports == null) continue;

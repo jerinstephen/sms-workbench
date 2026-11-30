@@ -271,17 +271,116 @@ final class DailyScreen {
     }
 
     void manageCategories() {
-        var ids = data.categories();
-        String[] labels = ids.stream().map(data::displayName).toArray(String[]::new);
-        var builder = new AlertDialog.Builder(host.dialogContext()).setTitle("Manage categories (" + ids.size() + ")")
-            .setItems(labels, (dialog, index) -> categoryOptions(ids.get(index)))
-            .setPositiveButton("Create category", (dialog, index) -> editCategory(null))
-            .setNegativeButton("Close", null);
-        if (!data.hiddenCategories().isEmpty()) {
-            builder.setNeutralButton("Restore hidden", (dialog, which) ->
-                host.saveDaily(DailyLedger::restoreHiddenCategories, () -> Toast.makeText(host, "Hidden categories restored.", Toast.LENGTH_SHORT).show()));
-        }
-        builder.show();
+        var screen = new FinancePanel(host, "Manage Categories");
+        var body = screen.body();
+        screen.scroll().addView(body);
+        Runnable[] draw = new Runnable[1];
+        draw[0] = () -> {
+            body.removeAllViews();
+            var ids = data.categories();
+            var counts = new LinkedHashMap<String, Integer>();
+            for (String id : ids) counts.put(id, 0);
+            for (var m : messages) {
+                for (String cat : data.allocations(reconciled, m).keySet()) {
+                    counts.merge(cat, 1, Integer::sum);
+                }
+            }
+
+            var topBar = screen.row();
+            body.addView(topBar);
+            screen.action(topBar, "Create Category", () -> editCategory(null, draw[0]))
+                .setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+            if (!data.hiddenCategories().isEmpty()) {
+                var restore = screen.action(topBar, "Restore Hidden", () ->
+                    host.saveDaily(DailyLedger::restoreHiddenCategories, () -> {
+                        Toast.makeText(host, "Hidden categories restored.", Toast.LENGTH_SHORT).show();
+                        draw[0].run();
+                    }));
+                var lp = new LinearLayout.LayoutParams(0, -2, 1);
+                lp.setMarginStart(screen.dp(8));
+                restore.setLayoutParams(lp);
+            }
+
+            var selected = new LinkedHashSet<String>();
+            var checks = new LinkedHashMap<String, android.widget.CheckBox>();
+            var listCard = screen.card(body, screen.theme.surface());
+            screen.text(listCard, "Select Categories to Remove (" + ids.size() + ")", 15, screen.theme.ink(), true);
+            screen.text(listCard, "Checked categories will be moved into your chosen category (e.g. Other) and removed in one step.", 12, screen.theme.muted(), false);
+
+            var quickRow = screen.row();
+            listCard.addView(quickRow);
+            var unusedBtn = screen.action(quickRow, "Select Unused", () -> {
+                for (var e : checks.entrySet()) {
+                    if (counts.getOrDefault(e.getKey(), 0) == 0 && !"Other".equals(e.getKey())) {
+                        e.getValue().setChecked(true);
+                    }
+                }
+            });
+            unusedBtn.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+            var invertBtn = screen.action(quickRow, "Invert Selection", () -> {
+                for (var e : checks.entrySet()) {
+                    if (!"Other".equals(e.getKey())) e.getValue().setChecked(!e.getValue().isChecked());
+                }
+            });
+            var invLp = new LinearLayout.LayoutParams(0, -2, 1);
+            invLp.setMarginStart(screen.dp(8));
+            invertBtn.setLayoutParams(invLp);
+
+            for (String id : ids) {
+                var row = new LinearLayout(host.dialogContext());
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                row.setPadding(0, screen.dp(4), 0, screen.dp(4));
+
+                var cb = new android.widget.CheckBox(host.dialogContext());
+                cb.setEnabled(!"Other".equals(id));
+                cb.setOnCheckedChangeListener((btn, isChecked) -> {
+                    if (isChecked) selected.add(id);
+                    else selected.remove(id);
+                });
+                checks.put(id, cb);
+                row.addView(cb);
+
+                var info = new LinearLayout(host.dialogContext());
+                info.setOrientation(LinearLayout.VERTICAL);
+                int count = counts.getOrDefault(id, 0);
+                screen.text(info, data.displayName(id), 15, screen.theme.ink(), true);
+                screen.text(info, count + (count == 1 ? " item" : " items") + ("Other".equals(id) ? " · Default fallback" : ""), 12, screen.theme.muted(), false);
+                row.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+
+                var more = screen.action(row, "Edit", () -> categoryOptions(id));
+                more.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
+                listCard.addView(row);
+            }
+
+            screen.action(body, "Move & Delete Selected", () -> {
+                if (selected.isEmpty()) {
+                    Toast.makeText(host, "Select at least one category to remove.", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                var targets = new ArrayList<String>();
+                for (String id : data.categories()) if (!selected.contains(id)) targets.add(id);
+                if (targets.isEmpty()) targets.add("Other");
+                String[] labels = targets.stream().map(data::displayName).toArray(String[]::new);
+                new AlertDialog.Builder(host.dialogContext())
+                    .setTitle("Move " + selected.size() + " Categories To")
+                    .setItems(labels, (d, which) -> {
+                        String target = targets.get(which);
+                        host.saveDaily(state -> {
+                            DailyLedger next = state;
+                            for (String fromId : selected) {
+                                next = next.reassignCategory(fromId, target, messages, reconciled, true);
+                            }
+                            return next;
+                        }, () -> {
+                            Toast.makeText(host, "Moved " + selected.size() + " categories to " + data.displayName(target) + ".", Toast.LENGTH_SHORT).show();
+                            draw[0].run();
+                        });
+                    }).setNegativeButton("Cancel", null).show();
+            });
+        };
+        draw[0].run();
+        screen.show();
     }
 
     private void categoryOptions(String id) {

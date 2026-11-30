@@ -74,15 +74,15 @@ public final class MainActivity extends GateActivity {
     private int EXPENSE_BAR;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final ZoneId zone = ZoneId.systemDefault();
-    private List<Ledger.Message> messages = new ArrayList<>();
+    List<Ledger.Message> messages = new ArrayList<>();
     private Map<YearMonth, Map<String, BigDecimal>> spendingByMonth = Collections.emptyMap();
     private List<CardAccounts.Account> cardAccounts = Collections.emptyList();
     private List<BankBalances.History> bankBalances = Collections.emptyList();
     private Map<YearMonth, MonthAnalytics> analytics = Collections.emptyMap();
     private WorkbenchStore store;
-    private FinanceAdjustments adjustments = FinanceAdjustments.EMPTY;
+    FinanceAdjustments adjustments = FinanceAdjustments.EMPTY;
     private InboxRules rules;
-    private DailyLedger daily = DailyLedger.EMPTY;
+    DailyLedger daily = DailyLedger.EMPTY;
     private int SURFACE;
     private boolean reloadAfterTrips;
     private long beforeTrips;
@@ -2178,11 +2178,11 @@ public final class MainActivity extends GateActivity {
         cardBalance(account, "Outstanding · reported", cardAccount.outstanding());
         if (cardAccount.statement() != null) {
             var bill = cardAccount.statement();
-            cardBalance(account, CardAccounts.isBillOffer(bill.source().body) ? "EMI offer · quoted bill amount" : "Card statement · billed amount", bill);
+            cardBalance(account, CardAccounts.isBillOffer(bill.source().body) ? "EMI Offer · Quoted Bill Amount" : "Card Statement · Billed Amount", bill);
+            financeRow(account, "Paid Since Statement", "Detected card repayments", money(billing.paid()));
+            financeRow(account, "Estimated Bill Remaining", "After detected repayments", money(billing.remaining()));
             if (configured) {
-                financeRow(account, "Paid since statement", "Detected card repayments", money(billing.paid()));
-                financeRow(account, "Estimated bill remaining", "After detected repayments", money(billing.remaining()));
-                text(account, "Bill due · scheduled " + billing.paymentDue(), 13, MUTED, false);
+                text(account, "Bill Due · Scheduled " + billing.paymentDue(), 13, MUTED, false);
             }
         }
         String limit = cardPrefs().getString("limit:" + id, "");
@@ -2208,19 +2208,33 @@ public final class MainActivity extends GateActivity {
         }
             }
         }
-        if (cardAccount.recent().isEmpty()) return;
+        if (cardAccount.recent().isEmpty() && cardAccount.statement() == null && cardAccount.payments().isEmpty()) return;
         String key = "card:" + title;
-        button(account, expandedAccounts.contains(key) ? "Hide card activity" : "Recent card expenses", () -> {
+        button(account, expandedAccounts.contains(key) ? "Hide Card Activity" : "Card Activity", () -> {
             if (!expandedAccounts.add(key)) expandedAccounts.remove(key);
             render();
         });
         if (expandedAccounts.contains(key)) {
+            BigDecimal opening = cardAccount.statement() == null ? BigDecimal.ZERO : cardAccount.statement().amount();
+            if (opening.signum() > 0) {
+                financeRow(account, "Opening Balance", "Previous usage after statement", "−" + money(opening));
+            }
+            for (var payment : cardAccount.payments()) {
+                var row = financeRow(account, "Payment Received", transactionWhen(payment.message()), "+" + money(payment.amount()));
+                ((TextView) row.getChildAt(1)).setTextColor(theme.income());
+                row.setOnClickListener(view -> showMessage(payment.message(), payment.amount()));
+            }
             for (var charge : cardAccount.recent()) {
                 var message = charge.message();
                 var row = financeRow(account, DailyLedger.vendor(message), transactionWhen(message), "−" + money(charge.amount()));
                 ((TextView) row.getChildAt(1)).setTextColor(theme.expense());
                 row.setOnClickListener(view -> showMessage(message, charge.amount()));
             }
+            BigDecimal closing = opening.subtract(billing.paid()).add(billing.spending());
+            String closingText = closing.signum() > 0 ? "−" + money(closing)
+                : closing.signum() < 0 ? "+" + money(closing.abs()) : money(BigDecimal.ZERO);
+            var closingRow = financeRow(account, "Closing Balance", "Opening − repayments + new spending", closingText);
+            ((TextView) closingRow.getChildAt(1)).setTextColor(closing.signum() > 0 ? theme.expense() : theme.income());
         }
     }
 

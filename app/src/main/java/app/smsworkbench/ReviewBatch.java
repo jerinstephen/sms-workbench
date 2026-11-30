@@ -25,6 +25,61 @@ final class ReviewBatch {
         }
     }
 
+    record Group(String key, String title, String methodLabel, List<Ledger.Message> items,
+                 long totalPaise, long mostCommonPaise, long minDate, long maxDate,
+                 Ledger.Message latest, String suggestedCategory, boolean merchantUnknown) {}
+
+    List<Group> groups(DailyLedger data, FinanceAdjustments adjusted) {
+        var byKey = new LinkedHashMap<String, List<Ledger.Message>>();
+        for (var row : pending) {
+            String vendor = merchant(row);
+            String key = !vendor.isEmpty() ? "m:" + vendor : "s:" + (row.sender == null ? "" : row.sender.trim());
+            byKey.computeIfAbsent(key, ignored -> new ArrayList<>()).add(row);
+        }
+        var out = new ArrayList<Group>(byKey.size());
+        for (var entry : byKey.entrySet()) {
+            var items = entry.getValue();
+            var latest = items.get(0);
+            long total = 0L, minDate = Long.MAX_VALUE, maxDate = Long.MIN_VALUE;
+            var freq = new HashMap<Long, Integer>();
+            for (var m : items) {
+                if (m.date > latest.date) latest = m;
+                if (m.date < minDate) minDate = m.date;
+                if (m.date > maxDate) maxDate = m.date;
+                long p = CategorySplit.paise(Ledger.total(data.allocations(adjusted, m)));
+                total += p;
+                freq.merge(p, 1, Integer::sum);
+            }
+            long common = 0L;
+            int best = 0;
+            for (var f : freq.entrySet()) {
+                if (f.getValue() > best) { best = f.getValue(); common = f.getKey(); }
+            }
+            boolean unknown = entry.getKey().startsWith("s:");
+            String title = unknown ? (latest.sender == null || latest.sender.isEmpty() ? "Unknown Sender" : latest.sender)
+                : DailyLedger.vendor(latest);
+            String methodLabel = adjusted.method(latest).label;
+            String suggested = suggest(latest).category();
+            out.add(new Group(entry.getKey(), title, methodLabel, items, total, common, minDate, maxDate, latest, suggested, unknown));
+        }
+        out.sort((a, b) -> {
+            int cmp = Integer.compare(b.items().size(), a.items().size());
+            return cmp != 0 ? cmp : Long.compare(b.totalPaise(), a.totalPaise());
+        });
+        return out;
+    }
+
+    static Map<String, Integer> categoryUsage(List<Ledger.Message> rows, DailyLedger data, FinanceAdjustments adjusted) {
+        var counts = new LinkedHashMap<String, Integer>();
+        for (String cat : data.categories()) counts.put(cat, 0);
+        for (var m : rows) {
+            for (String cat : data.allocations(adjusted, m).keySet()) {
+                if (!"Other".equals(cat) && !"Payments".equals(cat)) counts.merge(cat, 1, Integer::sum);
+            }
+        }
+        return counts;
+    }
+
     static java.math.BigDecimal uncategorizedTotal(List<Ledger.Message> pending, DailyLedger data, FinanceAdjustments adjusted) {
         var total = java.math.BigDecimal.ZERO;
         for (var item : pending) total = total.add(Ledger.total(data.allocations(adjusted, item)));

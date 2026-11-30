@@ -45,11 +45,10 @@ record CardBillingSummary(BigDecimal spending, CardAccounts.Cycle cycle, BigDeci
         var statement = account.statement();
         if (statement == null) return new CardBillingSummary(spending, cycle, null, null, null, false, limitVal, ccSafeToSpend, daysLeft);
         boolean quoted = CardAccounts.isBillOffer(statement.source().body);
-        if (!configured) return new CardBillingSummary(spending, null, null, statement.amount(), null, quoted, limitVal, ccSafeToSpend, daysLeft);
         var received = Instant.ofEpochMilli(statement.source().date).atZone(zone).toLocalDate();
-        var closing = CardAccounts.statementClose(received, closeDay);
+        var closing = configured ? CardAccounts.statementClose(received, closeDay) : received;
         var paid = CardAccounts.paymentsSince(account, closing, today, zone);
         return new CardBillingSummary(spending, cycle, paid, statement.amount().subtract(paid).max(BigDecimal.ZERO),
-            CardAccounts.cycle(closing, closeDay, dueDay).due(), quoted, limitVal, ccSafeToSpend, daysLeft);
+            configured ? CardAccounts.cycle(closing, closeDay, dueDay).due() : null, quoted, limitVal, ccSafeToSpend, daysLeft);
     }
 }

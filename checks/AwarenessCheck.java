@@ -151,6 +151,35 @@ public final class AwarenessCheck {
         assert uncatBatch.pending.size() == 1 : "Expected 1 uncategorized debit, got " + uncatBatch.pending.size();
         assert ReviewBatch.uncategorizedTotal(uncatBatch.pending, journal, FinanceAdjustments.EMPTY).compareTo(new BigDecimal("485.50")) == 0;
 
+        // 11. HDFC CC bill payment SMS, bank-account deduction, CardBillingSummary, and ReviewBatch.groups
+        var hdfcStatement = new Ledger.Message("HDFCBK", "HDFC Bank Credit Card XX9084 statement generated. Total Amount Due: Rs. 60000.00. Min Due: Rs. 3000.00. Due Date: 10-12-2026.", midday - 86_400_000L, 1, false);
+        var hdfcCcPay = new Ledger.Message("HDFCBK", "DEAR HDFCBANK CARDMEMBER, PAYMENT OF Rs. 55161.00 RECEIVED TOWARDS YOUR CREDIT CARD ENDING WITH 9084 ON 30-11-2026.YOUR AVAILABLE LIMIT IS RS. 711999.77", midday, 1, false);
+        var bankOpen = new Ledger.Message("HDFCBK", "Rs. 100.00 debited from a/c XX1234 via UPI to TEA. Avl bal Rs. 100000.00.", midday - 86_400_000L, 1, false);
+        var bankCcPay = new Ledger.Message("HDFCBK", "Rs. 55161.00 paid towards HDFC Credit Card XX9084 from a/c XX1234.", midday, 1, false);
+        var parsedCcPay = FinanceSms.parse(hdfcCcPay.type, hdfcCcPay.body);
+        assert parsedCcPay.kind == FinanceSms.Kind.TRANSFER : "Expected CC payment to parse as TRANSFER, got " + parsedCcPay.kind;
+        var cards = CardAccounts.index(List.of(hdfcStatement, hdfcCcPay), ZoneId.systemDefault(), FinanceAdjustments.EMPTY);
+        assert cards.size() == 1 && "9084".equals(cards.get(0).id().lastFour()) : "Expected card 9084";
+        var middayDate = Instant.ofEpochMilli(midday).atZone(ZoneId.systemDefault()).toLocalDate();
+        var summary = CardBillingSummary.from(cards.get(0), middayDate, ZoneId.systemDefault(), false, 15, 5, "");
+        assert summary.paid().compareTo(new BigDecimal("55161.00")) == 0 : "Expected paid 55161.00, got " + summary.paid();
+        assert summary.remaining().compareTo(new BigDecimal("4839.00")) == 0 : "Expected remaining 4839.00, got " + summary.remaining();
+        var banks = BankBalances.history(List.of(bankOpen, bankCcPay), ZoneId.systemDefault());
+        assert banks.size() == 1 : "Expected 1 bank account";
+        assert banks.get(0).estimate().amount().compareTo(new BigDecimal("44839.00")) == 0 : "Expected bank balance 44839.00, got " + banks.get(0).estimate().amount();
+
+        var groupBatch = new ReviewBatch(
+            List.of(
+                new Ledger.Message("BANK", "Rs. 250.00 debited from a/c XX1234 via UPI to LOCALALPHA.", midday - 1000L, 1, false),
+                new Ledger.Message("BANK", "Rs. 300.00 debited from a/c XX1234 via UPI to LOCALALPHA.", midday, 1, false),
+                new Ledger.Message("BANK", "Rs. 180.00 debited from a/c XX1234 via UPI to LOCALBETA.", midday, 1, false)
+            ),
+            DailyLedger.EMPTY, FinanceAdjustments.EMPTY
+        );
+        var groups = groupBatch.groups(DailyLedger.EMPTY, FinanceAdjustments.EMPTY);
+        assert groups.size() == 2 : "Expected 2 groups, got " + groups.size();
+        assert groups.get(0).items().size() == 2 : "Expected biggest group first with 2 items";
+
         System.out.println("Awareness checks passed");
     }
 }
