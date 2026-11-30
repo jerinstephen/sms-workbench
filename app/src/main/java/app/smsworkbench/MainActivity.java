@@ -135,9 +135,12 @@ public final class MainActivity extends GateActivity {
     private volatile boolean importPaused;
     private boolean demo;
     private boolean archiveReady;
+    private long firstFrameMs = -1;
+    private boolean homeVisibleLogged;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        final long processStartMs = android.os.Process.getStartElapsedRealtime();
         selectIntentTab(getIntent());
         if (state != null) {
             page = state.getString("screen", page);
@@ -149,6 +152,19 @@ public final class MainActivity extends GateActivity {
         phoneRegion = ContactNames.region(this);
         registerShortcuts();
         render();
+        if (root != null) {
+            root.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+                @Override public boolean onPreDraw() {
+                    if (root != null) root.getViewTreeObserver().removeOnPreDrawListener(this);
+                    if (firstFrameMs < 0) {
+                        firstFrameMs = android.os.SystemClock.elapsedRealtime() - processStartMs;
+                        android.util.Log.i("SmsWorkbenchPerf", String.format(Locale.ENGLISH,
+                            "startup_first_frame process_to_first_frame_ms=%d", firstFrameMs));
+                    }
+                    return true;
+                }
+            });
+        }
         freshnessState = "updating";
         run("Loading Inbox...", () -> {
             long t0 = System.nanoTime();
@@ -168,6 +184,16 @@ public final class MainActivity extends GateActivity {
             lastLoadedAt = System.currentTimeMillis();
             saveHomeSnapshot();
             render();
+            if (!homeVisibleLogged && root != null) {
+                homeVisibleLogged = true;
+                root.post(() -> {
+                    long homeMs = android.os.SystemClock.elapsedRealtime() - processStartMs;
+                    long ff = firstFrameMs >= 0 ? firstFrameMs : homeMs;
+                    android.util.Log.i("SmsWorkbenchPerf", String.format(Locale.ENGLISH,
+                        "startup_timeline process_to_first_frame_ms=%d first_frame_to_home_ms=%d process_to_home_ms=%d",
+                        ff, Math.max(0L, homeMs - ff), homeMs));
+                });
+            }
             openNoticeIfReady();
             runPendingWidgetAction();
             scheduleRecentSms();

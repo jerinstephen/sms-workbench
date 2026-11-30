@@ -1,3 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application><activity android:name="app.smsworkbench.AwarenessGallery" android:exported="true" /></application>
+    <application>
+        <receiver
+            android:name=".PerfBenchmarkReceiver"
+            android:exported="true" />
+    </application>
 </manifest>

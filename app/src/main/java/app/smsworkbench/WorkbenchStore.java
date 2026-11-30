@@ -218,6 +218,12 @@ final class WorkbenchStore {
 
     private static WorkbenchData cached;
 
+    static void clearCacheForBenchmark() {
+        synchronized (LOCK) {
+            cached = null;
+        }
+    }
+
     private WorkbenchData readLocked() throws Exception {
         if (cached != null) return cached;
         if (!db.parts().exists("order")) {
