@@ -157,8 +157,7 @@ public final class MainActivity extends GateActivity {
         }
         rules = new InboxRules(this);
         applyScreenshotPreference();
-        phoneRegion = ContactNames.region(this);
-        registerShortcuts();
+        phoneRegion = Locale.getDefault().getCountry();
         render();
         if (root != null) {
             root.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
@@ -168,6 +167,7 @@ public final class MainActivity extends GateActivity {
                         firstFrameMs = android.os.SystemClock.elapsedRealtime() - processStartMs;
                         android.util.Log.i("SmsWorkbenchPerf", String.format(Locale.ENGLISH,
                             "startup_first_frame process_to_first_frame_ms=%d", firstFrameMs));
+                        schedulePostFrameSetup();
                     }
                     return true;
                 }
@@ -199,8 +199,7 @@ public final class MainActivity extends GateActivity {
                     if (fresh) {
                         openNoticeIfReady();
                         runPendingWidgetAction();
-                        scheduleRecentSms();
-                        offerPhoneImport();
+                        scheduleIdleMaintenance(false);
                     } else {
                         loadFullInboxAsync(processStartMs, true);
                     }
@@ -251,10 +250,7 @@ public final class MainActivity extends GateActivity {
             logHomeVisible(processStartMs);
             openNoticeIfReady();
             runPendingWidgetAction();
-            scheduleRecentSms();
-            offerPhoneImport();
-            startPlainMigrationIfNeeded();
-            ensureParsedIndexIfNeeded();
+            scheduleIdleMaintenance(true);
         };
         if (hasSummary) runBackground(task, done);
         else run("Loading Inbox...", task, done);
@@ -4999,12 +4995,12 @@ public final class MainActivity extends GateActivity {
 
     @Override protected void onStart() {
         super.onStart();
-        SmartAlerts.refresh(this);
+        SmartAlerts.refreshIfDue(this);
         if (reloadAfterTrips && !busy && !demo) {
             reloadAfterTrips = false;
             if (beforeTrips != WorkbenchStore.revision()) {
                 boolean inboxChanged = inboxBeforeTrips != WorkbenchStore.inboxRevision();
-                run(() -> new InboxData(store.read()), result -> {
+                runBackground(() -> new InboxData(store.read()), result -> {
                     setInbox(result);
                     if (!messagePage() || inboxChanged) render();
                     scheduleRecentSms();
@@ -5012,7 +5008,6 @@ public final class MainActivity extends GateActivity {
             }
         }
         inboxForeground = true;
-        refreshContacts();
         watchRecentSms();
     }
 
@@ -5043,9 +5038,48 @@ public final class MainActivity extends GateActivity {
 
     private void scheduleRecentSms() {
         mainHandler.removeCallbacks(refreshRecent);
-        if (inboxForeground && archiveReady && !demo && canReadSms() && liveFinancePage()) {
-            mainHandler.postDelayed(refreshRecent, 350);
+        if (inboxForeground && (archiveReady || summaryReady) && !demo && canReadSms() && liveFinancePage()) {
+            mainHandler.postDelayed(refreshRecent, 1500);
         }
+    }
+
+    private void schedulePostFrameSetup() {
+        worker.execute(() -> {
+            if (isDestroyed()) return;
+            phoneRegion = ContactNames.region(this);
+            registerShortcuts();
+        });
+    }
+
+    private boolean idleMaintenanceScheduled;
+
+    private void scheduleIdleMaintenance(boolean withFullArchive) {
+        if (idleMaintenanceScheduled) return;
+        idleMaintenanceScheduled = true;
+        android.os.Looper.myQueue().addIdleHandler(() -> {
+            if (isDestroyed()) return false;
+            mainHandler.postDelayed(() -> {
+                if (isDestroyed()) return;
+                var tasks = new ArrayDeque<Runnable>();
+                if (withFullArchive && !demo) {
+                    var snapshot = new WorkbenchData(new Archive.State(messages, deletedMessages), Collections.emptyList(), daily);
+                    tasks.add(() -> worker.execute(() -> BillNotifier.schedule(getApplicationContext(), snapshot)));
+                    tasks.add(this::ensureParsedIndexIfNeeded);
+                    tasks.add(this::startPlainMigrationIfNeeded);
+                }
+                tasks.add(this::refreshContacts);
+                tasks.add(this::offerPhoneImport);
+                tasks.add(this::scheduleRecentSms);
+                runIdleStep(tasks);
+            }, 1200);
+            return false;
+        });
+    }
+
+    private void runIdleStep(ArrayDeque<Runnable> tasks) {
+        if (isDestroyed() || tasks.isEmpty()) return;
+        tasks.removeFirst().run();
+        if (!tasks.isEmpty()) mainHandler.postDelayed(() -> runIdleStep(tasks), 300);
     }
 
     private void refreshRecentSms() {
@@ -5323,14 +5357,6 @@ public final class MainActivity extends GateActivity {
         summaryMessageCount = data.items.size();
         summaryReady = true;
         saveHomeSummaryAsync(data);
-        if (!demo) {
-            var snapshot = new WorkbenchData(new Archive.State(messages, deletedMessages), Collections.emptyList(), daily);
-            mainHandler.postDelayed(() -> {
-                if (!isDestroyed() && !demo) {
-                    worker.execute(() -> BillNotifier.schedule(getApplicationContext(), snapshot));
-                }
-            }, 400);
-        }
     }
 
     private void choose(int action, boolean create) {

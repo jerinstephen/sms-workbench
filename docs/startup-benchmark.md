@@ -41,3 +41,11 @@ All benchmarks use synthetic inboxes (2,000 / 10,000 / 50,000 messages with fict
 | 2,000 | 368 | 247 | 154 | 401 | Skipped (summary hit) | Skipped | 53.2 | 122 |
 | 10,000 | 369 | 263 | 167 | 430 | Skipped (summary hit) | Skipped | 53.1 | 101 |
 | 50,000 | 486 | 362 | 149 | 511 | Skipped (summary hit) | Skipped | 53.0 | 131 |
+
+## Step 4 — Defer & Throttle Background Work (Shortcuts, Region, Idle Queue, SmartAlerts 6h Gate)
+
+| Messages | `am start -W` Cold (ms) | Process -> First Frame (ms) | First Frame -> Home (ms) | Process -> Home (ms) | `WorkbenchStore.read()` | `InboxData` Total | Peak PSS (MB) | Repeat Launch (ms) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2,000 | 382 | 241 | 142 | 383 | Skipped (summary hit) | Skipped | 53.1 | 120 |
+| 10,000 | 367 | 213 | 136 | 349 | Skipped (summary hit) | Skipped | 53.0 | 89 |
+| 50,000 | 375 | 238 | 172 | 410 | Skipped (summary hit) | Skipped | 53.0 | 78 |

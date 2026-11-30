@@ -8,14 +8,37 @@ import java.util.*;
 
 /** Evidence-based, opt-in prompts. Every prompt is review-only until the user confirms it. */
 final class SmartAlerts {
+    private static final long MIN_FOREGROUND_INTERVAL_MS = 6L * 3_600_000L;
     private static final java.util.concurrent.atomic.AtomicBoolean refreshing = new java.util.concurrent.atomic.AtomicBoolean();
+
+    static void refreshIfDue(Context context) {
+        var c = context.getApplicationContext();
+        var prefs = new NotificationPreferences(c);
+        if (!prefs.enabled("Smart") && !prefs.enabled("Trips") && !prefs.enabled("Weekly")) return;
+        SmartAlertJob.schedule(c);
+        var state = c.getSharedPreferences("smart_alerts_state", Context.MODE_PRIVATE);
+        long lastAt = state.getLong("last_eval_at", 0L);
+        long lastRev = state.getLong("last_eval_revision", -1L);
+        long curRev = WorkbenchStore.revision();
+        if (curRev == lastRev || System.currentTimeMillis() - lastAt < MIN_FOREGROUND_INTERVAL_MS) return;
+        refresh(c);
+    }
+
     static void refresh(Context context) {
         var c = context.getApplicationContext();
         var prefs = new NotificationPreferences(c);
         if ((!prefs.enabled("Smart") && !prefs.enabled("Trips") && !prefs.enabled("Weekly")) || !refreshing.compareAndSet(false, true)) return;
         SmartAlertJob.schedule(c);
         new Thread(() -> {
-            try { evaluate(c, new WorkbenchStore(c).read()); }
+            try {
+                var shared = WorkbenchStore.peekCached();
+                var data = shared != null ? shared : new WorkbenchStore(c).read();
+                evaluate(c, data);
+                c.getSharedPreferences("smart_alerts_state", Context.MODE_PRIVATE).edit()
+                    .putLong("last_eval_at", System.currentTimeMillis())
+                    .putLong("last_eval_revision", WorkbenchStore.revision())
+                    .apply();
+            }
             catch (Exception unavailable) { android.util.Log.w("Workbench", "Smart alerts could not be refreshed."); }
             finally { refreshing.set(false); }
         }, "workbench-smart-alerts").start();

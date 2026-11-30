@@ -247,6 +247,12 @@ final class WorkbenchStore {
             }
         };
 
+    static WorkbenchData peekCached() {
+        synchronized (LOCK) {
+            return cached;
+        }
+    }
+
     static void clearCacheForBenchmark() {
         synchronized (LOCK) {
             cached = null;
@@ -460,17 +466,27 @@ final class WorkbenchStore {
         }
     }
 
+    private Set<String> readDeletedOnly() {
+        try {
+            if (cached != null) return cached.inbox().deleted();
+            if (db.parts().exists("sms-deleted")) {
+                return Archive.decodeState(db.get("sms-deleted")).deleted();
+            }
+        } catch (Exception ignored) {}
+        return Collections.emptySet();
+    }
+
     WorkbenchData syncNewSms() throws Exception {
         synchronized (LOCK) {
-            var data = readLocked();
-            if (!PhoneSmsConsent.canRead(context)) return data;
-            var prefs = context.getSharedPreferences("phone_sms",Context.MODE_PRIVATE);
-            long last = prefs.getLong("last_provider_id",-1);
+            if (!PhoneSmsConsent.canRead(context)) return cached;
+            var prefs = context.getSharedPreferences("phone_sms", Context.MODE_PRIVATE);
+            long last = prefs.getLong("last_provider_id", -1);
             long[] highest = {last};
-            var latest = PhoneInbox.read(context.getContentResolver(),Integer.MAX_VALUE,data.inbox().deleted(),last,highest);
-            if (highest[0] == last) return data;
-            var result = latest.isEmpty() ? data : mergeIncoming(latest);
-            prefs.edit().putLong("last_provider_id",highest[0]).apply();
+            var deleted = cached != null ? cached.inbox().deleted() : readDeletedOnly();
+            var latest = PhoneInbox.read(context.getContentResolver(), Integer.MAX_VALUE, deleted, last, highest);
+            if (highest[0] == last) return cached;
+            var result = latest.isEmpty() ? cached : mergeIncoming(latest);
+            prefs.edit().putLong("last_provider_id", highest[0]).apply();
             return result;
         }
     }
