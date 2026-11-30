@@ -26,7 +26,7 @@ All primary screens are hosted in [MainActivity.java](file:///c:/mobile/sms/sms-
 - **Home Section Order**:
   1. **Safe to Spend Payday Hero Card** ([AwarenessCards.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/AwarenessCards.java), [PaydayPlan.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/PaydayPlan.java)) with **Edit Payday Plan**.
   2. **Monthly SMS Summary Card** (equal-weight padded `Income` and `Expenses` columns with auto-shrinking single-line amounts).
-  3. **Review Uncategorized Spending** (deduplicated uncategorized spending debits only via `ReviewBatch`) + **Categorized Automatically · N Items** count linking to review.
+  3. **Review Uncategorized Spending** (deduplicated uncategorized spending debits via `ReviewBatch` + [BulkReview.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/BulkReview.java) 4-screen grouped flow: Grouped Overview sorted biggest-first → Group Review Card with `Apply to All` / `Review 1 by 1` / `Skip` → searchable usage-ordered Category Picker Bottom Sheet → Completion Summary with `Undo Last Batch`) + **Categorized Automatically · N Items** count linking to review.
   4. **Goals & Challenges** ([MindfulGoals.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/MindfulGoals.java), [MindfulGoalStore.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/MindfulGoalStore.java)).
   5. **Quick Actions** (**Payments**, **Reports**, **Try Sample Data** when empty) followed by **Available / Estimated Balance** and trend.
 
@@ -82,7 +82,8 @@ All primary screens are hosted in [MainActivity.java](file:///c:/mobile/sms/sms-
 - **Bank Accounts**:
   - Latest SMS-reported balance per bank/masked suffix, estimated post-SMS adjustments, and **Balance history** (`7D`, `30D`, `90D` trend chart).
 - **Credit Cards** ([CardAccounts.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/CardAccounts.java), [CardBillingSummary.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/CardBillingSummary.java)):
-  - Reported credit limit, outstanding balance, latest statement, post-statement spend, and estimated available credit.
+  - Reported credit limit, outstanding balance, latest statement, `Paid Since Statement`, `Estimated Bill Remaining` (computed whenever a statement is present), and estimated available credit; bank-side CC bill payment `TRANSFER` SMS also reduce the main bank account's estimated balance.
+  - **Card Activity** (`Card Activity` / `Hide Card Activity`): Displays `Opening Balance` (`−` statement due), `Payment Received` (`+`), `Recent` card expenses (`−`), and `Closing Balance` (`opening − paid + spending`).
   - **Configure Card** (`configureCard()`): Statement generation day (default `19`), Payment due day (default `8`), Total credit limit, and **Cycle budget (₹, optional)** for Card Safe to Spend.
 - **EMI & Bill Reminders**:
   - Track upcoming bills/EMIs, lead times, shortfall alerts, and mark paid/snoozed.
@@ -93,7 +94,7 @@ All primary screens are hosted in [MainActivity.java](file:///c:/mobile/sms/sms-
 
 Settings uses grouped cards (**Account & Data**, **Appearance**, **Mindful Spending**, **Privacy & Security**, **Widgets**, **Advanced**) with icon, Init Caps title, 1-line description, and chevron/inline switch (per [design-spec.md](file:///c:/mobile/sms/sms-workbench/docs/design-spec.md)):
 
-- **Account & Data**: **Backup & Restore** (encrypted `.swb` + scheduled `JobService` backups), **Manage Categories** (create, rename, reassign, merge/hide, restore), **Clear Imported Bank SMS** (`FINANCE_ONLY`).
+- **Account & Data**: **Backup & Restore** (encrypted `.swb` + scheduled `JobService` backups), **Manage Categories** (multi-select bulk `Move & Delete Selected`, `Select Unused`, `Invert Selection`, per-category item counts, `Create Category`, inline `Edit` rename/reassign/remove, and `Restore Hidden`), **Clear Imported Bank SMS** (`FINANCE_ONLY`).
 - **Appearance**: **Theme & Palette** (`System`, `Light`, `Dark`, `AMOLED`; `Workbench Rose`, `Pine`, `Ocean`, `Lavender`, `Amber`), **Allow Screenshots**.
 - **Mindful Spending**: **Mindful Spending Level** (`Gentle = 1`, `Balanced = 2`, `Strict = 3`), **Budget Alert Threshold** (`75%–90%`), **Big-Spend Pause**, **Auto-Categorize** (default ON), **Reset Auto Categories** (clears only auto rows), **AI Categorization Fallback** (default OFF behind consent dialog), **Notification Settings**, **Alert Center** ([AlertsActivity.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/AlertsActivity.java)).
 - **Privacy & Security**: **Workbench PIN Lock** ([GateActivity.java](file:///c:/mobile/sms/sms-workbench/app/src/main/java/app/smsworkbench/GateActivity.java)), **Styled Transaction & OTP Cards**, **Privacy Policy**.

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.29.34
+
+- Fixed credit card bill payment handling so bank-side CC payment SMS reduce the main bank account's estimated balance, update `Paid Since Statement` and `Estimated Bill Remaining` even without manual cycle configuration, and show `Opening Balance`, `Payment Received`, `Recent` spending, and `Closing Balance` in Card Activity.
+- Redesigned **Review spending** into a 4-screen grouped batch workflow (Grouped Overview, Group Card, searchable Category Picker Bottom Sheet, and Completion Summary with `Undo Last Batch`).
+- Upgraded **Manage Categories** with multi-select bulk deletion (`Select Unused`, `Invert Selection`, and `Move & Delete Selected`).
+- Fixed the `UpiPaydayWidget` layout inflation (`<LinearLayout>` spacer) so the widget renders properly on Android launchers.
+
 ## 0.29.33
 
 - Added a dark Workbench Rose default with rounded trip cards, a trip overview, spend-by-day breakdown, and direct review, add, settle, and report actions.

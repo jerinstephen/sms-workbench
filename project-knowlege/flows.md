@@ -84,11 +84,14 @@ sequenceDiagram
 
 ```mermaid
 flowchart TD
-    MC["Settings -> Manage Categories"] --> OPT{"Select Category"}
-    OPT -- Rename --> REN["DailyLedger.renameCategory()"]
-    OPT -- Reassign Assigned Items --> REA["Choose Target Category (Keep Source)"]
-    OPT -- Move & Remove Category --> MOV["Choose Target Category (Remove/Hide Source)"]
-    REA --> APPLY["DailyLedger.reassignCategory()"]
+    MC["Settings -> Manage Categories"] --> MULTI["Check One or More Categories / Select Unused / Invert Selection"]
+    MULTI --> DEL["Move & Delete Selected -> Choose Target Category (or Other)"]
+    MC --> EDT["Tap Edit on a Category"]
+    EDT -- Rename --> REN["DailyLedger.renameCategory()"]
+    EDT -- Reassign Assigned Items --> REA["Choose Target Category (Keep Source)"]
+    EDT -- Move & Remove Category --> MOV["Choose Target Category (Remove/Hide Source)"]
+    DEL --> APPLY["DailyLedger.reassignCategory() (Batched)"]
+    REA --> APPLY
     MOV --> APPLY
     APPLY --> UPD["Move category:*, merchant:*, budget:* & Auto-Assigned Rows"]
     UPD --> SAVE["MainActivity.saveDaily() + Refresh Screens & Widgets"]
