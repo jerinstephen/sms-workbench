@@ -34,6 +34,7 @@ public final class CoreCheck {
         forecastChecks();
         senderHeaderChecks();
         vendorExtractorChecks();
+        vendorRulesChecks();
         cardBillPaymentChecks();
         bulkCategoryRemovalChecks();
         checkDailyWidget();
@@ -1131,6 +1132,44 @@ public final class CoreCheck {
         var p9 = VendorExtractor.extract("Rs. 640.00 spent on HDFC Card XX9084 at ..FRESH GROCERIES on 24-11-26.");
         if (p9.kind() != VendorExtractor.Kind.NAME || !"FRESH GROCERIES".equals(p9.name())) {
             throw new AssertionError("Template 9 failed: " + p9);
+        }
+    }
+
+    private static void vendorRulesChecks() {
+        // High vs medium confidence & built-in dictionary mapping
+        var foodMatch = VendorRules.match("SAMPLE CAFE", DailyLedger.EMPTY);
+        if (foodMatch == null || !"Food".equals(foodMatch.category()) || !"high".equals(foodMatch.confidence())) {
+            throw new AssertionError("Expected Food high match: " + foodMatch);
+        }
+        var shopMatch = VendorRules.match("FLIPKART PAYMENTS", DailyLedger.EMPTY);
+        if (shopMatch == null || !"Shopping".equals(shopMatch.category()) || !"medium".equals(shopMatch.confidence())) {
+            throw new AssertionError("Expected Shopping medium match: " + shopMatch);
+        }
+        // User-category-matched rules ("Entertainment") unsuggested if absent, matched if present
+        if (VendorRules.match("PVR CINEMAS", DailyLedger.EMPTY) != null) {
+            throw new AssertionError("Entertainment should stay unsuggested when user has no Entertainment category");
+        }
+        var withEnt = DailyLedger.EMPTY.addCategory("Entertainment");
+        var entMatch = VendorRules.match("PVR CINEMAS", withEnt);
+        if (entMatch == null || !"Entertainment".equals(entMatch.category())) {
+            throw new AssertionError("Entertainment should match user's Entertainment category: " + entMatch);
+        }
+        // Non-spending outcomes: Investments & user-configured self_ids
+        var invMatch = VendorRules.match("GROWW INVEST TECH", DailyLedger.EMPTY);
+        if (invMatch == null || invMatch.outcome() != VendorRules.Outcome.EXCLUDE_NON_SPENDING || !Ledger.EXCLUDED.equals(invMatch.category())) {
+            throw new AssertionError("Investments must be excluded: " + invMatch);
+        }
+        var selfJournal = DailyLedger.EMPTY.with("self_ids", "Alex Mercer, alex.self@okaxis");
+        if (!VendorRules.matchesSelfId("Alex Mercer", selfJournal) || !VendorRules.matchesSelfId("alex.self", selfJournal)
+                || VendorRules.matchesSelfId("Sample Bakery", selfJournal)) {
+            throw new AssertionError("Self ID matching failed");
+        }
+        // Manual override is never overwritten
+        long ts = Instant.parse("2026-11-30T08:00:00Z").toEpochMilli();
+        var manualMsg = new Ledger.Message("BANK", "Rs. 450.00 spent on Card XX1234 at SAMPLE CAFE on 30-11-26.", ts, 1, false, "Gifts");
+        var autoRes = AutoCategorizer.classify(manualMsg, DailyLedger.EMPTY, java.util.Collections.emptyMap(), true);
+        if (!"Gifts".equals(autoRes.category()) || !AutoCategorizer.SOURCE_USER.equals(autoRes.source())) {
+            throw new AssertionError("Manual category must never be overwritten: " + autoRes);
         }
     }
 

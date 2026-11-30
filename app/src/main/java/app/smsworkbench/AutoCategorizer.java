@@ -101,10 +101,20 @@ final class AutoCategorizer {
             }
         }
 
+        // (b2) Non-spending vendor exclusions (user-configured self IDs, investments)
+        var vendorMatch = VendorRules.match(merchantRaw, daily);
+        if (vendorMatch != null && vendorMatch.outcome() == VendorRules.Outcome.EXCLUDE_NON_SPENDING) {
+            return new Result(Ledger.EXCLUDED, SOURCE_RULE, CONF_HIGH);
+        }
+
         // (c) Keyword & pattern rules for bank SMS wording
         String kwHigh = matchKeywordHigh(bodyLower);
         if (kwHigh != null) {
             return new Result(kwHigh, SOURCE_KEYWORD, CONF_HIGH);
+        }
+        if (vendorMatch != null && vendorMatch.outcome() == VendorRules.Outcome.CATEGORY
+                && CONF_HIGH.equals(vendorMatch.confidence())) {
+            return new Result(vendorMatch.category(), SOURCE_KEYWORD, CONF_HIGH);
         }
         String kwMed = matchKeywordMedium(bodyLower);
         if (kwMed != null) {

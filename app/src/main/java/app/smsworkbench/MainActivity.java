@@ -3449,6 +3449,11 @@ public final class MainActivity extends GateActivity {
         settingsSwitchRow(mindfulGroup, R.drawable.nav_inbox, "Learn Repeated Categories",
             "Offer to remember merchant category rules automatically.", mindfulness.feature("learn", true),
             (v, enabled) -> mindfulness.feature("learn", enabled));
+        settingsRow(mindfulGroup, R.drawable.nav_settings, "My Names and UPI IDs",
+            daily.get("self_ids").trim().isEmpty()
+                ? "Exclude transfers to your own accounts or UPI IDs."
+                : "Configured · " + daily.get("self_ids").trim(),
+            this::configureSelfIds);
         settingsSwitchRow(mindfulGroup, R.drawable.nav_home, "Safe To Spend on Home",
             "Show the Safe to Spend payday card at the top of Home.", mindfulness.feature("home", true),
             (v, enabled) -> { mindfulness.feature("home", enabled); render(); });
@@ -3577,6 +3582,32 @@ public final class MainActivity extends GateActivity {
         } catch (PackageManager.NameNotFoundException error) {
             return "Version unavailable";
         }
+    }
+
+    private void configureSelfIds() {
+        var fields = column();
+        fields.setPadding(dp(20), dp(8), dp(20), 0);
+        var input = new EditText(this);
+        input.setHint("Comma or line-separated names and UPI IDs");
+        input.setText(daily.get("self_ids"));
+        input.setMinLines(3);
+        input.setMaxLines(6);
+        input.setGravity(Gravity.TOP | Gravity.START);
+        fields.addView(input);
+        text(fields, "Transfers matching your own names or UPI IDs are treated as own transfers and excluded from spending.",
+            13, MUTED, false);
+        new AlertDialog.Builder(dialogContext())
+            .setTitle("My Names and UPI IDs")
+            .setView(fields)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save", (d, w) -> {
+                String cleaned = input.getText().toString().trim();
+                saveDaily(s -> s.with("self_ids", cleaned), () -> {
+                    toast(cleaned.isEmpty() ? "Cleared own names and UPI IDs." : "Saved own names and UPI IDs.");
+                    render();
+                });
+            })
+            .show();
     }
 
     private void notificationControls(boolean otp) {

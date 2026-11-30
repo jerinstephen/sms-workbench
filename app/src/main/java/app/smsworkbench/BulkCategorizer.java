@@ -63,6 +63,11 @@ final class BulkCategorizer {
         for (var rule : RULES) {
             if (rule.merchant().matcher(merchant).find()) return rule.category();
         }
+        var match = VendorRules.match(merchant, DailyLedger.EMPTY);
+        if (match != null && match.outcome() == VendorRules.Outcome.CATEGORY
+                && AutoCategorizer.CONF_HIGH.equals(match.confidence())) {
+            return match.category();
+        }
         return null;
     }
 
