@@ -275,13 +275,52 @@ final class DailyScreen {
         String[] labels = ids.stream().map(data::displayName).toArray(String[]::new);
         var builder = new AlertDialog.Builder(host.dialogContext()).setTitle("Manage categories (" + ids.size() + ")")
             .setItems(labels, (dialog, index) -> categoryOptions(ids.get(index)))
+            .setNeutralButton("Select multiple", (dialog, index) -> bulkCategories())
             .setPositiveButton("Create category", (dialog, index) -> editCategory(null))
             .setNegativeButton("Close", null);
-        if (!data.hiddenCategories().isEmpty()) {
-            builder.setNeutralButton("Restore hidden", (dialog, which) ->
-                host.saveDaily(DailyLedger::restoreHiddenCategories, () -> Toast.makeText(host, "Hidden categories restored.", Toast.LENGTH_SHORT).show()));
-        }
         builder.show();
+    }
+
+    private void bulkCategories() {
+        var ids = new ArrayList<>(data.categories());
+        ids.remove("Other");
+        var selected = new LinkedHashSet<String>();
+        var dialog = new AlertDialog.Builder(host.dialogContext()).setTitle("Select categories")
+            .setMultiChoiceItems(ids.stream().map(data::displayName).toArray(String[]::new), null,
+                (d, i, checked) -> { if (checked) selected.add(ids.get(i)); else selected.remove(ids.get(i)); })
+            .setPositiveButton("Delete…", null).setNegativeButton("Hide", null)
+            .setNeutralButton(data.hiddenCategories().isEmpty() ? "Cancel" : "Restore hidden", (d, i) -> {
+                if (!data.hiddenCategories().isEmpty())
+                    host.saveDaily(DailyLedger::restoreHiddenCategories, () -> host.dailyScreen().manageCategories());
+            }).show();
+        for (int action : new int[]{AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE}) {
+            dialog.getButton(action).setOnClickListener(v -> {
+                if (selected.isEmpty()) { Toast.makeText(host, "Select a category first", Toast.LENGTH_SHORT).show(); return; }
+                dialog.dismiss();
+                if (action == AlertDialog.BUTTON_NEGATIVE) {
+                    host.saveDaily(state -> {
+                        for (String id : selected) state = state.with("hidecat:" + id, "1");
+                        return state;
+                    }, () -> host.dailyScreen().manageCategories());
+                    return;
+                }
+                var targets = new ArrayList<>(data.categories());
+                targets.removeAll(selected);
+                long count = messages.stream().filter(m -> !Collections.disjoint(
+                    data.allocations(reconciled, m).keySet(), selected)).count();
+                new AlertDialog.Builder(host.dialogContext()).setTitle("Choose replacement category")
+                    .setItems(targets.stream().map(data::displayName).toArray(String[]::new), (d, i) -> {
+                        String target = targets.get(i);
+                        new AlertDialog.Builder(host.dialogContext()).setTitle("Delete " + selected.size() + " categories?")
+                            .setMessage("Affected transactions: " + count + ". Replacement: " + data.displayName(target))
+                            .setNegativeButton("Cancel", null).setPositiveButton("Move and delete", (confirm, w) ->
+                                host.saveDaily(state -> {
+                                    for (String id : selected) state = state.reassignCategory(id, target, messages, reconciled, true);
+                                    return state;
+                                }, () -> host.dailyScreen().manageCategories())).show();
+                    }).setNegativeButton("Cancel", null).show();
+            });
+        }
     }
 
     private void categoryOptions(String id) {
