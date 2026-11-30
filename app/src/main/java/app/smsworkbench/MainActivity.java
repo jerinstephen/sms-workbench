@@ -4052,52 +4052,14 @@ public final class MainActivity extends GateActivity {
 
 
     private void categoryExpenses(String category, int offset) {
-        var matches = new ArrayList<Ledger.Message>();
-        for (var message : messages) {
-            if (adjustments.allocations(message).containsKey(category)
-                    && month.equals(YearMonth.from(Instant.ofEpochMilli(message.date).atZone(zone)))) {
-                matches.add(message);
-            }
-        }
-        matches.sort((left, right) -> adjustments.allocations(right).get(category).compareTo(adjustments.allocations(left).get(category)));
-        if (matches.isEmpty()) return;
-        final int start = Math.min(offset, ((matches.size() - 1) / 40) * 40);
-        int end = Math.min(matches.size(), start + 40);
-        var list = new ListView(this);
-        list.setAdapter(new BaseAdapter() {
-            public int getCount() { return end - start; }
-            public Object getItem(int pos) { return matches.get(start + pos); }
-            public long getItemId(int pos) { return start + pos; }
-            public View getView(int pos, View recycled, android.view.ViewGroup parent) {
-                var item = matches.get(start + pos);
-                var row = new LinearLayout(MainActivity.this);
-                row.setPadding(dp(18), dp(10), dp(18), dp(10));
-                row.setGravity(Gravity.CENTER_VERTICAL);
-                var labels = column();
-                row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
-                String merchant = CategoryReview.merchant(item.body);
-                text(labels, merchant.isEmpty() ? sender(item) : merchant, 15, INK, true);
-                text(labels, MESSAGE_DATE.format(Instant.ofEpochMilli(item.date).atZone(zone)), 13, MUTED, false);
-                text(row, money(adjustments.allocations(item).get(category)), 15, INK, true);
-                return row;
-            }
-        });
-        var dialog = new AlertDialog.Builder(dialogContext()).setTitle(daily.displayName(category) + " · " + matches.size() + " expenses")
-            .setView(list).setNeutralButton("Close", null);
-        if (start > 0) dialog.setNegativeButton("Previous", (view, index) -> categoryExpenses(category, start - 40));
-        if (end < matches.size()) dialog.setPositiveButton("More", (view, index) -> categoryExpenses(category, end));
-        var opened = dialog.show();
-        list.setOnItemClickListener((parent, row, pos, id) -> {
-            opened.dismiss();
-            editCategory(matches.get(start + pos), () -> categoryExpenses(category, start));
-        });
+        new CategoryExpensesPanel(this, category, month, zone).open();
     }
 
     private void editCategory(Ledger.Message message) {
         editCategory(message, null);
     }
 
-    private void editCategory(Ledger.Message message, Runnable returnToList) {
+    void editCategory(Ledger.Message message, Runnable returnToList) {
         var tx = message.transaction();
         if (tx != null && tx.kind == FinanceSms.Kind.TRANSFER && FinanceSms.cardPayment(message.body)) {
             var scroll = new ScrollView(this);
