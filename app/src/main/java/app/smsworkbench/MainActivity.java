@@ -4188,11 +4188,19 @@ public final class MainActivity extends GateActivity {
             if (busy) { toast("Another operation is in progress."); return; }
             int selected = picker.getSelectedItemPosition();
             if (selected == current || selected < 0) return;
+            String chosen = options.get(selected);
+            dialog.dismiss();
+            if (!demo && message.categoryOverride == null && chosen != null && !Ledger.EXCLUDED.equals(chosen)) {
+                saveDaily(d -> d.with("category:" + message.fingerprint(), chosen), () -> {
+                    toast("Spending category saved.");
+                    if (returnToList != null) returnToList.run();
+                });
+                return;
+            }
             int index = messages.indexOf(message);
             if (index < 0) { toast("This message changed. Reopen it to edit the category."); return; }
             var changed = new ArrayList<>(messages);
-            changed.set(index, message.withCategory(options.get(selected)));
-            dialog.dismiss();
+            changed.set(index, message.withCategory(chosen));
             if (demo) {
                 finishCategoryEdit(new InboxData(changed), returnToList);
             } else {
