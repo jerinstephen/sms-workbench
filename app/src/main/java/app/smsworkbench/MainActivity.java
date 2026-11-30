@@ -1380,11 +1380,24 @@ public final class MainActivity extends GateActivity {
         int latest = month.equals(YearMonth.from(today)) ? today.getDayOfMonth() : month.lengthOfMonth();
         boolean filtered = !dailySearch.isEmpty() || !"All methods".equals(dailyMethod);
         String query = dailySearch.toLowerCase(Locale.ROOT);
+        var repayments = new java.util.HashMap<LocalDate, List<CardAccounts.Charge>>();
+        for (var account : cardAccounts) {
+            for (var payment : account.payments()) {
+                var message = payment.message();
+                var date = Trip.time(message, zone).instant().atZone(zone).toLocalDate();
+                if (!YearMonth.from(date).equals(month)) continue;
+                if (!"All methods".equals(dailyMethod) && !dailyMethod.equals(paymentMethod(message))) continue;
+                String label = "Credit card repayment " + account.id().issuer() + " " + message.body;
+                if (!label.toLowerCase(Locale.ROOT).contains(query)) continue;
+                repayments.computeIfAbsent(date, ignored -> new ArrayList<>()).add(payment);
+            }
+        }
         boolean found = false;
         for (int offset = 0; offset < latest; offset++) {
             int number = oldestFirst ? offset + 1 : latest - offset;
             var day = month.atDay(number);
             var movements = data.movementsByDay.getOrDefault(number, Collections.emptyList());
+            var dayPayments = repayments.getOrDefault(day, Collections.emptyList());
             if (filtered) {
                 var matches = new ArrayList<MonthAnalytics.Movement>();
                 for (var movement : movements) {
@@ -1394,7 +1407,7 @@ public final class MainActivity extends GateActivity {
                     if (searchable.toLowerCase(Locale.ROOT).contains(query)) matches.add(movement);
                 }
                 movements = matches;
-                if (movements.isEmpty()) continue;
+                if (movements.isEmpty() && dayPayments.isEmpty()) continue;
             }
             found = true;
             var totals = DayTotals.from(movements);
@@ -1417,7 +1430,20 @@ public final class MainActivity extends GateActivity {
             if (totals.other().signum() > 0) figures.add("Other credits " + money(totals.other()));
             text(dayCard, figures.toString(), 12, MUTED, false);
             reportedDayBalances(dayCard, day);
-            if (expanded) dailyTransactions(dayCard, movements);
+            if (!dayPayments.isEmpty()) {
+                var paid = dayPayments.stream().map(CardAccounts.Charge::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
+                text(dayCard, "Credit card repayments  −" + money(paid), 13, MUTED, false);
+            }
+            if (expanded) {
+                if (!movements.isEmpty() || dayPayments.isEmpty()) dailyTransactions(dayCard, movements);
+                for (var payment : dayPayments) {
+                    var message = payment.message();
+                    var rowPayment = financeRow(dayCard, "Credit card repayment",
+                        "Card ••" + TransactionParties.cardSuffix(message.body) + " · " + transactionWhen(message),
+                        "−" + money(payment.amount()));
+                    rowPayment.setOnClickListener(view -> showMessage(message));
+                }
+            }
         }
         if (!found) text(content, "No matching transactions", 14, MUTED, false);
     }

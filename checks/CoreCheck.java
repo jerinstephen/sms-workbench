@@ -143,6 +143,12 @@ public final class CoreCheck {
             throw new AssertionError("Subtract only purchases after statement close, including those before the reminder");
         var purchase = new Ledger.Message("VM-HDFCBK", "Spent Rs.5000 on HDFC Bank Credit Card 9084 at TEST SHOP", exampleReceipt, 1, false);
         var repayment = new Ledger.Message("VM-HDFCBK", "Payment of Rs.5000 received towards your HDFC Bank Credit Card 9084", exampleReceipt+1, 1, false);
+        var receipt = new Ledger.Message("HDFCBK", "DEAR HDFCBANK CARDMEMBER, PAYMENT OF Rs. 321.00 RECEIVED TOWARDS YOUR CREDIT CARD ENDING WITH 1234 ON 30-11-2026.YOUR AVAILABLE LIMIT IS RS. 9800.77", 1L, 1, false);
+        var receiptCard = CardAccounts.index(List.of(receipt), detailZone, FinanceAdjustments.EMPTY).get(0);
+        assert receiptCard.id().lastFour().equals("1234");
+        assert receiptCard.payments().get(0).amount().compareTo(new BigDecimal("321.00")) == 0;
+        assert receiptCard.available().amount().compareTo(new BigDecimal("9800.77")) == 0;
+        assert receiptCard.spending().isEmpty();
         var center = CardAccounts.index(List.of(purchase, repayment, firstBill), detailZone, FinanceAdjustments.EMPTY).get(0);
         if (center.recent().size() != 1 || center.recent().get(0).amount().intValueExact() != 5000
             || center.payments().size() != 1 || center.payments().get(0).amount().intValueExact() != 5000
