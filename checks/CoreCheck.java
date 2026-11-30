@@ -34,6 +34,7 @@ public final class CoreCheck {
         forecastChecks();
         cardBillPaymentChecks();
         bulkCategoryRemovalChecks();
+        directVendorCategorizerChecks();
         checkDailyWidget();
         checkCardWidget();
         checkWidgetInsights();
@@ -1071,6 +1072,54 @@ public final class CoreCheck {
         if (!DailyLedger.isDefaultUsualCategory("Households") || !DailyLedger.isDefaultUsualCategory("utils")
                 || !DailyLedger.isDefaultUsualCategory("EMI") || !DailyLedger.isDefaultUsualCategory("Subscription"))
             throw new AssertionError("Default usual category matcher must match case-insensitively");
+    }
+
+    private static void directVendorCategorizerChecks() {
+        long ts = Instant.parse("2026-11-30T08:00:00Z").toEpochMilli();
+        // Sanitization strips UPI IDs, emails, phone numbers, digit runs 4+, and trims to 40 chars
+        String sanitized = DirectVendorCategorizer.sanitizeVendor("ACMECAFE user@okicici +919876543210 123456789012 VERYLONGMERCHANTNAMEHERE");
+        if (sanitized.contains("@") || sanitized.contains("9876543210") || sanitized.contains("123456") || sanitized.length() > 40) {
+            throw new AssertionError("Sanitized vendor leaked sensitive tokens or exceeded 40 chars: " + sanitized);
+        }
+        if (!DirectVendorCategorizer.isBankHeaderOnly("JX-HDFCBK-S") || !DirectVendorCategorizer.isBankHeaderOnly("HDFCBK")
+                || DirectVendorCategorizer.isBankHeaderOnly("Swiggy")) {
+            throw new AssertionError("Bank header detection failed");
+        }
+
+        // Collect vendors skips bank-header-only, manual, and already-mapped merchant:<vendor>
+        var m1 = new Ledger.Message("JX-HDFCBK-S", "Rs. 450.00 debited from a/c XX99881122 via UPI to LOCALCAFE user@okicici.", ts, 1, false);
+        var m2 = new Ledger.Message("JX-HDFCBK-S", "Rs. 200.00 debited from a/c XX99881122.", ts + 1000, 1, false); // no merchant -> bank header only
+        var m3 = new Ledger.Message("JX-HDFCBK-S", "Rs. 120.00 debited from a/c XX99881122 via UPI to MAPPEDSHOP.", ts + 2000, 1, false);
+        var journal = DailyLedger.EMPTY.with("merchant:mappedshop", "Food");
+        var batch = new ReviewBatch(List.of(m1, m2, m3), journal, FinanceAdjustments.EMPTY);
+        var vendors = DirectVendorCategorizer.collectVendors(batch, journal, FinanceAdjustments.EMPTY);
+        if (vendors.size() != 1 || !"LOCALCAFE".equalsIgnoreCase(vendors.get(0))) {
+            throw new AssertionError("Expected only LOCALCAFE in vendors, got " + vendors);
+        }
+
+        // Request JSON must never contain amounts, account numbers, UPI IDs, or SMS bodies
+        String reqJson = DirectVendorCategorizer.buildRequestJson("test-model", vendors, journal.categories());
+        if (reqJson.contains("450.00") || reqJson.contains("99881122") || reqJson.contains("okicici") || reqJson.contains("debited from")) {
+            throw new AssertionError("Request JSON leaked SMS body/amount/account/UPI: " + reqJson);
+        }
+
+        // Batch size <= 40
+        var many = new java.util.ArrayList<String>();
+        for (int i = 0; i < 45; i++) many.add("Vendor" + i);
+        var chunks = DirectVendorCategorizer.batches(many);
+        if (chunks.size() != 2 || chunks.get(0).size() != 40 || chunks.get(1).size() != 5) {
+            throw new AssertionError("Expected batches of 40 and 5");
+        }
+
+        // Response validation drops unknown categories and unrequested vendors
+        String resp = "{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"{\\\"results\\\":[{\\\"vendor\\\":\\\"LOCALCAFE\\\",\\\"category\\\":\\\"Food\\\",\\\"confidence\\\":0.95},{\\\"vendor\\\":\\\"LOCALCAFE_EXTRA\\\",\\\"category\\\":\\\"Food\\\",\\\"confidence\\\":0.9},{\\\"vendor\\\":\\\"LOCALCAFE\\\",\\\"category\\\":\\\"InventedCat\\\",\\\"confidence\\\":0.8}]}\"}]}]}";
+        // First result valid, third overwrites or invalid? Let's test separately for InventedCat
+        var validMap = DirectVendorCategorizer.parseAndValidateResponse(
+            "{\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"{\\\"results\\\":[{\\\"vendor\\\":\\\"LOCALCAFE\\\",\\\"category\\\":\\\"Food\\\",\\\"confidence\\\":0.95},{\\\"vendor\\\":\\\"UNREQUESTED\\\",\\\"category\\\":\\\"Food\\\",\\\"confidence\\\":0.9},{\\\"vendor\\\":\\\"OTHERV\\\",\\\"category\\\":\\\"InventedCat\\\",\\\"confidence\\\":0.8}]}\"}]}]}",
+            Set.of("LOCALCAFE", "OTHERV"), Set.of("Food", "Transport", "Other"));
+        if (validMap.size() != 1 || !"Food".equals(validMap.get("LOCALCAFE").category()) || validMap.containsKey("UNREQUESTED") || validMap.containsKey("OTHERV")) {
+            throw new AssertionError("Response validation failed: " + validMap);
+        }
     }
 
     private static Ledger.Message bankAlert(String body, String utcTime) {

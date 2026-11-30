@@ -88,6 +88,7 @@ public final class MainActivity extends GateActivity {
     private long beforeTrips;
     private long inboxBeforeTrips;
     private ModelSettings models;
+    DirectModelSettings directModels;
     private String threadSender;
     private String phoneRegion;
     private boolean grouped;
@@ -149,6 +150,7 @@ public final class MainActivity extends GateActivity {
         rules = new InboxRules(this);
         applyScreenshotPreference();
         models = new ModelSettings(this);
+        directModels = new DirectModelSettings(this);
         phoneRegion = ContactNames.region(this);
         registerShortcuts();
         render();
@@ -3494,6 +3496,39 @@ public final class MainActivity extends GateActivity {
                     .setPositiveButton("Allow", (d, w) -> mindfulness.feature("auto_ai_fallback", true))
                     .show();
             });
+        settingsSwitchRow(mindfulGroup, R.drawable.nav_spending, "AI Vendor Categorization",
+            "Optional: send only vendor or sender names directly to OpenAI using your own API key.",
+            directModels.enabled(),
+            (v, enabled) -> {
+                if (!enabled) {
+                    directModels.setEnabled(false);
+                    render();
+                    return;
+                }
+                if (directModels.consentAccepted()) {
+                    directModels.setEnabled(true);
+                    render();
+                    if (!directModels.configured()) configureDirectModel();
+                    return;
+                }
+                new AlertDialog.Builder(dialogContext())
+                    .setTitle("Enable AI Vendor Categorization?")
+                    .setMessage("Only vendor or sender names (for example \"Swiggy\", \"JX-HDFCBK-S\") and your category names are sent directly to OpenAI. Never amounts, account or card numbers, balances, UPI IDs, references, dates, or message bodies.")
+                    .setNegativeButton("Cancel", (d, w) -> { directModels.setEnabled(false); render(); })
+                    .setPositiveButton("Allow", (d, w) -> {
+                        directModels.acceptConsent();
+                        directModels.setEnabled(true);
+                        render();
+                        if (!directModels.configured()) configureDirectModel();
+                    })
+                    .show();
+            });
+        if (directModels.enabled()) {
+            settingsRow(mindfulGroup, R.drawable.nav_settings, "OpenAI Key & Model",
+                directModels.configured() ? "Model: " + directModels.model() + " · Key saved encrypted."
+                    : "Enter your OpenAI API key and model name.",
+                this::configureDirectModel);
+        }
         settingsSwitchRow(mindfulGroup, R.drawable.nav_inbox, "Learn Repeated Categories",
             "Offer to remember merchant category rules automatically.", mindfulness.feature("learn", true),
             (v, enabled) -> mindfulness.feature("learn", enabled));
@@ -3645,6 +3680,99 @@ public final class MainActivity extends GateActivity {
         } catch (PackageManager.NameNotFoundException error) {
             return "Version unavailable";
         }
+    }
+
+    private void configureDirectModel() {
+        var fields = column();
+        fields.setPadding(dp(20), dp(8), dp(20), 0);
+        var keyField = secret(directModels.configured() ? "OpenAI API Key (saved; leave blank to keep)" : "OpenAI API Key");
+        keyField.setSingleLine();
+        keyField.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        fields.addView(keyField);
+
+        var modelField = new EditText(this);
+        modelField.setSingleLine();
+        modelField.setHint("Enter OpenAI model name");
+        modelField.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+        modelField.setText(directModels.model());
+        fields.addView(modelField);
+
+        text(fields, "Your API key is encrypted on this device with Android Keystore and never included in backups or exports.",
+            13, MUTED, false);
+
+        var statusText = text(fields, "", 13, MUTED, false);
+        statusText.setVisibility(View.GONE);
+
+        var actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        fields.addView(actions);
+        var testBtn = button(actions, "Test Connection", () -> {});
+        testBtn.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        var removeBtn = button(actions, "Remove Key and Data", () -> {});
+        var remLp = new LinearLayout.LayoutParams(0, -2, 1);
+        remLp.setMarginStart(dp(8));
+        removeBtn.setLayoutParams(remLp);
+
+        var dialog = new AlertDialog.Builder(dialogContext())
+            .setTitle("AI Vendor Categorization")
+            .setView(fields)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save", null)
+            .show();
+
+        testBtn.setOnClickListener(v -> {
+            String enteredKey = keyField.getText().toString().trim();
+            String modelName = modelField.getText().toString().trim();
+            if (modelName.isEmpty()) { modelField.setError("Enter an OpenAI model name."); return; }
+            statusText.setVisibility(View.VISIBLE);
+            statusText.setTextColor(MUTED);
+            statusText.setText("Testing connection...");
+            testBtn.setEnabled(false);
+            worker.execute(() -> {
+                try {
+                    String apiKey = enteredKey.isEmpty() && directModels.configured() ? directModels.apiKey() : enteredKey;
+                    if (apiKey.isEmpty()) throw new IllegalArgumentException("Enter your OpenAI API key.");
+                    DirectOpenAiClient.testConnection(apiKey, modelName);
+                    runOnUiThread(() -> {
+                        testBtn.setEnabled(true);
+                        statusText.setTextColor(theme.income());
+                        statusText.setText("Connection succeeded.");
+                    });
+                } catch (Exception err) {
+                    runOnUiThread(() -> {
+                        testBtn.setEnabled(true);
+                        statusText.setTextColor(theme.expense());
+                        statusText.setText(err.getMessage() == null ? "Connection failed." : err.getMessage());
+                    });
+                }
+            });
+        });
+
+        removeBtn.setOnClickListener(v -> {
+            directModels.clear();
+            dialog.dismiss();
+            toast("Removed API key and AI vendor data.");
+            render();
+        });
+
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String enteredKey = keyField.getText().toString().trim();
+            String modelName = modelField.getText().toString().trim();
+            try {
+                if (enteredKey.isEmpty() && directModels.configured()) {
+                    directModels.saveModelOnly(modelName);
+                } else {
+                    directModels.save(enteredKey, modelName);
+                }
+                directModels.setEnabled(true);
+                dialog.dismiss();
+                toast("Saved AI vendor categorization settings.");
+                render();
+            } catch (Exception err) {
+                if (modelName.isEmpty()) modelField.setError("Enter an OpenAI model name.");
+                else keyField.setError(err.getMessage() == null ? "Could not save settings." : err.getMessage());
+            }
+        });
     }
 
     private void modelConfiguration(Runnable afterSave) {

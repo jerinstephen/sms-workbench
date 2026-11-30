@@ -13,6 +13,9 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 final class BulkReview {
     private static final DateTimeFormatter MONTH_YEAR = DateTimeFormatter.ofPattern("MMM yyyy", Locale.ENGLISH);
@@ -34,6 +37,11 @@ final class BulkReview {
     private DailyLedger lastBackup;
     private int lastBatchCount;
     private boolean saving;
+    private final Map<String, DirectVendorCategorizer.Suggestion> aiSuggestions = new LinkedHashMap<>();
+    private final ExecutorService aiExecutor = Executors.newSingleThreadExecutor();
+    private final AtomicBoolean aiCancelled = new AtomicBoolean(false);
+    private boolean aiRunning;
+    private int aiTotalVendors;
 
     BulkReview(MainActivity host, ReviewBatch batch, DailyLedger data) {
         this.host = host;
@@ -86,6 +94,24 @@ final class BulkReview {
         hero.addView(pill, pillLp);
 
         screen.gap(body, 6);
+        if (host.directModels != null && host.directModels.active()) {
+            if (aiRunning) {
+                var progressCard = screen.card(body, screen.theme.tint());
+                var pRow = screen.row();
+                progressCard.addView(pRow);
+                screen.text(pRow, "Asking about " + aiTotalVendors + " vendors...", 13, screen.theme.ink(), true)
+                    .setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+                screen.action(pRow, "Cancel", () -> {
+                    aiCancelled.set(true);
+                    aiRunning = false;
+                    draw();
+                });
+            } else {
+                var suggestBtn = screen.action(body, "Suggest with AI", this::runAiSuggestions);
+                suggestBtn.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+                screen.gap(body, 4);
+            }
+        }
         screen.text(body, "Biggest Groups First", 14, screen.theme.ink(), true);
 
         int limit = Math.min(groups.size(), 12);
@@ -112,8 +138,10 @@ final class BulkReview {
             var mid = new LinearLayout(host.dialogContext());
             mid.setOrientation(LinearLayout.VERTICAL);
             screen.text(mid, g.title(), 15, screen.theme.ink(), true);
-            String sub = g.merchantUnknown() ? g.methodLabel() + " Payments" : "Suggested: " + data.displayName(g.suggestedCategory());
-            screen.text(mid, sub, 12, screen.theme.muted(), false);
+            var ai = g.merchantUnknown() ? null : aiSuggestions.get(DirectVendorCategorizer.sanitizeVendor(g.title()));
+            String sub = ai != null ? "Suggested by AI · " + data.displayName(ai.category())
+                : (g.merchantUnknown() ? g.methodLabel() + " Payments" : "Suggested: " + data.displayName(g.suggestedCategory()));
+            screen.text(mid, sub, 12, ai != null ? screen.theme.accent() : screen.theme.muted(), ai != null);
             row.addView(mid, new LinearLayout.LayoutParams(0, -2, 1));
 
             screen.text(row, Trip.money(g.totalPaise()), 14, screen.theme.ink(), true);
@@ -132,6 +160,44 @@ final class BulkReview {
             draw();
         });
         screen.text(body, "Your progress saves as you go. Leave any time.", 12, screen.theme.muted(), false);
+    }
+
+    private void runAiSuggestions() {
+        var vendors = DirectVendorCategorizer.collectVendors(batch, data, host.adjustments);
+        if (vendors.isEmpty()) {
+            Toast.makeText(host, "No vendor names available to ask AI about.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        aiCancelled.set(false);
+        aiRunning = true;
+        aiTotalVendors = vendors.size();
+        draw();
+        var categories = data.categories();
+        aiExecutor.execute(() -> {
+            try {
+                String apiKey = host.directModels.apiKey();
+                String model = host.directModels.model();
+                var results = DirectOpenAiClient.suggestCategories(apiKey, model, vendors, categories, aiCancelled, null);
+                host.runOnUiThread(() -> {
+                    aiRunning = false;
+                    if (!aiCancelled.get()) {
+                        aiSuggestions.clear();
+                        aiSuggestions.putAll(results);
+                        Toast.makeText(host, results.isEmpty() ? "AI returned no category suggestions."
+                            : "Suggested categories for " + results.size() + " vendors.", Toast.LENGTH_SHORT).show();
+                    }
+                    draw();
+                });
+            } catch (Exception err) {
+                host.runOnUiThread(() -> {
+                    aiRunning = false;
+                    if (!aiCancelled.get()) {
+                        Toast.makeText(host, err.getMessage() == null ? "AI request failed." : err.getMessage(), Toast.LENGTH_LONG).show();
+                    }
+                    draw();
+                });
+            }
+        });
     }
 
     private void drawGroup() {
@@ -177,6 +243,15 @@ final class BulkReview {
         if (g.merchantUnknown()) {
             screen.text(card, "We can tell these are " + g.methodLabel() + " payments, but not who was paid. Pick the category that fits most of them.",
                 12, 0xFFF5C451, false);
+        } else {
+            var ai = aiSuggestions.get(DirectVendorCategorizer.sanitizeVendor(g.title()));
+            if (ai != null) {
+                screen.gap(card, 6);
+                var aiBanner = screen.card(card, screen.theme.tint());
+                screen.text(aiBanner, "Suggested by AI · " + data.displayName(ai.category()), 13, screen.theme.accent(), true);
+                screen.action(aiBanner, "Use " + data.displayName(ai.category()),
+                    () -> applyGroup(g, ai.category(), true));
+            }
         }
 
         screen.gap(body, 4);
