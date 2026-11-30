@@ -32,6 +32,7 @@ public final class CoreCheck {
 
     public static void main(String[] args) throws Exception {
         forecastChecks();
+        senderHeaderChecks();
         cardBillPaymentChecks();
         bulkCategoryRemovalChecks();
         checkDailyWidget();
@@ -1071,6 +1072,16 @@ public final class CoreCheck {
         if (!DailyLedger.isDefaultUsualCategory("Households") || !DailyLedger.isDefaultUsualCategory("utils")
                 || !DailyLedger.isDefaultUsualCategory("EMI") || !DailyLedger.isDefaultUsualCategory("Subscription"))
             throw new AssertionError("Default usual category matcher must match case-insensitively");
+    }
+
+    private static void senderHeaderChecks() {
+        if (!"HDFCBK".equals(SenderHeader.normalize("JX-HDFCBK-S"))
+                || !"HDFCBK".equals(SenderHeader.normalize("VM-HDFCBK"))
+                || !"HDFCBK".equals(SenderHeader.normalize("AD-HDFCBK-T"))
+                || !"HDFCBN".equals(SenderHeader.normalize("BP-HDFCBN"))
+                || !"KOTAKB".equals(SenderHeader.normalize("AX-KOTAKB-S"))) {
+            throw new AssertionError("SenderHeader normalization failed");
+        }
     }
 
     private static Ledger.Message bankAlert(String body, String utcTime) {

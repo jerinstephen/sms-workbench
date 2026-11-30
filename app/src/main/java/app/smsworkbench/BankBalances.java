@@ -182,8 +182,8 @@ final class BankBalances {
     }
 
     static String bankFor(Ledger.Message message) {
-        var sender = SENDER.matcher(message.sender.trim().toUpperCase(Locale.ROOT));
-        return sender.matches() ? bankName(sender.group(1)) : null;
+        String key = SenderHeader.normalize(message.sender);
+        return key.matches("^[A-Z]{3,9}$") ? bankName(key) : null;
     }
 
     private static Account accountFor(Ledger.Message message, String bank, FinanceSms.Kind kind) {
