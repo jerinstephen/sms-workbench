@@ -38,7 +38,7 @@ def wait_for_log(pattern: str, timeout_s: float = 90.0) -> str:
         for line in out.splitlines():
             if regex.search(line):
                 return line
-        time.sleep(0.3)
+        time.sleep(0.5)
     raise TimeoutError(f"Timed out waiting for log matching: {pattern}")
 
 
@@ -81,9 +81,12 @@ def benchmark_count(count: int, release_apk: str | None = None) -> dict[str, str
     wait_for_log(rf"perf_seed count={count}\b", timeout_s=180.0)
     if release_apk:
         run_adb("install", "-r", release_apk)
+        time.sleep(1.5)
 
+    run_adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
     run_adb("shell", "am", "force-stop", PKG)
     time.sleep(1.0)
+    run_adb("logcat", "-G", "4M", check=False)
     run_adb("logcat", "-c")
 
     cold_out = run_adb("shell", "am", "start", "-W", "-n", ACTIVITY)

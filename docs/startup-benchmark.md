@@ -72,3 +72,18 @@ All benchmarks use synthetic inboxes (2,000 / 10,000 / 50,000 messages with fict
 | 2,000 | 2,203 ms | 397 ms (-82.0%) | 131.6 MB | 52.2 MB (-60.3%) | 116 ms | 75 ms |
 | 10,000 | 5,596 ms | 721 ms (-87.1%) | 92.9 MB | 53.0 MB (-42.9%) | 354 ms | 144 ms |
 | 50,000 | 19,320 ms | 382 ms (-98.0%) | 191.6 MB | 52.6 MB (-72.5%) | 874 ms | 109 ms |
+
+## `sideloadRelease` (R8 Minify + Resource Shrinking + Baseline/Startup Profile)
+
+Tested on `sdk_gphone64_x86_64` (Pixel 7a AVD, Android 17) using an `apksigner`-signed copy of `app-sideload-release-unsigned.apk` (`v0.29.35`, `versionCode 101`) over seeded synthetic data (`2,000` / `10,000` / `50,000` messages):
+
+| Messages | `am start -W` Cold (ms) | Process -> First Frame (ms) | First Frame -> Home (ms) | Process -> Home (ms) | `WorkbenchStore.read()` | `InboxData` Total | Peak PSS (MB) | Repeat Launch (ms) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2,000 | 579 | 291 | 167 | 458 | Skipped (summary hit) | Skipped | 21.0 | 164 |
+| 10,000 | 415 | 175 | 96 | 271 | Skipped (summary hit) | Skipped | 21.0 | 125 |
+| 50,000 | 310 | 129 | 83 | 212 | Skipped (summary hit) | Skipped | 21.0 | 81 |
+
+**50,000-Message Interactive Flows (`sideloadRelease`):**
+- `CategoryExpensesPanel` open (2,908 matching entries from 50k inbox, off-thread + SQLite pre-indexed `merchant_display`): **37 ms** (`category_panel_load_ms=37`).
+- Single-transaction category edit inside `CategoryExpensesPanel`: incremental single-row removal/update without full `MainActivity.render()` or full-inbox re-scan (`2,908` -> `2,907` entries, exact to the paise).
+- `BulkReview` cold open from Home (including initial full 50k `store.read()` + `InboxData` + `ReviewBatch` + `groups` + `categoryUsage`, all off-thread): **13,182 ms** (`bulk_review_prepare_ms=13182`, `groups=3`, `pending=17500`, zero UI-thread blocking).
