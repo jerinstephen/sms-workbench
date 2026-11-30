@@ -1,12 +1,12 @@
 package app.smsworkbench;
 
 import android.app.Dialog;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.*;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -15,31 +15,58 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 
-/** Full-screen category expense browser with multi-select and bulk category move. */
+/** Full-screen category expense browser with cached entries, ListView recycling, multi-select, and bulk move. */
 final class CategoryExpensesPanel {
     private static final DateTimeFormatter MONTH_YEAR = DateTimeFormatter.ofPattern("MMM yyyy", Locale.ENGLISH);
     private static final DateTimeFormatter SHORT_DATE = DateTimeFormatter.ofPattern("dd MMM", Locale.ENGLISH);
 
     private enum SortMode { BIGGEST, NEWEST, BY_PAYEE }
 
+    private record Entry(Ledger.Message message, String payee, String payeeKey, String dateStr, BigDecimal amount) {}
+
+    private static final class RowHolder {
+        final CheckBox check;
+        final TextView title;
+        final TextView date;
+        final TextView amount;
+
+        RowHolder(CheckBox check, TextView title, TextView date, TextView amount) {
+            this.check = check;
+            this.title = title;
+            this.date = date;
+            this.amount = amount;
+        }
+    }
+
     private final MainActivity host;
     private final String category;
     private final YearMonth month;
     private final ZoneId zone;
     private final FinancePanel screen;
-    private final LinearLayout body;
+
+    private final TextView subtitleView;
+    private final EditText searchView;
+    private final LinearLayout chipRow;
+    private final ListView listView;
+    private final TextView emptyView;
+    private final TextView footerHint;
     private final LinearLayout bottomBar;
     private final LinearLayout undoBar;
     private final TextView undoText;
-    private final Button undoBtn;
     private final Button changeBtn;
     private final TextView splitNote;
     private final Button headerSelectBtn;
 
+    private final List<Entry> allEntries = new ArrayList<>();
+    private final List<Entry> visibleEntries = new ArrayList<>();
+    private final BaseAdapter adapter;
+
+    private BigDecimal totalAll = BigDecimal.ZERO;
     private SortMode sortMode = SortMode.BIGGEST;
     private String searchQuery = "";
     private boolean selecting;
     private final Set<Ledger.Message> selected = Collections.newSetFromMap(new IdentityHashMap<>());
+    private BigDecimal selectedTotal = BigDecimal.ZERO;
     private DailyLedger lastBackup;
 
     CategoryExpensesPanel(MainActivity host, String category, YearMonth month, ZoneId zone) {
@@ -49,9 +76,121 @@ final class CategoryExpensesPanel {
         this.zone = zone;
         this.screen = new FinancePanel(host, host.daily.displayName(category));
         this.headerSelectBtn = screen.headerAction("Select", this::toggleSelectMode);
-        this.body = screen.body();
-        screen.scroll().addView(body);
 
+        // Top fixed section (subtitle, search, chips)
+        var topWrap = screen.column();
+        topWrap.setPadding(screen.dp(16), 0, screen.dp(16), screen.dp(4));
+        screen.root.addView(topWrap, new LinearLayout.LayoutParams(-1, -2));
+
+        this.subtitleView = screen.text(topWrap, "", 13, screen.theme.muted(), false);
+
+        this.searchView = new EditText(host.dialogContext());
+        searchView.setHint("Search Payee");
+        searchView.setTextColor(screen.theme.ink());
+        searchView.setHintTextColor(screen.theme.muted());
+        searchView.setBackground(screen.shape(screen.theme.surface(), 12));
+        searchView.setPadding(screen.dp(14), screen.dp(10), screen.dp(14), screen.dp(10));
+        searchView.setMinimumHeight(screen.dp(48));
+        var searchLp = new LinearLayout.LayoutParams(-1, -2);
+        searchLp.topMargin = screen.dp(8);
+        topWrap.addView(searchView, searchLp);
+        searchView.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) {
+                String q = s.toString();
+                if (!q.equals(searchQuery)) {
+                    searchQuery = q;
+                    applyFilterAndSort();
+                }
+            }
+        });
+
+        var chipsScroll = new HorizontalScrollView(host.dialogContext());
+        chipsScroll.setHorizontalScrollBarEnabled(false);
+        this.chipRow = screen.row();
+        chipRow.setPadding(0, screen.dp(8), 0, screen.dp(4));
+        chipsScroll.addView(chipRow);
+        topWrap.addView(chipsScroll);
+
+        // Recycled ListView for smooth scrolling and instant checkbox updates
+        this.listView = new ListView(host.dialogContext());
+        listView.setDivider(new android.graphics.drawable.ColorDrawable(screen.theme.tint()));
+        listView.setDividerHeight(screen.dp(1));
+        listView.setPadding(screen.dp(16), 0, screen.dp(16), 0);
+        listView.setClipToPadding(false);
+
+        this.adapter = new BaseAdapter() {
+            @Override public int getCount() { return visibleEntries.size(); }
+            @Override public Object getItem(int pos) { return visibleEntries.get(pos); }
+            @Override public long getItemId(int pos) { return pos; }
+
+            @Override public View getView(int pos, View convertView, ViewGroup parent) {
+                LinearLayout row;
+                RowHolder holder;
+                if (convertView instanceof LinearLayout existing && existing.getTag() instanceof RowHolder h) {
+                    row = existing;
+                    holder = h;
+                } else {
+                    row = screen.row();
+                    row.setMinimumHeight(screen.dp(52));
+                    row.setPadding(0, screen.dp(8), 0, screen.dp(8));
+
+                    var cb = new CheckBox(host.dialogContext());
+                    cb.setMinWidth(screen.dp(48));
+                    cb.setMinHeight(screen.dp(48));
+                    cb.setFocusable(false);
+                    cb.setFocusableInTouchMode(false);
+                    row.addView(cb);
+
+                    var info = screen.column();
+                    var title = screen.text(info, "", 15, screen.theme.ink(), true);
+                    var date = screen.text(info, "", 12, screen.theme.muted(), false);
+                    row.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+
+                    var amt = screen.text(row, "", 15, screen.theme.ink(), true);
+                    holder = new RowHolder(cb, title, date, amt);
+                    row.setTag(holder);
+                }
+
+                var entry = visibleEntries.get(pos);
+                boolean split = entry.message().hasSplit();
+                holder.title.setText(entry.payee());
+                holder.date.setText(split ? entry.dateStr() + " · Split" : entry.dateStr());
+                holder.amount.setText(money(entry.amount()));
+
+                holder.check.setVisibility(selecting ? View.VISIBLE : View.GONE);
+                holder.check.setEnabled(!split);
+                holder.check.setOnCheckedChangeListener(null);
+                holder.check.setChecked(selecting && selected.contains(entry.message()));
+                holder.check.setOnClickListener(v -> toggleEntry(entry, holder.check));
+                return row;
+            }
+        };
+        listView.setAdapter(adapter);
+        listView.setOnItemClickListener((parent, view, pos, id) -> {
+            if (pos < 0 || pos >= visibleEntries.size()) return;
+            var entry = visibleEntries.get(pos);
+            if (selecting) {
+                RowHolder h = view.getTag() instanceof RowHolder rh ? rh : null;
+                toggleEntry(entry, h != null ? h.check : null);
+            } else {
+                host.editCategory(entry.message(), this::reloadAndDraw);
+            }
+        });
+        screen.root.addView(listView, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        this.emptyView = screen.text(screen.root, "", 14, screen.theme.muted(), false);
+        emptyView.setGravity(Gravity.CENTER);
+        emptyView.setPadding(screen.dp(16), screen.dp(24), screen.dp(16), screen.dp(24));
+        emptyView.setVisibility(View.GONE);
+
+        this.footerHint = screen.text(screen.root, "Tap an expense to open it. Use Select to change many at once.",
+            12, screen.theme.muted(), false);
+        footerHint.setGravity(Gravity.CENTER);
+        footerHint.setPadding(screen.dp(16), screen.dp(6), screen.dp(16), screen.dp(8));
+
+        // Sticky bottom bar + Undo snackbar
         this.bottomBar = screen.column();
         bottomBar.setBackgroundColor(screen.theme.surface());
         bottomBar.setPadding(screen.dp(16), screen.dp(8), screen.dp(16), screen.dp(12));
@@ -63,7 +202,7 @@ final class CategoryExpensesPanel {
         undoBar.setVisibility(View.GONE);
         this.undoText = screen.text(undoBar, "", 13, screen.theme.onHero(), true);
         undoText.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-        this.undoBtn = screen.action(undoBar, "Undo", this::undoLastMove);
+        screen.action(undoBar, "Undo", this::undoLastMove);
         var undoLp = new LinearLayout.LayoutParams(-1, -2);
         undoLp.bottomMargin = screen.dp(8);
         bottomBar.addView(undoBar, undoLp);
@@ -76,132 +215,130 @@ final class CategoryExpensesPanel {
     }
 
     void open() {
-        draw();
+        reloadAndDraw();
         screen.show();
+    }
+
+    private void reloadAndDraw() {
+        reloadEntries();
+        refreshChrome();
+        applyFilterAndSort();
+    }
+
+    private void reloadEntries() {
+        allEntries.clear();
+        totalAll = BigDecimal.ZERO;
+        DailyLedger data = host.daily;
+        long startMs = month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
+        long endMs = month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
+
+        var validSet = Collections.newSetFromMap(new IdentityHashMap<Ledger.Message, Boolean>());
+        for (var m : host.messages) {
+            if (m.date < startMs || m.date >= endMs) continue;
+            var alloc = data.allocations(host.adjustments, m);
+            BigDecimal amt = alloc.get(category);
+            if (amt == null) continue;
+            String merchant = CategoryReview.merchant(m.body);
+            String payee = !merchant.isEmpty() ? merchant : SenderHeader.bankLabel(m.sender);
+            String dateStr = SHORT_DATE.format(Instant.ofEpochMilli(m.date).atZone(zone));
+            allEntries.add(new Entry(m, payee, DailyLedger.key(payee), dateStr, amt));
+            totalAll = totalAll.add(amt);
+            validSet.add(m);
+        }
+        selected.retainAll(validSet);
+        recomputeSelectedTotal();
+    }
+
+    private void recomputeSelectedTotal() {
+        BigDecimal sum = BigDecimal.ZERO;
+        for (var e : allEntries) {
+            if (selected.contains(e.message())) sum = sum.add(e.amount());
+        }
+        selectedTotal = sum;
+    }
+
+    private void toggleEntry(Entry entry, CheckBox check) {
+        if (entry.message().hasSplit()) return;
+        boolean nowSelected;
+        if (selected.contains(entry.message())) {
+            selected.remove(entry.message());
+            selectedTotal = selectedTotal.subtract(entry.amount());
+            nowSelected = false;
+        } else {
+            selected.add(entry.message());
+            selectedTotal = selectedTotal.add(entry.amount());
+            nowSelected = true;
+        }
+        if (check != null && check.isChecked() != nowSelected) {
+            check.setChecked(nowSelected);
+        }
+        updateHeaderCounts();
+        updateBottomBar();
     }
 
     private void toggleSelectMode() {
         selecting = !selecting;
-        if (!selecting) selected.clear();
-        draw();
-    }
-
-    private List<Ledger.Message> matchingItems() {
-        DailyLedger data = host.daily;
-        var matches = new ArrayList<Ledger.Message>();
-        for (var m : host.messages) {
-            var alloc = data.allocations(host.adjustments, m);
-            if (alloc.containsKey(category)
-                    && month.equals(YearMonth.from(Instant.ofEpochMilli(m.date).atZone(zone)))) {
-                matches.add(m);
-            }
+        if (!selecting) {
+            selected.clear();
+            selectedTotal = BigDecimal.ZERO;
         }
-        return matches;
+        refreshChrome();
+        adapter.notifyDataSetChanged();
     }
 
-    private BigDecimal itemAmount(Ledger.Message m) {
-        var amt = host.daily.allocations(host.adjustments, m).get(category);
-        return amt == null ? BigDecimal.ZERO : amt;
+    private void refreshChrome() {
+        updateHeaderCounts();
+        searchView.setVisibility(!selecting && !allEntries.isEmpty() ? View.VISIBLE : View.GONE);
+        footerHint.setVisibility(!selecting && !allEntries.isEmpty() ? View.VISIBLE : View.GONE);
+        headerSelectBtn.setVisibility(allEntries.isEmpty() ? View.GONE : View.VISIBLE);
+        rebuildChips();
+        updateBottomBar();
     }
 
-    private String payeeLabel(Ledger.Message m) {
-        String merchant = CategoryReview.merchant(m.body);
-        if (!merchant.isEmpty()) return merchant;
-        return SenderHeader.bankLabel(m.sender);
-    }
-
-    private void draw() {
-        body.removeAllViews();
-        DailyLedger data = host.daily;
-        var allMatches = matchingItems();
-
-        BigDecimal totalAll = BigDecimal.ZERO;
-        for (var m : allMatches) totalAll = totalAll.add(itemAmount(m));
-
-        // Prune selected items no longer in category
-        var validSet = Collections.newSetFromMap(new IdentityHashMap<Ledger.Message, Boolean>());
-        validSet.addAll(allMatches);
-        selected.retainAll(validSet);
-
+    private void updateHeaderCounts() {
         if (selecting) {
             screen.setTitle(selected.size() + " Selected");
             headerSelectBtn.setText("Done");
+            subtitleView.setText(money(selectedTotal) + " of " + money(totalAll));
         } else {
-            screen.setTitle(data.displayName(category));
+            screen.setTitle(host.daily.displayName(category));
             headerSelectBtn.setText("Select");
+            subtitleView.setText(MONTH_YEAR.format(month.atDay(1)) + " · " + allEntries.size()
+                + (allEntries.size() == 1 ? " expense" : " expenses") + " · " + money(totalAll));
         }
-        headerSelectBtn.setVisibility(allMatches.isEmpty() ? View.GONE : View.VISIBLE);
+    }
 
-        // Subtitle
-        BigDecimal selectedTotal = BigDecimal.ZERO;
-        for (var m : selected) selectedTotal = selectedTotal.add(itemAmount(m));
-        String subtitleText = selecting
-            ? money(selectedTotal) + " of " + money(totalAll)
-            : MONTH_YEAR.format(month.atDay(1)) + " · " + allMatches.size()
-                + (allMatches.size() == 1 ? " expense" : " expenses") + " · " + money(totalAll);
-        screen.text(body, subtitleText, 13, screen.theme.muted(), false);
-
-        if (allMatches.isEmpty()) {
-            var empty = screen.card(body, screen.theme.surface());
-            screen.text(empty, "No expenses left in " + data.displayName(category) + " for " + MONTH_YEAR.format(month.atDay(1)) + ".",
-                14, screen.theme.muted(), false);
-            updateBottomBar();
-            return;
-        }
-
-        // Search bar in browse mode
-        if (!selecting) {
-            var search = new EditText(host.dialogContext());
-            search.setHint("Search Payee");
-            search.setText(searchQuery);
-            search.setSelection(searchQuery.length());
-            search.setTextColor(screen.theme.ink());
-            search.setHintTextColor(screen.theme.muted());
-            search.setBackground(screen.shape(screen.theme.surface(), 12));
-            search.setPadding(screen.dp(14), screen.dp(10), screen.dp(14), screen.dp(10));
-            search.setMinimumHeight(screen.dp(48));
-            var searchLp = new LinearLayout.LayoutParams(-1, -2);
-            searchLp.topMargin = screen.dp(8);
-            body.addView(search, searchLp);
-            search.addTextChangedListener(new TextWatcher() {
-                @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-                @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
-                @Override public void afterTextChanged(Editable s) {
-                    String q = s.toString();
-                    if (!q.equals(searchQuery)) {
-                        searchQuery = q;
-                        drawListSection(allMatches);
-                    }
-                }
-            });
-        }
-
-        // Chips row
-        var chipsScroll = new HorizontalScrollView(host.dialogContext());
-        chipsScroll.setHorizontalScrollBarEnabled(false);
-        var chipRow = screen.row();
-        chipRow.setPadding(0, screen.dp(8), 0, screen.dp(4));
-        chipsScroll.addView(chipRow);
-        body.addView(chipsScroll);
-
+    private void rebuildChips() {
+        chipRow.removeAllViews();
+        if (allEntries.isEmpty()) return;
         if (selecting) {
-            var selectAll = screen.action(chipRow, "Select All " + allMatches.size(), () -> {
-                for (var m : allMatches) if (!m.hasSplit()) selected.add(m);
-                draw();
+            var selectAll = screen.action(chipRow, "Select All " + allEntries.size(), () -> {
+                for (var e : allEntries) {
+                    if (!e.message().hasSplit()) selected.add(e.message());
+                }
+                recomputeSelectedTotal();
+                updateHeaderCounts();
+                updateBottomBar();
+                adapter.notifyDataSetChanged();
             });
             selectAll.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
 
             var samePayee = screen.action(chipRow, "Same Payee", () -> {
                 var payees = new HashSet<String>();
-                for (var m : selected) payees.add(DailyLedger.key(payeeLabel(m)));
+                for (var e : allEntries) {
+                    if (selected.contains(e.message())) payees.add(e.payeeKey());
+                }
                 if (payees.isEmpty()) {
                     Toast.makeText(host, "Select an expense first.", Toast.LENGTH_SHORT).show();
                     return;
                 }
-                for (var m : allMatches) {
-                    if (!m.hasSplit() && payees.contains(DailyLedger.key(payeeLabel(m)))) selected.add(m);
+                for (var e : allEntries) {
+                    if (!e.message().hasSplit() && payees.contains(e.payeeKey())) selected.add(e.message());
                 }
-                draw();
+                recomputeSelectedTotal();
+                updateHeaderCounts();
+                updateBottomBar();
+                adapter.notifyDataSetChanged();
             });
             var spLp = new LinearLayout.LayoutParams(-2, -2);
             spLp.setMarginStart(screen.dp(8));
@@ -209,123 +346,59 @@ final class CategoryExpensesPanel {
 
             var clearBtn = screen.action(chipRow, "Clear", () -> {
                 selected.clear();
-                draw();
+                selectedTotal = BigDecimal.ZERO;
+                updateHeaderCounts();
+                updateBottomBar();
+                adapter.notifyDataSetChanged();
             });
             var clLp = new LinearLayout.LayoutParams(-2, -2);
             clLp.setMarginStart(screen.dp(8));
             clearBtn.setLayoutParams(clLp);
         } else {
-            addSortChip(chipRow, "Biggest First", SortMode.BIGGEST, false);
-            addSortChip(chipRow, "Newest", SortMode.NEWEST, true);
-            addSortChip(chipRow, "By Payee", SortMode.BY_PAYEE, true);
-        }
-
-        var listHost = screen.column();
-        listHost.setTag("list_host");
-        body.addView(listHost);
-        renderRows(listHost, allMatches);
-
-        if (!selecting) {
-            var hint = screen.text(body, "Tap an expense to open it. Use Select to change many at once.", 12, screen.theme.muted(), false);
-            hint.setGravity(Gravity.CENTER);
-            hint.setPadding(0, screen.dp(12), 0, screen.dp(8));
-        }
-
-        updateBottomBar();
-    }
-
-    private void drawListSection(List<Ledger.Message> allMatches) {
-        var listHost = (LinearLayout) body.findViewWithTag("list_host");
-        if (listHost != null) renderRows(listHost, allMatches);
-    }
-
-    private void renderRows(LinearLayout container, List<Ledger.Message> allMatches) {
-        container.removeAllViews();
-        String filter = DailyLedger.key(searchQuery);
-        var visible = new ArrayList<Ledger.Message>();
-        for (var m : allMatches) {
-            if (!filter.isEmpty() && !DailyLedger.key(payeeLabel(m)).contains(filter)) continue;
-            visible.add(m);
-        }
-        visible.sort((a, b) -> switch (sortMode) {
-            case BIGGEST -> itemAmount(b).compareTo(itemAmount(a));
-            case NEWEST -> Long.compare(b.date, a.date);
-            case BY_PAYEE -> {
-                int c = payeeLabel(a).compareToIgnoreCase(payeeLabel(b));
-                yield c != 0 ? c : itemAmount(b).compareTo(itemAmount(a));
-            }
-        });
-
-        var listCard = screen.card(container, screen.theme.surface());
-        if (visible.isEmpty()) {
-            screen.text(listCard, "No matching expenses.", 13, screen.theme.muted(), false);
-            return;
-        }
-
-        for (int i = 0; i < visible.size(); i++) {
-            var item = visible.get(i);
-            var row = screen.row();
-            row.setMinimumHeight(screen.dp(48));
-            row.setPadding(0, screen.dp(8), 0, screen.dp(8));
-
-            if (selecting) {
-                var cb = new CheckBox(host.dialogContext());
-                cb.setMinWidth(screen.dp(48));
-                cb.setMinHeight(screen.dp(48));
-                cb.setEnabled(!item.hasSplit());
-                cb.setChecked(selected.contains(item));
-                cb.setOnClickListener(v -> {
-                    if (item.hasSplit()) return;
-                    if (cb.isChecked()) selected.add(item);
-                    else selected.remove(item);
-                    draw();
-                });
-                row.addView(cb);
-            }
-
-            var info = screen.column();
-            String label = payeeLabel(item);
-            screen.text(info, label, 15, screen.theme.ink(), true);
-            String dateStr = SHORT_DATE.format(Instant.ofEpochMilli(item.date).atZone(zone))
-                + (item.hasSplit() ? " · Split" : "");
-            screen.text(info, dateStr, 12, screen.theme.muted(), false);
-            row.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
-
-            screen.text(row, money(itemAmount(item)), 15, screen.theme.ink(), true);
-
-            row.setClickable(true);
-            row.setOnClickListener(v -> {
-                if (selecting) {
-                    if (!item.hasSplit()) {
-                        if (selected.contains(item)) selected.remove(item);
-                        else selected.add(item);
-                        draw();
-                    }
-                } else {
-                    host.editCategory(item, this::draw);
-                }
-            });
-            listCard.addView(row);
-
-            if (i + 1 < visible.size()) {
-                var div = new View(host.dialogContext());
-                div.setBackgroundColor(screen.theme.tint());
-                listCard.addView(div, new LinearLayout.LayoutParams(-1, screen.dp(1)));
-            }
+            addSortChip("Biggest First", SortMode.BIGGEST, false);
+            addSortChip("Newest", SortMode.NEWEST, true);
+            addSortChip("By Payee", SortMode.BY_PAYEE, true);
         }
     }
 
-    private void addSortChip(LinearLayout parent, String label, SortMode mode, boolean marginStart) {
+    private void addSortChip(String label, SortMode mode, boolean marginStart) {
         boolean active = sortMode == mode;
-        var chip = screen.action(parent, label, () -> {
+        var chip = screen.action(chipRow, label, () -> {
+            if (sortMode == mode) return;
             sortMode = mode;
-            draw();
+            rebuildChips();
+            applyFilterAndSort();
         });
         chip.setBackground(screen.touch(active ? screen.theme.accent() : screen.theme.tint(), 20));
         chip.setTextColor(active ? ThemeTokens.accessible(screen.theme.onHero(), screen.theme.accent(), 4.5) : screen.theme.ink());
         var lp = new LinearLayout.LayoutParams(-2, -2);
         if (marginStart) lp.setMarginStart(screen.dp(8));
         chip.setLayoutParams(lp);
+    }
+
+    private void applyFilterAndSort() {
+        visibleEntries.clear();
+        String filter = DailyLedger.key(searchQuery);
+        for (var e : allEntries) {
+            if (filter.isEmpty() || e.payeeKey().contains(filter)) visibleEntries.add(e);
+        }
+        visibleEntries.sort((a, b) -> switch (sortMode) {
+            case BIGGEST -> b.amount().compareTo(a.amount());
+            case NEWEST -> Long.compare(b.message().date, a.message().date);
+            case BY_PAYEE -> {
+                int c = a.payee().compareToIgnoreCase(b.payee());
+                yield c != 0 ? c : b.amount().compareTo(a.amount());
+            }
+        });
+        boolean empty = visibleEntries.isEmpty();
+        listView.setVisibility(empty ? View.GONE : View.VISIBLE);
+        emptyView.setVisibility(empty ? View.VISIBLE : View.GONE);
+        if (empty) {
+            emptyView.setText(allEntries.isEmpty()
+                ? "No expenses left in " + host.daily.displayName(category) + " for " + MONTH_YEAR.format(month.atDay(1)) + "."
+                : "No matching expenses.");
+        }
+        adapter.notifyDataSetChanged();
     }
 
     private void updateBottomBar() {
@@ -348,8 +421,7 @@ final class CategoryExpensesPanel {
     private void openMoveSheet() {
         if (selected.isEmpty()) return;
         var itemsToMove = new ArrayList<>(selected);
-        BigDecimal sum = BigDecimal.ZERO;
-        for (var m : itemsToMove) sum = sum.add(itemAmount(m));
+        BigDecimal sum = selectedTotal;
 
         var sheet = new Dialog(host.dialogContext());
         sheet.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
@@ -406,40 +478,6 @@ final class CategoryExpensesPanel {
         }
         final String[] chosen = {candidates.isEmpty() ? "Other" : candidates.get(0)};
 
-        Runnable drawGrid = () -> {
-            gridHost.removeAllViews();
-            String q = DailyLedger.key(search.getText().toString());
-            var filtered = new ArrayList<String>();
-            for (String id : candidates) {
-                String label = host.daily.displayName(id);
-                if (q.isEmpty() || DailyLedger.key(label).contains(q)) filtered.add(id);
-            }
-            LinearLayout pair = null;
-            for (int i = 0; i < filtered.size(); i++) {
-                if (i % 2 == 0) {
-                    pair = screen.row();
-                    var pLp = new LinearLayout.LayoutParams(-1, -2);
-                    pLp.bottomMargin = screen.dp(8);
-                    gridHost.addView(pair, pLp);
-                }
-                String id = filtered.get(i);
-                boolean isSelected = id.equals(chosen[0]);
-                var chip = screen.action(pair, host.daily.displayName(id), () -> {
-                    chosen[0] = id;
-                    applyBtn.setText("Move to " + host.daily.displayName(id));
-                });
-                chip.setBackground(screen.touch(isSelected ? screen.theme.accent() : screen.theme.tint(), 12));
-                chip.setTextColor(isSelected ? ThemeTokens.accessible(screen.theme.onHero(), screen.theme.accent(), 4.5) : screen.theme.ink());
-                var cLp = new LinearLayout.LayoutParams(0, -2, 1);
-                if (i % 2 == 0) cLp.setMarginEnd(screen.dp(8));
-                chip.setLayoutParams(cLp);
-            }
-            applyBtn.setText("Move to " + host.daily.displayName(chosen[0]));
-            applyBtn.setBackground(screen.touch(screen.theme.accent(), 14));
-            applyBtn.setTextColor(ThemeTokens.accessible(screen.theme.onHero(), screen.theme.accent(), 4.5));
-        };
-
-        // Re-render grid on selection tap as well
         Runnable[] drawRef = new Runnable[1];
         drawRef[0] = () -> {
             gridHost.removeAllViews();
@@ -502,11 +540,12 @@ final class CategoryExpensesPanel {
                 lastBackup = backup;
                 sheet.dismiss();
                 selected.clear();
+                selectedTotal = BigDecimal.ZERO;
                 selecting = false;
                 undoText.setText("Moved " + itemsToMove.size() + (itemsToMove.size() == 1 ? " expense" : " expenses")
                     + " to " + host.daily.displayName(target));
                 undoBar.setVisibility(View.VISIBLE);
-                draw();
+                reloadAndDraw();
             });
         });
 
@@ -527,7 +566,7 @@ final class CategoryExpensesPanel {
         host.saveDaily(d -> restore, () -> {
             undoBar.setVisibility(View.GONE);
             Toast.makeText(host, "Restored previous categories.", Toast.LENGTH_SHORT).show();
-            draw();
+            reloadAndDraw();
         });
     }
 
