@@ -9,10 +9,15 @@ final class ReviewBatch {
     ReviewBatch(List<Ledger.Message> rows, DailyLedger data, FinanceAdjustments adjusted) {
         var seen = new HashSet<String>();
         for (var row : rows) {
-            String vendor = merchant(row);
+            var payee = VendorExtractor.extract(row.body);
+            if (payee.kind() == VendorExtractor.Kind.CARD_PAYMENT) continue;
+            String vendor = payee.name().isEmpty() ? merchant(row) : DailyLedger.key(payee.name());
             String saved = data.category(row);
             if (!saved.isEmpty()) { record(vendor,saved); continue; }
             if (!CategoryReview.eligible(row) || row.hasPeople() || FinanceSms.cardPayment(row.body)) continue;
+            var ruleMatch = VendorRules.match(payee.name(), data);
+            if (ruleMatch != null && (ruleMatch.outcome() == VendorRules.Outcome.CARD_PAYMENT
+                    || ruleMatch.outcome() == VendorRules.Outcome.EXCLUDE_NON_SPENDING)) continue;
             var net = adjusted.expense(row);
             if (net == null || net.signum() <= 0) continue;
             var alloc = data.allocations(adjusted, row);
@@ -27,13 +32,22 @@ final class ReviewBatch {
 
     record Group(String key, String title, String methodLabel, List<Ledger.Message> items,
                  long totalPaise, long mostCommonPaise, long minDate, long maxDate,
-                 Ledger.Message latest, String suggestedCategory, boolean merchantUnknown) {}
+                 Ledger.Message latest, String suggestedCategory, String suggestionReason,
+                 boolean merchantUnknown, boolean noNameGroup, boolean personLike) {}
 
     List<Group> groups(DailyLedger data, FinanceAdjustments adjusted) {
         var byKey = new LinkedHashMap<String, List<Ledger.Message>>();
         for (var row : pending) {
-            String vendor = merchant(row);
-            String key = !vendor.isEmpty() ? "m:" + vendor : "s:" + (row.sender == null ? "" : row.sender.trim());
+            var payee = VendorExtractor.extract(row.body);
+            String key;
+            if (payee.kind() == VendorExtractor.Kind.ACCOUNT_ONLY
+                    || payee.kind() == VendorExtractor.Kind.UNKNOWN
+                    || payee.name().isEmpty()) {
+                String bankKey = SenderHeader.normalize(row.sender);
+                key = "bank:" + (bankKey.isEmpty() ? "BANK" : bankKey);
+            } else {
+                key = "p:" + DailyLedger.key(payee.name());
+            }
             byKey.computeIfAbsent(key, ignored -> new ArrayList<>()).add(row);
         }
         var out = new ArrayList<Group>(byKey.size());
@@ -55,14 +69,35 @@ final class ReviewBatch {
             for (var f : freq.entrySet()) {
                 if (f.getValue() > best) { best = f.getValue(); common = f.getKey(); }
             }
-            boolean unknown = entry.getKey().startsWith("s:");
-            String title = unknown ? (latest.sender == null || latest.sender.isEmpty() ? "Unknown Sender" : latest.sender)
-                : DailyLedger.vendor(latest);
+            boolean noName = entry.getKey().startsWith("bank:");
+            var latestPayee = VendorExtractor.extract(latest.body);
+            String title = noName ? SenderHeader.bankLabel(latest.sender) + " · No Name in SMS"
+                : (!latestPayee.name().isEmpty() ? latestPayee.name() : DailyLedger.vendor(latest));
             String methodLabel = adjusted.method(latest).label;
-            String suggested = suggest(latest).category();
-            out.add(new Group(entry.getKey(), title, methodLabel, items, total, common, minDate, maxDate, latest, suggested, unknown));
+            var ruleMatch = noName ? null : VendorRules.match(title, data);
+            boolean personLike = !noName && ruleMatch == null && AutoCategorizer.isLikelyPersonName(title);
+            String suggested;
+            String reason;
+            if (personLike) {
+                suggested = "";
+                reason = "Person";
+            } else if (ruleMatch != null && ruleMatch.outcome() == VendorRules.Outcome.CATEGORY) {
+                suggested = ruleMatch.category();
+                reason = ruleMatch.reason();
+            } else if (noName) {
+                suggested = "Other";
+                reason = "No Name in SMS";
+            } else {
+                var fallback = suggest(latest);
+                suggested = fallback.category();
+                reason = fallback.reason();
+            }
+            out.add(new Group(entry.getKey(), title, methodLabel, items, total, common, minDate, maxDate,
+                latest, suggested, reason, noName, noName, personLike));
         }
         out.sort((a, b) -> {
+            int lastCmp = Boolean.compare(a.noNameGroup(), b.noNameGroup());
+            if (lastCmp != 0) return lastCmp;
             int cmp = Integer.compare(b.items().size(), a.items().size());
             return cmp != 0 ? cmp : Long.compare(b.totalPaise(), a.totalPaise());
         });

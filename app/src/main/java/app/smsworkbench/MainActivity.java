@@ -4424,7 +4424,7 @@ public final class MainActivity extends GateActivity {
         });
     }
 
-    private void openPeopleExpense(Ledger.Message item, Runnable back) {
+    void openPeopleExpense(Ledger.Message item, Runnable back) {
         if (!item.hasPeople()) {
             editPeople(item, back);
             return;

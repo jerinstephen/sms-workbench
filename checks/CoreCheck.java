@@ -35,6 +35,7 @@ public final class CoreCheck {
         senderHeaderChecks();
         vendorExtractorChecks();
         vendorRulesChecks();
+        reviewGrouping5kChecks();
         cardBillPaymentChecks();
         bulkCategoryRemovalChecks();
         checkDailyWidget();
@@ -1171,6 +1172,39 @@ public final class CoreCheck {
         if (!"Gifts".equals(autoRes.category()) || !AutoCategorizer.SOURCE_USER.equals(autoRes.source())) {
             throw new AssertionError("Manual category must never be overwritten: " + autoRes);
         }
+    }
+
+    private static void reviewGrouping5kChecks() {
+        long ts = Instant.parse("2026-11-30T08:00:00Z").toEpochMilli();
+        String[] headers = {"JX-HDFCBK-S", "VM-HDFCBK", "AD-HDFCBK-T", "AX-KOTAKB-S"};
+        String[] merchants = {"LOCAL CAFE", "CORNER BAKERY", "CITY ROASTERY", "TECH MART", "NORTH PHARMACY", "Alex Mercer"};
+        var rows = new java.util.ArrayList<Ledger.Message>(5200);
+        for (int i = 0; i < 5200; i++) {
+            String h = headers[i % headers.length];
+            long t = ts - i * 120_000L;
+            if (i % 10 == 0) {
+                rows.add(new Ledger.Message(h, "Rs. " + (100 + (i % 50)) + ".00 debited from HDFC Bank A/c **1234 on 30-11-26 to A/c **5678 (UPI Ref " + (100000000000L + i) + ")", t, 1, false));
+            } else {
+                String m = merchants[i % merchants.length];
+                rows.add(new Ledger.Message(h, "Sent Rs." + (50 + (i % 90)) + ".00\nFrom HDFC Bank A/C *1234\nTo " + m + "\nOn 30/11/26\nRef " + (200000000000L + i) + "\nSMS BLOCK UPI", t, 1, false));
+            }
+        }
+        long startNs = System.nanoTime();
+        var batch = new ReviewBatch(rows, DailyLedger.EMPTY, FinanceAdjustments.EMPTY);
+        var groups = batch.groups(DailyLedger.EMPTY, FinanceAdjustments.EMPTY);
+        long elapsedMs = Math.round((System.nanoTime() - startNs) / 1e6);
+        System.out.println("5k ReviewBatch: " + groups.size() + " groups in " + elapsedMs + " ms (pending=" + batch.pending.size() + ")");
+        if (groups.size() < 5 || groups.size() > 15) {
+            throw new AssertionError("Expected payee-grouped review (not 1 giant sender group), got " + groups.size());
+        }
+        if (!groups.get(groups.size() - 1).noNameGroup()) {
+            throw new AssertionError("No Name in SMS groups must sort last");
+        }
+        boolean foundPerson = false;
+        for (var g : groups) {
+            if ("Alex Mercer".equals(g.title()) && g.personLike() && g.suggestedCategory().isEmpty()) foundPerson = true;
+        }
+        if (!foundPerson) throw new AssertionError("Person payee must be flagged as Person and never auto-categorized");
     }
 
     private static Ledger.Message bankAlert(String body, String utcTime) {

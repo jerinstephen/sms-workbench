@@ -33,6 +33,8 @@ final class BulkReview {
     private int categorizedCount;
     private DailyLedger lastBackup;
     private int lastBatchCount;
+    private String lastAppliedVendor = "";
+    private String lastAppliedCategory = "";
     private boolean saving;
 
     BulkReview(MainActivity host, ReviewBatch batch, DailyLedger data) {
@@ -112,7 +114,12 @@ final class BulkReview {
             var mid = new LinearLayout(host.dialogContext());
             mid.setOrientation(LinearLayout.VERTICAL);
             screen.text(mid, g.title(), 15, screen.theme.ink(), true);
-            String sub = g.merchantUnknown() ? g.methodLabel() + " Payments" : "Suggested: " + data.displayName(g.suggestedCategory());
+            String sub;
+            if (g.personLike()) sub = "Person · Choose category, Owed to Me, or Transfer";
+            else if (g.noNameGroup()) sub = "No Name in SMS · " + g.methodLabel() + " Payments";
+            else if (!g.suggestedCategory().isEmpty()) sub = "Suggested: " + data.displayName(g.suggestedCategory())
+                + (g.suggestionReason().isEmpty() ? "" : " · " + g.suggestionReason());
+            else sub = g.methodLabel() + " Payments";
             screen.text(mid, sub, 12, screen.theme.muted(), false);
             row.addView(mid, new LinearLayout.LayoutParams(0, -2, 1));
 
@@ -149,7 +156,7 @@ final class BulkReview {
         card.addView(header);
         var titleCol = new LinearLayout(host.dialogContext());
         titleCol.setOrientation(LinearLayout.VERTICAL);
-        screen.text(titleCol, g.merchantUnknown() ? "Sender" : "Merchant", 12, screen.theme.muted(), false);
+        screen.text(titleCol, g.personLike() ? "Person" : (g.noNameGroup() ? "No Name in SMS" : "Merchant"), 12, screen.theme.muted(), false);
         screen.text(titleCol, g.title(), 18, screen.theme.ink(), true);
         header.addView(titleCol, new LinearLayout.LayoutParams(0, -2, 1));
 
@@ -174,9 +181,48 @@ final class BulkReview {
         screen.text(preview, "LATEST MESSAGE", 11, screen.theme.muted(), true);
         screen.text(preview, g.latest().body, 13, screen.theme.ink(), false);
 
-        if (g.merchantUnknown()) {
-            screen.text(card, "We can tell these are " + g.methodLabel() + " payments, but not who was paid. Pick the category that fits most of them.",
+        if (g.noNameGroup()) {
+            screen.text(card, "No Name in SMS — we can tell these are " + g.methodLabel() + " payments, but not who was paid. Pick a category below.",
                 12, 0xFFF5C451, false);
+        } else if (g.personLike()) {
+            screen.text(card, "Person — this looks like a person payee. Choose a category, mark as Owed to Me, or mark as Transfer.",
+                12, 0xFFF5C451, false);
+            var personRow = screen.row();
+            body.addView(personRow);
+            var owedBtn = screen.action(personRow, "Owed to Me", () -> host.openPeopleExpense(g.latest(), this::draw));
+            owedBtn.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+            var transferBtn = screen.action(personRow, "Mark as Transfer", () -> applyGroup(g, Ledger.EXCLUDED, false));
+            var tLp = new LinearLayout.LayoutParams(0, -2, 1);
+            tLp.setMarginStart(screen.dp(6));
+            transferBtn.setLayoutParams(tLp);
+        } else if (!g.suggestedCategory().isEmpty()) {
+            screen.gap(card, 4);
+            String reason = g.suggestionReason().isEmpty() ? "" : " · " + g.suggestionReason();
+            screen.text(card, "Suggested: " + data.displayName(g.suggestedCategory()) + reason, 13, screen.theme.accent(), true);
+            screen.action(card, "Use " + data.displayName(g.suggestedCategory()),
+                () -> applyGroup(g, g.suggestedCategory(), false));
+        }
+        if (!lastAppliedVendor.isEmpty() && !lastAppliedCategory.isEmpty()) {
+            var futureCard = screen.card(body, screen.theme.tint());
+            var fRow = screen.row();
+            futureCard.addView(fRow);
+            screen.text(fRow, "Applied " + data.displayName(lastAppliedCategory) + " to " + lastAppliedVendor, 12, screen.theme.ink(), true)
+                .setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+            String vKey = lastAppliedVendor;
+            String vCat = lastAppliedCategory;
+            screen.action(fRow, "Use for Future Payments", () -> {
+                if (saving) return;
+                saving = true;
+                host.saveDaily(d -> d.with("merchant:" + vKey, vCat)
+                    .with("merchantdate:" + vKey, Long.toString(System.currentTimeMillis())), () -> {
+                        saving = false;
+                        data = host.daily;
+                        lastAppliedVendor = "";
+                        lastAppliedCategory = "";
+                        Toast.makeText(host, "Saved future rule for " + vKey + ".", Toast.LENGTH_SHORT).show();
+                        draw();
+                    });
+            });
         }
 
         screen.gap(body, 4);
@@ -327,6 +373,8 @@ final class BulkReview {
         }, () -> {
             saving = false;
             data = host.daily;
+            lastAppliedVendor = !rememberFuture && !g.noNameGroup() && !Ledger.EXCLUDED.equals(category) ? vendor : "";
+            lastAppliedCategory = !lastAppliedVendor.isEmpty() ? category : "";
             categorizedCount += g.items().size();
             skippedGroups.remove(groupIndex);
             groupIndex++;

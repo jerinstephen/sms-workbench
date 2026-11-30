@@ -44,6 +44,10 @@ final class VendorExtractor {
     private static final Pattern AT_MERCHANT = Pattern.compile(
         "(?i)\\bat\\s+([^,;\\r\\n]{2,80}?)(?=\\s+on\\b|\\s+ref\\b|\\s+via\\b|\\s+avl\\b|\\s+bal\\b|[.\\r\\n]|$)");
 
+    // 10. Generic UPI/debit to named payee: ... to <NAME>
+    private static final Pattern TO_NAMED_PAYEE = Pattern.compile(
+        "(?i)\\b(?:via\\s+upi\\s+to|upi\\s+to)\\s+([^,;\\r\\n]{2,70}?)(?=\\s+on\\b|\\s+ref\\b|\\s*\\(|[.\\r\\n]|$)");
+
     private static final Pattern SENSITIVE = Pattern.compile(
         "(?i)(?:\\b(?:https?://|www\\.)\\S+|\\b(?:rs\\.?|inr)\\s*[0-9,.]+|₹\\s*[0-9,.]+|\\b(?:a/c|acct|account|ref|utr|rrn|umrn)\\s*[:#-]?\\s*[x*0-9]+|\\b\\d{4,}\\b|\\S*@\\S*)");
     private static final Pattern TRAILING_STOP = Pattern.compile(
@@ -92,6 +96,11 @@ final class VendorExtractor {
         var mAt = AT_MERCHANT.matcher(body);
         if (mAt.find()) {
             String name = cleanName(mAt.group(1));
+            if (!name.isEmpty()) return new Payee(Kind.NAME, name);
+        }
+        var mToName = TO_NAMED_PAYEE.matcher(body);
+        if (mToName.find()) {
+            String name = cleanName(mToName.group(1));
             if (!name.isEmpty()) return new Payee(Kind.NAME, name);
         }
         return new Payee(Kind.UNKNOWN, "");
