@@ -49,3 +49,26 @@ All benchmarks use synthetic inboxes (2,000 / 10,000 / 50,000 messages with fict
 | 2,000 | 382 | 241 | 142 | 383 | Skipped (summary hit) | Skipped | 53.1 | 120 |
 | 10,000 | 367 | 213 | 136 | 349 | Skipped (summary hit) | Skipped | 53.0 | 89 |
 | 50,000 | 375 | 238 | 172 | 410 | Skipped (summary hit) | Skipped | 53.0 | 78 |
+
+## Step 5 — Build-Level (R8 Minify, Resource Shrinking, Baseline/Startup Profile, v0.29.35)
+
+| Messages | `am start -W` Cold (ms) | Process -> First Frame (ms) | First Frame -> Home (ms) | Process -> Home (ms) | `WorkbenchStore.read()` | `InboxData` Total | Peak PSS (MB) | Repeat Launch (ms) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2,000 | 363 | 253 | 144 | 397 | Skipped (summary hit) | Skipped | 52.2 | 75 |
+| 10,000 | 758 | 262 | 459 | 721 | Skipped (summary hit) | Skipped | 53.0 | 144 |
+| 50,000 | 373 | 226 | 156 | 382 | Skipped (summary hit) | Skipped | 52.6 | 109 |
+
+### Release Artifact Sizes (R8 Minify + Resource Shrinking + Baseline/Startup Profile)
+
+- `app-sideload-debug.apk`: 1,732,278 bytes (~1.65 MB)
+- `app-sideload-release-unsigned.apk`: 472,877 bytes (~462 KB)
+- `app-play-release.aab`: 1,484,926 bytes (~1.42 MB)
+- `app-playManual-release.aab`: 1,476,539 bytes (~1.41 MB)
+
+### Before vs. After Summary (Step 0 -> Step 5)
+
+| Messages | Before Process -> Home | After Process -> Home | Before Peak PSS | After Peak PSS | Before Repeat Launch | After Repeat Launch |
+|---:|---:|---:|---:|---:|---:|---:|
+| 2,000 | 2,203 ms | 397 ms (-82.0%) | 131.6 MB | 52.2 MB (-60.3%) | 116 ms | 75 ms |
+| 10,000 | 5,596 ms | 721 ms (-87.1%) | 92.9 MB | 53.0 MB (-42.9%) | 354 ms | 144 ms |
+| 50,000 | 19,320 ms | 382 ms (-98.0%) | 191.6 MB | 52.6 MB (-72.5%) | 874 ms | 109 ms |

@@ -6,8 +6,15 @@ android {
         applicationId 'app.smsworkbench.reports'
         minSdk 26
         targetSdk 35
-        versionCode 100
-        versionName '0.29.34'
+        versionCode 101
+        versionName '0.29.35'
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
     }
     buildFeatures { buildConfig true }
     flavorDimensions 'distribution'
