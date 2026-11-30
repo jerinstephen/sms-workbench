@@ -61,10 +61,28 @@ final class OptionPicker extends Spinner {
                 }
                 list.setAdapter(new ArrayAdapter<>(context, android.R.layout.simple_list_item_1, visible));
             };
+            var quick = new LinearLayout(context);
+            quick.setOrientation(LinearLayout.VERTICAL);
+            panel.addView(quick, 0);
+            LinearLayout line = null;
+            int count = 0;
+            for (String category : DailyLedger.QUICK_CATEGORIES) {
+                int index = java.util.Arrays.asList(labels).indexOf(category);
+                if (index < 0) continue;
+                if (count++ % 3 == 0) {
+                    line = new LinearLayout(context);
+                    quick.addView(line);
+                }
+                var button = new Button(context);
+                button.setAllCaps(false);
+                button.setText(category);
+                button.setOnClickListener(v -> { setSelection(index); sheet.dismiss(); });
+                line.addView(button, new LinearLayout.LayoutParams(0, -2, 1));
+            }
             filter.accept("");
             search.addTextChangedListener(new android.text.TextWatcher() {
                 public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-                public void onTextChanged(CharSequence s, int start, int before, int count) { filter.accept(s.toString()); }
+                public void onTextChanged(CharSequence s, int start, int before, int count) { quick.setVisibility(s.length() == 0 ? View.VISIBLE : View.GONE); filter.accept(s.toString()); }
                 public void afterTextChanged(android.text.Editable value) {}
             });
             list.setOnItemClickListener((parent, row, index, id) -> { setSelection(positions.get(index)); sheet.dismiss(); });
