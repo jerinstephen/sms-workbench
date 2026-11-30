@@ -64,6 +64,11 @@ final class CategoryReview {
     }
 
     static String merchant(String body) {
+        var payee = VendorExtractor.extract(body);
+        if (payee.kind() == VendorExtractor.Kind.ACCOUNT_ONLY || payee.kind() == VendorExtractor.Kind.CARD_PAYMENT) {
+            return "";
+        }
+        if (!payee.name().isEmpty()) return payee.name();
         String merchant = "";
         var match = MERCHANT.matcher(body);
         while (match.find() && merchant.isEmpty()) {

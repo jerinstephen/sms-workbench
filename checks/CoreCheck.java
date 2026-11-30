@@ -33,6 +33,7 @@ public final class CoreCheck {
     public static void main(String[] args) throws Exception {
         forecastChecks();
         senderHeaderChecks();
+        vendorExtractorChecks();
         cardBillPaymentChecks();
         bulkCategoryRemovalChecks();
         checkDailyWidget();
@@ -1081,6 +1082,55 @@ public final class CoreCheck {
                 || !"HDFCBN".equals(SenderHeader.normalize("BP-HDFCBN"))
                 || !"KOTAKB".equals(SenderHeader.normalize("AX-KOTAKB-S"))) {
             throw new AssertionError("SenderHeader normalization failed");
+        }
+    }
+
+    private static void vendorExtractorChecks() {
+        // 1. HDFC UPI multi-line -> NAME
+        var p1 = VendorExtractor.extract("Sent Rs.150.00\nFrom HDFC Bank A/C *1234\nTo SAMPLE ROASTERY\nOn 24/11/26\nRef 987654321098");
+        if (p1.kind() != VendorExtractor.Kind.NAME || !"SAMPLE ROASTERY".equals(p1.name())) {
+            throw new AssertionError("Template 1 failed: " + p1);
+        }
+        // 2. VPA debit -> VPA (lowercased prefix before @)
+        var p2 = VendorExtractor.extract("Rs. 320.00 debited from a/c **1234 on 24-11-26 to VPA Bakery.Shop@okaxis (UPI Ref No 123456789012)");
+        if (p2.kind() != VendorExtractor.Kind.VPA || !"bakery.shop".equals(p2.name())) {
+            throw new AssertionError("Template 2 failed: " + p2);
+        }
+        // 3. Account-to-account -> ACCOUNT_ONLY
+        var p3 = VendorExtractor.extract("Rs. 5000.00 debited from HDFC Bank A/c **1234 on 24-11-26 to A/c **5678 (UPI Ref 123456789012)");
+        if (p3.kind() != VendorExtractor.Kind.ACCOUNT_ONLY) {
+            throw new AssertionError("Template 3 failed: " + p3);
+        }
+        // 4. Kotak UPI -> VPA
+        var p4 = VendorExtractor.extract("Sent Rs.210.00 from Kotak Bank AC X1234 to cornercafe@ybl on 24-11-26. UPI Ref 123456789012.");
+        if (p4.kind() != VendorExtractor.Kind.VPA || !"cornercafe".equals(p4.name())) {
+            throw new AssertionError("Template 4 failed: " + p4);
+        }
+        // 5. Card bill payment -> CARD_PAYMENT
+        var p5a = VendorExtractor.extract("Paid Rs. 10000.00 For: Credit Card payment From HDFC Bank A/c XX1234.");
+        var p5b = VendorExtractor.extract("DEAR HDFCBANK CARDMEMBER, PAYMENT OF Rs. 55161.00 RECEIVED TOWARDS YOUR CREDIT CARD ENDING WITH 9084 ON 30-11-2026.");
+        if (p5a.kind() != VendorExtractor.Kind.CARD_PAYMENT || p5b.kind() != VendorExtractor.Kind.CARD_PAYMENT) {
+            throw new AssertionError("Template 5 failed: " + p5a + " / " + p5b);
+        }
+        // 6. ATM withdrawal -> ATM
+        var p6 = VendorExtractor.extract("Withdrawn Rs.2000 From HDFC Bank Card x1234 At NORTH PLAZA ATM On 24-11-26.");
+        if (p6.kind() != VendorExtractor.Kind.ATM || !p6.name().startsWith("ATM: NORTH PLAZA")) {
+            throw new AssertionError("Template 6 failed: " + p6);
+        }
+        // 7. Mandate -> NAME
+        var p7 = VendorExtractor.extract("INR 2500.00 debited to HDFC Bank A/C No XX1234 towards ACME HOUSING FINANCE / 987654 with UMRN HDFC00001234.");
+        if (p7.kind() != VendorExtractor.Kind.NAME || !"ACME HOUSING FINANCE".equals(p7.name())) {
+            throw new AssertionError("Template 7 failed: " + p7);
+        }
+        // 8. Card mandate -> NAME
+        var p8 = VendorExtractor.extract("INR 499.00 will be debited on 01/12/26 from HDFC Bank Card 1234 for STREAMING PLUS | ID:SUB12345");
+        if (p8.kind() != VendorExtractor.Kind.NAME || !"STREAMING PLUS".equals(p8.name())) {
+            throw new AssertionError("Template 8 failed: " + p8);
+        }
+        // 9. Card spend -> NAME (strip leading dots)
+        var p9 = VendorExtractor.extract("Rs. 640.00 spent on HDFC Card XX9084 at ..FRESH GROCERIES on 24-11-26.");
+        if (p9.kind() != VendorExtractor.Kind.NAME || !"FRESH GROCERIES".equals(p9.name())) {
+            throw new AssertionError("Template 9 failed: " + p9);
         }
     }
 
