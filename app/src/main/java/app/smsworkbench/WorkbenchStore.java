@@ -239,10 +239,104 @@ final class WorkbenchStore {
     }
 
     private static WorkbenchData cached;
+    private static final int PAGE_CACHE_MAX = 12;
+    private static final LinkedHashMap<String, List<Ledger.Message>> pageCache =
+        new LinkedHashMap<>(16, 0.75f, true) {
+            @Override protected boolean removeEldestEntry(Map.Entry<String, List<Ledger.Message>> eldest) {
+                return size() > PAGE_CACHE_MAX;
+            }
+        };
 
     static void clearCacheForBenchmark() {
         synchronized (LOCK) {
             cached = null;
+            pageCache.clear();
+        }
+    }
+
+    static void clearPageCache() {
+        synchronized (LOCK) {
+            pageCache.clear();
+        }
+    }
+
+    boolean hasTransactionIndex() {
+        return db.parts().transactionCount() > 0;
+    }
+
+    List<Ledger.Message> readMessagePage(int offset, int limit) throws Exception {
+        return readPaged("all:" + offset + ":" + limit, () -> db.parts().pagedFingerprints(limit, offset), offset, limit, false);
+    }
+
+    List<Ledger.Message> readFinancialPage(int offset, int limit) throws Exception {
+        return readPaged("fin:" + offset + ":" + limit, () -> db.parts().pagedFinancialFingerprints(limit, offset), offset, limit, true);
+    }
+
+    List<Ledger.Message> readCategoryPage(String category, long start, long end, int offset, int limit) throws Exception {
+        String key = "cat:" + category + ":" + start + ":" + end + ":" + offset + ":" + limit;
+        return readPaged(key, () -> db.parts().pagedCategoryFingerprints(category, start, end, limit, offset), offset, limit, true);
+    }
+
+    List<Ledger.Message> searchMessagesPage(String query, int offset, int limit) throws Exception {
+        String pattern = "%" + query.trim() + "%";
+        String key = "search:" + pattern + ":" + offset + ":" + limit;
+        return readPaged(key, () -> db.parts().searchFingerprints(pattern, limit, offset), offset, limit, false);
+    }
+
+    private interface FingerprintQuery { List<String> run(); }
+
+    private List<Ledger.Message> readPaged(String cacheKey, FingerprintQuery query, int offset, int limit, boolean financialOnly) throws Exception {
+        synchronized (LOCK) {
+            var hit = pageCache.get(cacheKey);
+            if (hit != null) return hit;
+            if (cached != null) {
+                var sorted = new ArrayList<Ledger.Message>(cached.inbox().messages().size());
+                for (var m : cached.inbox().messages()) {
+                    if (!financialOnly || ParsedSmsIndex.isFinancial(m)) sorted.add(m);
+                }
+                sorted.sort(Comparator.comparingLong((Ledger.Message m) -> m.date).reversed().thenComparing(Ledger.Message::fingerprint));
+                int from = Math.min(offset, sorted.size());
+                int to = Math.min(offset + limit, sorted.size());
+                var slice = Collections.unmodifiableList(new ArrayList<>(sorted.subList(from, to)));
+                pageCache.put(cacheKey, slice);
+                return slice;
+            }
+            if (db.parts().transactionCount() == 0) {
+                var full = readLocked();
+                var sorted = new ArrayList<Ledger.Message>(full.inbox().messages().size());
+                for (var m : full.inbox().messages()) {
+                    if (!financialOnly || ParsedSmsIndex.isFinancial(m)) sorted.add(m);
+                }
+                sorted.sort(Comparator.comparingLong((Ledger.Message m) -> m.date).reversed().thenComparing(Ledger.Message::fingerprint));
+                int from = Math.min(offset, sorted.size());
+                int to = Math.min(offset + limit, sorted.size());
+                var slice = Collections.unmodifiableList(new ArrayList<>(sorted.subList(from, to)));
+                pageCache.put(cacheKey, slice);
+                return slice;
+            }
+            var fps = query.run();
+            if (fps.isEmpty()) {
+                pageCache.put(cacheKey, Collections.emptyList());
+                return Collections.emptyList();
+            }
+            var owners = new ArrayList<String>(fps.size());
+            for (String fp : fps) owners.add("sms:" + fp);
+            var parts = db.parts().readBatch(owners);
+            var byOwner = new HashMap<String, ByteArrayOutputStream>(fps.size() * 2);
+            for (var p : parts) {
+                byOwner.computeIfAbsent(p.owner, k -> new ByteArrayOutputStream()).write(p.payload);
+            }
+            var result = new ArrayList<Ledger.Message>(fps.size());
+            for (String fp : fps) {
+                var bos = byOwner.get("sms:" + fp);
+                if (bos == null) continue;
+                byte[] clear = WorkbenchDatabase.decodePayload(bos.toByteArray());
+                var msgs = Archive.decodeRows(clear).messages();
+                if (!msgs.isEmpty()) result.add(msgs.get(0));
+            }
+            var immutable = Collections.unmodifiableList(result);
+            pageCache.put(cacheKey, immutable);
+            return immutable;
         }
     }
 
@@ -726,6 +820,7 @@ final class WorkbenchStore {
         });
         bumpRevisions(previous.inbox() != data.inbox());
         cached = data;
+        pageCache.clear();
         SpendingWidget.refresh(context);
         return data;
     }

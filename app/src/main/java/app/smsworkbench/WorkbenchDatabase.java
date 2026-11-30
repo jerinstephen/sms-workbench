@@ -88,6 +88,17 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
         @Query("SELECT * FROM home_summary WHERE id = 1") HomeSummaryRow homeSummary();
         @Insert(onConflict = OnConflictStrategy.REPLACE) void saveHomeSummary(HomeSummaryRow row);
         @Query("DELETE FROM home_summary") void clearHomeSummary();
+        @Query("SELECT COUNT(*) FROM transactions") int transactionCount();
+        @Query("SELECT fingerprint FROM transactions ORDER BY timestamp DESC, fingerprint ASC LIMIT :limit OFFSET :offset")
+        List<String> pagedFingerprints(int limit, int offset);
+        @Query("SELECT fingerprint FROM transactions WHERE is_financial = 1 ORDER BY timestamp DESC, fingerprint ASC LIMIT :limit OFFSET :offset")
+        List<String> pagedFinancialFingerprints(int limit, int offset);
+        @Query("SELECT fingerprint FROM transactions WHERE is_financial = 1 AND category = :category AND timestamp >= :start AND timestamp < :end ORDER BY timestamp DESC, fingerprint ASC LIMIT :limit OFFSET :offset")
+        List<String> pagedCategoryFingerprints(String category, long start, long end, int limit, int offset);
+        @Query("SELECT fingerprint FROM transactions WHERE (merchant LIKE :pattern OR bank LIKE :pattern OR category LIKE :pattern) ORDER BY timestamp DESC, fingerprint ASC LIMIT :limit OFFSET :offset")
+        List<String> searchFingerprints(String pattern, int limit, int offset);
+        @Query("SELECT * FROM parts WHERE owner IN (:owners) ORDER BY owner, part")
+        List<Part> readBatch(List<String> owners);
     }
 
     public static class MerchantSum {

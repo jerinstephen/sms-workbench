@@ -113,7 +113,12 @@ public final class MainActivity extends GateActivity {
     private YearMonth month = YearMonth.now();
     private static final int RECENT_MESSAGES = 5;
     private static final int OLDER_PAGE = 35;
+    private static final int PAGE_SIZE = 40;
     private int visible = RECENT_MESSAGES;
+    private final List<Ledger.Message> pagedMessages = new ArrayList<>();
+    private int pagedOffset;
+    private boolean pagedHasMore;
+    private boolean loadingPage;
     private LinearLayout inboxRows;
     private TextView inboxCount;
     private boolean watchingSms;
@@ -624,12 +629,42 @@ public final class MainActivity extends GateActivity {
         }
         page = destination;
         visible = RECENT_MESSAGES;
-        if (!"Home".equals(destination) && !"Settings".equals(destination) && !"Appearance".equals(destination)
+        if (("Inbox".equals(destination) || "Offers".equals(destination))
+                && !archiveReady && !demo && store != null) {
+            if (pagedMessages.isEmpty()) loadInboxPage(true);
+        } else if (!"Home".equals(destination) && !"Settings".equals(destination) && !"Appearance".equals(destination)
+                && !"Inbox".equals(destination) && !"Offers".equals(destination)
                 && !archiveReady && !demo && store != null) {
             loadFullInboxAsync(android.os.SystemClock.elapsedRealtime(), summaryReady);
         }
         render();
         scheduleRecentSms();
+    }
+
+    private void loadInboxPage(boolean reset) {
+        if (loadingPage || store == null || demo) return;
+        loadingPage = true;
+        final int offset = reset ? 0 : pagedOffset;
+        worker.execute(() -> {
+            try {
+                var pageRows = store.readMessagePage(offset, PAGE_SIZE);
+                runOnUiThread(() -> {
+                    loadingPage = false;
+                    if (isDestroyed()) return;
+                    if (reset) {
+                        pagedMessages.clear();
+                        pagedOffset = 0;
+                    }
+                    pagedMessages.addAll(pageRows);
+                    pagedOffset += pageRows.size();
+                    pagedHasMore = pageRows.size() == PAGE_SIZE;
+                    if (inboxRows != null) showRows(inboxRows);
+                    else if ("Inbox".equals(page) || "Offers".equals(page)) render();
+                });
+            } catch (Exception ignored) {
+                runOnUiThread(() -> loadingPage = false);
+            }
+        });
     }
 
     private void openTrips() {
@@ -680,12 +715,12 @@ public final class MainActivity extends GateActivity {
     }
 
     private void inbox() {
-        if (!archiveReady) {
+        if (!archiveReady && pagedMessages.isEmpty()) {
             var loading = card(content, SURFACE);
             text(loading, "Opening your inbox…", 16, MUTED, false);
             return;
         }
-        if (messages.isEmpty()) {
+        if ((archiveReady ? messages : pagedMessages).isEmpty()) {
             var welcome = card(content, DEEP);
             text(welcome, BuildConfig.FINANCE_ONLY ? "Import bank alerts" : "Organize your texts", 24, Color.WHITE, true);
             text(welcome, BuildConfig.FINANCE_ONLY ? "Import supported bank alerts for spending and balances." :
@@ -823,7 +858,8 @@ public final class MainActivity extends GateActivity {
         boolean conversations = !offersPage() && grouped && thread == null;
         boolean labelFilter = Arrays.asList(Ledger.LABELS).contains(filter);
         var hiddenSenders = new HashMap<String, Boolean>();
-        for (var item : messages) {
+        var source = archiveReady ? messages : pagedMessages;
+        for (var item : source) {
             if (thread == null && offersPage() != "Promotions".equals(Ledger.label(item))) continue;
             if (thread != null && !thread.equals(senderKeys.computeIfAbsent(item.sender, this::conversationKey))) continue;
             if (!inboxFilter.matches(item, zone, inboxFilter.sender().isEmpty() ? "" : sender(item))) continue;
@@ -930,7 +966,16 @@ public final class MainActivity extends GateActivity {
             name.setOnLongClickListener(view -> entry.performLongClick());
         }
         if (matching.size() > visible) {
-            button(rows, "Load older messages", () -> { visible += OLDER_PAGE; showRows(rows); });
+            button(rows, "Load older messages", () -> {
+                visible += OLDER_PAGE;
+                if (!archiveReady && visible > pagedMessages.size() && pagedHasMore) loadInboxPage(false);
+                else showRows(rows);
+            });
+        } else if (!archiveReady && pagedHasMore) {
+            button(rows, "Load older messages", () -> {
+                visible += OLDER_PAGE;
+                loadInboxPage(false);
+            });
         }
         if (matching.isEmpty()) emptyResults(rows, "No matching messages");
     }

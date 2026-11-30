@@ -25,3 +25,11 @@ All benchmarks use synthetic inboxes (2,000 / 10,000 / 50,000 messages with fict
 | 2,000 | 361 | 243 | 147 | 390 | Skipped (summary hit) | Skipped | 53.7 | 124 |
 | 10,000 | 536 | 365 | 252 | 617 | Skipped (summary hit) | Skipped | 51.8 | 114 |
 | 50,000 | 346 | 238 | 173 | 411 | Skipped (summary hit) | Skipped | 53.4 | 111 |
+
+## Step 2 — Lazy Paged Message Loading & LRU Page Cache
+
+| Messages | `am start -W` Cold (ms) | Process -> First Frame (ms) | First Frame -> Home (ms) | Process -> Home (ms) | `WorkbenchStore.read()` | `InboxData` Total | Peak PSS (MB) | Repeat Launch (ms) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2,000 | 391 | 242 | 156 | 398 | Skipped (summary hit) | Skipped | 53.5 | 74 |
+| 10,000 | 363 | 262 | 158 | 420 | Skipped (summary hit) | Skipped | 53.2 | 100 |
+| 50,000 | 360 | 239 | 187 | 426 | Skipped (summary hit) | Skipped | 53.6 | 75 |
