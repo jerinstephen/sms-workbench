@@ -32,6 +32,7 @@ public final class CoreCheck {
 
     public static void main(String[] args) throws Exception {
         forecastChecks();
+        cardBillPaymentChecks();
         checkDailyWidget();
         checkCardWidget();
         checkWidgetInsights();
@@ -969,6 +970,48 @@ public final class CoreCheck {
         if (history.latest().received() != newReport.date
                 || history.estimate().amount().compareTo(new BigDecimal("10129.85")) != 0 || history.estimate().movements() != 2)
             throw new AssertionError("New bank balance must absorb prior movements and exclude old delayed alerts: " + history);
+    }
+
+    private static void cardBillPaymentChecks() {
+        var india = ZoneId.of("Asia/Kolkata");
+        long ts = Instant.parse("2026-11-30T08:00:00Z").toEpochMilli();
+        var cardPay = new Ledger.Message("HDFCBK",
+            "DEAR HDFCBANK CARDMEMBER, PAYMENT OF Rs. 55161.00 RECEIVED TOWARDS YOUR CREDIT CARD ENDING WITH 9084 ON 30-11-2026.YOUR AVAILABLE LIMIT IS RS. 711999.77",
+            ts, 1, false);
+        var bankPay = new Ledger.Message("HDFCBK",
+            "Rs. 55161.00 debited from a/c XX1234 towards credit card XX9084.",
+            ts - 60_000L, 1, false);
+        var cardPurchase = new Ledger.Message("HDFCBK",
+            "Rs. 1250.00 spent on HDFC Credit Card XX9084 at SWIGGY.",
+            ts - 120_000L, 1, false);
+
+        if (cardPay.transaction() == null || cardPay.transaction().kind != FinanceSms.Kind.TRANSFER
+                || !FinanceSms.cardPayment(cardPay.body) || Ledger.expense(cardPay) != null
+                || !"Payments".equals(Ledger.category(cardPay))
+                || !"9084".equals(TransactionParties.cardSuffix(cardPay.body))
+                || CardAccounts.availableLimit(cardPay.body).compareTo(new BigDecimal("711999.77")) != 0
+                || CategoryReview.eligible(cardPay)) {
+            throw new AssertionError("Card payment SMS must classify as non-expense card repayment");
+        }
+        if (bankPay.transaction() == null || bankPay.transaction().kind != FinanceSms.Kind.TRANSFER
+                || !FinanceSms.cardPayment(bankPay.body) || Ledger.expense(bankPay) != null
+                || !"Payments".equals(Ledger.category(bankPay)) || CategoryReview.eligible(bankPay)) {
+            throw new AssertionError("Bank debit paying credit card must classify as non-expense card repayment");
+        }
+        if (cardPurchase.transaction() == null || cardPurchase.transaction().kind != FinanceSms.Kind.EXPENSE
+                || Ledger.expense(cardPurchase).compareTo(new BigDecimal("1250.00")) != 0) {
+            throw new AssertionError("Real card purchase must remain an expense");
+        }
+        var batch = new ReviewBatch(List.of(cardPay, bankPay, cardPurchase), DailyLedger.EMPTY, FinanceAdjustments.EMPTY);
+        if (!batch.pending.isEmpty() || ReviewBatch.uncategorizedTotal(batch.pending, DailyLedger.EMPTY, FinanceAdjustments.EMPTY).signum() != 0) {
+            throw new AssertionError("Card repayments must not enter uncategorized review queue");
+        }
+        var reviewMatches = SpendingReview.scan(List.of(cardPay, bankPay, cardPurchase), YearMonth.of(2026, 11), india);
+        for (var m : reviewMatches) {
+            if ("Category".equals(m.type()) && (m.first() == cardPay || m.first() == bankPay)) {
+                throw new AssertionError("Card repayments must not trigger Category review match");
+            }
+        }
     }
 
     private static Ledger.Message bankAlert(String body, String utcTime) {

@@ -161,7 +161,7 @@ public final class AwarenessCheck {
         var cards = CardAccounts.index(List.of(hdfcStatement, hdfcCcPay), ZoneId.systemDefault(), FinanceAdjustments.EMPTY);
         assert cards.size() == 1 && "9084".equals(cards.get(0).id().lastFour()) : "Expected card 9084";
         var middayDate = Instant.ofEpochMilli(midday).atZone(ZoneId.systemDefault()).toLocalDate();
-        var summary = CardBillingSummary.from(cards.get(0), middayDate, ZoneId.systemDefault(), false, 15, 5, "");
+        var summary = CardBillingSummary.from(cards.get(0), middayDate, ZoneId.systemDefault(), true, 15, 5, "");
         assert summary.paid().compareTo(new BigDecimal("55161.00")) == 0 : "Expected paid 55161.00, got " + summary.paid();
         assert summary.remaining().compareTo(new BigDecimal("4839.00")) == 0 : "Expected remaining 4839.00, got " + summary.remaining();
         var banks = BankBalances.history(List.of(bankOpen, bankCcPay), ZoneId.systemDefault());

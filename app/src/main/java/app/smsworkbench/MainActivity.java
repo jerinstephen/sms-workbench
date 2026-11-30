@@ -2179,8 +2179,12 @@ public final class MainActivity extends GateActivity {
         if (cardAccount.statement() != null) {
             var bill = cardAccount.statement();
             cardBalance(account, CardAccounts.isBillOffer(bill.source().body) ? "EMI Offer · Quoted Bill Amount" : "Card Statement · Billed Amount", bill);
-            financeRow(account, "Paid Since Statement", "Detected card repayments", money(billing.paid()));
-            financeRow(account, "Estimated Bill Remaining", "After detected repayments", money(billing.remaining()));
+            BigDecimal paidSince = billing.paid() != null ? billing.paid()
+                : CardAccounts.paymentsSince(cardAccount, Instant.ofEpochMilli(bill.source().date).atZone(zone).toLocalDate(), LocalDate.now(zone), zone);
+            BigDecimal estRemaining = billing.paid() != null ? billing.remaining()
+                : bill.amount().subtract(paidSince).max(BigDecimal.ZERO);
+            financeRow(account, "Paid Since Statement", "Detected card repayments", money(paidSince));
+            financeRow(account, "Estimated Bill Remaining", "After detected repayments", money(estRemaining));
             if (configured) {
                 text(account, "Bill Due · Scheduled " + billing.paymentDue(), 13, MUTED, false);
             }
@@ -2904,7 +2908,8 @@ public final class MainActivity extends GateActivity {
         String party = credit ? parties.from() : expense ? parties.to() : "";
         var summary = screen.card(body, palette.hero());
         String kindLabel = transaction.kind.label;
-        if (FinanceSms.cardPayment(message.body) && transaction.kind == FinanceSms.Kind.TRANSFER) kindLabel = "Card repayment";
+        boolean isCardBillPayment = FinanceSms.cardPayment(message.body) && transaction.kind == FinanceSms.Kind.TRANSFER;
+        if (isCardBillPayment) kindLabel = "Card Bill Payment";
         else if (CardAccounts.isCreditCard(message.body)) {
             if (expense) kindLabel = "Card purchase";
             else if (transaction.kind == FinanceSms.Kind.BILL) kindLabel = "Card bill";
@@ -2934,6 +2939,17 @@ public final class MainActivity extends GateActivity {
             String category = daily.category(message);
             screen.text(details, "Category · " + daily.displayName(category.isEmpty() ? Ledger.category(message) : category),
                 14, palette.muted(), false);
+        }
+        if (isCardBillPayment) {
+            String suffix = TransactionParties.cardSuffix(message.body);
+            if (!suffix.isEmpty()) screen.text(details, "Card · •••• " + suffix, 15, palette.ink(), true);
+            var avlLimit = CardAccounts.availableLimit(message.body);
+            if (avlLimit != null) {
+                screen.gap(details, 4);
+                screen.text(details, "Available Limit · " + money(avlLimit), 14, palette.muted(), false);
+            }
+            screen.gap(details, 6);
+            screen.text(details, "This is a payment to your credit card, so it is not counted as spending.", 14, palette.muted(), false);
         }
         if (amount.compareTo(transaction.amount) != 0) {
             screen.gap(details, 6);
@@ -4381,6 +4397,36 @@ public final class MainActivity extends GateActivity {
     }
 
     private void editCategory(Ledger.Message message, Runnable returnToList) {
+        var tx = message.transaction();
+        if (tx != null && tx.kind == FinanceSms.Kind.TRANSFER && FinanceSms.cardPayment(message.body)) {
+            var scroll = new ScrollView(this);
+            var box = column();
+            box.setPadding(dp(20), dp(12), dp(20), dp(12));
+            scroll.addView(box);
+            String suffix = TransactionParties.cardSuffix(message.body);
+            text(box, suffix.isEmpty() ? "Card Bill Payment" : "Card Bill Payment · •••• " + suffix, 16, INK, true);
+            text(box, money(tx.amount) + "  ·  " + MESSAGE_DATE.format(Instant.ofEpochMilli(message.date).atZone(zone)), 14, MUTED, false);
+            var avlLimit = CardAccounts.availableLimit(message.body);
+            if (avlLimit != null) text(box, "Available Limit · " + money(avlLimit), 14, MUTED, false);
+            text(box, "This is a payment to your credit card, so it is not counted as spending.", 14, INK, false);
+            var rawSms = text(box, message.body, 14, MUTED, false);
+            rawSms.setTextIsSelectable(true);
+            rawSms.setVisibility(View.GONE);
+            var showSms = button(box, "Show Original SMS", () -> {});
+            showSms.setOnClickListener(clicked -> {
+                boolean shown = rawSms.getVisibility() == View.VISIBLE;
+                rawSms.setVisibility(shown ? View.GONE : View.VISIBLE);
+                showSms.setText(shown ? "Show Original SMS" : "Hide Original SMS");
+            });
+            new AlertDialog.Builder(dialogContext())
+                .setTitle("Card Bill Payment")
+                .setView(scroll)
+                .setNegativeButton(returnToList == null ? "Close" : "Back", (dialog, choice) -> {
+                    if (returnToList != null) returnToList.run();
+                })
+                .show();
+            return;
+        }
         if (message.hasSplit()) {
             new AlertDialog.Builder(dialogContext()).setTitle("Edit split expense")
                 .setItems(new String[]{"Category split", "People split and repayments", "View spend location on map"}, (view, which) -> {

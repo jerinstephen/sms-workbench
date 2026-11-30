@@ -122,6 +122,8 @@ final class Ledger {
     private static String classifyCategory(Message message) {
         if (message.categoryOverride != null) return message.categoryOverride;
         if (message.toll) return "Transport";
+        var tx = message.transaction();
+        if (tx != null && tx.kind == FinanceSms.Kind.TRANSFER && FinanceSms.cardPayment(message.body)) return "Payments";
         String body = message.body.toLowerCase(Locale.ROOT);
         for (int index = 0; index < CATEGORY_RULES.length; index++) {
             if (CATEGORY_RULES[index].matcher(body).find()) return index == CATEGORY_RULES.length - 1 ? "Payments" : CATEGORIES[index];

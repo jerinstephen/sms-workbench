@@ -19,6 +19,12 @@ final class CardAccounts {
         return CREDIT_CARD.matcher(body).find() && BILL_OFFER.matcher(body).find();
     }
 
+    static BigDecimal availableLimit(String body) {
+        if (body == null) return null;
+        var m = AVAILABLE.matcher(body);
+        return m.find() ? new BigDecimal(m.group(1).replace(",", "")) : null;
+    }
+
     record Cycle(LocalDate start, LocalDate end, LocalDate due) {}
     static Cycle cycle(LocalDate today, int closeDay, int dueDay) {
         YearMonth month = YearMonth.from(today);
