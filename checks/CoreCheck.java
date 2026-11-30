@@ -981,7 +981,7 @@ public final class CoreCheck {
         var india = ZoneId.of("Asia/Kolkata");
         long ts = Instant.parse("2026-11-30T08:00:00Z").toEpochMilli();
         var cardPay = new Ledger.Message("HDFCBK",
-            "DEAR HDFCBANK CARDMEMBER, PAYMENT OF Rs. 55161.00 RECEIVED TOWARDS YOUR CREDIT CARD ENDING WITH 9084 ON 30-11-2026.YOUR AVAILABLE LIMIT IS RS. 711999.77",
+            "DEAR HDFCBANK CARDMEMBER, PAYMENT OF Rs. 55161.00 RECEIVED TOWARDS YOUR CREDIT CARD ENDING WITH 9084 ON 30-11-2026. YOUR AVAILABLE LIMIT IS RS. 711999.77",
             ts, 1, false);
         var bankPay = new Ledger.Message("HDFCBK",
             "Rs. 55161.00 debited from a/c XX1234 towards credit card XX9084.",
@@ -1008,8 +1008,14 @@ public final class CoreCheck {
             throw new AssertionError("Real card purchase must remain an expense");
         }
         var batch = new ReviewBatch(List.of(cardPay, bankPay, cardPurchase), DailyLedger.EMPTY, FinanceAdjustments.EMPTY);
-        if (!batch.pending.isEmpty() || ReviewBatch.uncategorizedTotal(batch.pending, DailyLedger.EMPTY, FinanceAdjustments.EMPTY).signum() != 0) {
+        if (!batch.pending.isEmpty() || !batch.groups(DailyLedger.EMPTY, FinanceAdjustments.EMPTY).isEmpty()
+                || ReviewBatch.uncategorizedTotal(batch.pending, DailyLedger.EMPTY, FinanceAdjustments.EMPTY).signum() != 0) {
             throw new AssertionError("Card repayments must not enter uncategorized review queue");
+        }
+        var analytics = MonthAnalytics.index(List.of(cardPay, bankPay), india).get(YearMonth.of(2026, 11));
+        if (analytics != null && analytics.total.expenses.signum() != 0
+                || !"Card Bill Payment".equals(VendorExtractor.extract(cardPay.body).name())) {
+            throw new AssertionError("Card repayments must be excluded from MonthAnalytics expenses and labeled Card Bill Payment");
         }
         var reviewMatches = SpendingReview.scan(List.of(cardPay, bankPay, cardPurchase), YearMonth.of(2026, 11), india);
         for (var m : reviewMatches) {
