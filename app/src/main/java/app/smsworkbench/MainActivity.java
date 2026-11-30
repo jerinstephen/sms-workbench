@@ -59,7 +59,6 @@ public final class MainActivity extends GateActivity {
     private static final int OTP_SMS = 17;
     private static final int OTP_NOTIFICATIONS = 18;
     private static final int BACKUP_FOLDER = 19;
-    private static final String CHATGPT_PACKAGE = "com.openai.chatgpt";
     private int PAPER;
     private int OUTLINE;
     private int INK;
@@ -87,8 +86,6 @@ public final class MainActivity extends GateActivity {
     private boolean reloadAfterTrips;
     private long beforeTrips;
     private long inboxBeforeTrips;
-    private ModelSettings models;
-    DirectModelSettings directModels;
     private String threadSender;
     private String phoneRegion;
     private boolean grouped;
@@ -149,8 +146,6 @@ public final class MainActivity extends GateActivity {
         }
         rules = new InboxRules(this);
         applyScreenshotPreference();
-        models = new ModelSettings(this);
-        directModels = new DirectModelSettings(this);
         phoneRegion = ContactNames.region(this);
         registerShortcuts();
         render();
@@ -2758,14 +2753,8 @@ public final class MainActivity extends GateActivity {
         categoryChart(snapshot);
         var report = card(content, SURFACE);
         text(report, "Expense report", 19, INK, true);
-        text(report, "View the numbers on your phone or share totals and counts with ChatGPT.", 14, MUTED, false);
-        String prompt = snapshot.prompt();
+        text(report, "View your monthly spending totals and category counts on your phone.", 14, MUTED, false);
         button(report, "View monthly statistics", () -> monthlyStatistics(snapshot));
-        control(report, "Open in ChatGPT", !models.preferServer(), "normal", () -> new AlertDialog.Builder(dialogContext())
-            .setTitle("Review spending summary").setMessage(prompt).setNegativeButton("Cancel", null)
-            .setNeutralButton("Copy", (dialog, which) -> { copySummary(prompt); toast("Summary copied."); })
-            .setPositiveButton("Open ChatGPT", (dialog, which) -> openChatGpt(prompt)).show());
-        control(report, "Generate report in app", models.preferServer(), "normal", () -> configureReport(snapshot));
         spendingCharts(selected);
         financialActivity();
     }
@@ -3167,30 +3156,6 @@ public final class MainActivity extends GateActivity {
         });
     }
 
-    private void openChatGpt(String prompt) {
-        var toApp = new Intent(Intent.ACTION_SEND).setType("text/plain")
-            .setPackage(CHATGPT_PACKAGE).putExtra(Intent.EXTRA_TEXT, prompt);
-        try {
-            startActivity(toApp);
-            return;
-        } catch (ActivityNotFoundException ignored) {
-            // Some ChatGPT versions expose a launcher without a text share target.
-        }
-        Intent launch = getPackageManager().getLaunchIntentForPackage(CHATGPT_PACKAGE);
-        if (launch == null) launch = new Intent(Intent.ACTION_VIEW, Uri.parse("https://chatgpt.com/"));
-        copySummary(prompt);
-        try {
-            startActivity(launch);
-            toast("Summary copied. Paste it into ChatGPT.");
-        } catch (ActivityNotFoundException ignored) {
-            toast("Summary copied. Open ChatGPT and paste it.");
-        }
-    }
-
-    private void copySummary(String prompt) {
-        SensitiveClipboard.copy(this, "Spending summary", prompt);
-    }
-
     private void copyOtp(String code) {
         SensitiveClipboard.copy(this, "Verification code", code);
         if (android.os.Build.VERSION.SDK_INT < 33) toast("OTP copied");
@@ -3481,54 +3446,6 @@ public final class MainActivity extends GateActivity {
                     });
                 });
             });
-        settingsSwitchRow(mindfulGroup, R.drawable.nav_spending, "AI Categorization Fallback",
-            "Optional: send only merchant name and amount range for low-confidence items.",
-            mindfulness.feature("auto_ai_fallback", false),
-            (v, enabled) -> {
-                if (!enabled) {
-                    mindfulness.feature("auto_ai_fallback", false);
-                    return;
-                }
-                new AlertDialog.Builder(dialogContext())
-                    .setTitle("Enable AI Categorization Fallback?")
-                    .setMessage("Only low-confidence items will be sent to your configured model server, sharing only merchant name and amount range (never raw SMS).")
-                    .setNegativeButton("Cancel", (d, w) -> { mindfulness.feature("auto_ai_fallback", false); render(); })
-                    .setPositiveButton("Allow", (d, w) -> mindfulness.feature("auto_ai_fallback", true))
-                    .show();
-            });
-        settingsSwitchRow(mindfulGroup, R.drawable.nav_spending, "AI Vendor Categorization",
-            "Optional: send only vendor or sender names directly to OpenAI using your own API key.",
-            directModels.enabled(),
-            (v, enabled) -> {
-                if (!enabled) {
-                    directModels.setEnabled(false);
-                    render();
-                    return;
-                }
-                if (directModels.consentAccepted()) {
-                    directModels.setEnabled(true);
-                    render();
-                    if (!directModels.configured()) configureDirectModel();
-                    return;
-                }
-                new AlertDialog.Builder(dialogContext())
-                    .setTitle("Enable AI Vendor Categorization?")
-                    .setMessage("Only vendor or sender names (for example \"Swiggy\", \"JX-HDFCBK-S\") and your category names are sent directly to OpenAI. Never amounts, account or card numbers, balances, UPI IDs, references, dates, or message bodies.")
-                    .setNegativeButton("Cancel", (d, w) -> { directModels.setEnabled(false); render(); })
-                    .setPositiveButton("Allow", (d, w) -> {
-                        directModels.acceptConsent();
-                        directModels.setEnabled(true);
-                        render();
-                        if (!directModels.configured()) configureDirectModel();
-                    })
-                    .show();
-            });
-        if (directModels.enabled()) {
-            settingsRow(mindfulGroup, R.drawable.nav_settings, "OpenAI Key & Model",
-                directModels.configured() ? "Model: " + directModels.model() + " · Key saved encrypted."
-                    : "Enter your OpenAI API key and model name.",
-                this::configureDirectModel);
-        }
         settingsSwitchRow(mindfulGroup, R.drawable.nav_inbox, "Learn Repeated Categories",
             "Offer to remember merchant category rules automatically.", mindfulness.feature("learn", true),
             (v, enabled) -> mindfulness.feature("learn", enabled));
@@ -3584,26 +3501,6 @@ public final class MainActivity extends GateActivity {
 
         var advancedGroup = card(content, SURFACE);
         text(advancedGroup, "Advanced", 16, MINT_INK, true);
-        settingsRow(advancedGroup, R.drawable.nav_spending, "ChatGPT & Model Server",
-            models.preferServer() ? "Default: Model Server" : "Default: ChatGPT App",
-            () -> modelConfiguration(null));
-        if (models.configured()) {
-            settingsRow(advancedGroup, R.drawable.nav_settings,
-                models.preferServer() ? "Use ChatGPT App by Default" : "Use Model Server by Default",
-                "Saved server · " + java.net.URI.create(models.baseUrl()).getHost(), () -> {
-                    if (busy) return;
-                    models.chooseServer(!models.preferServer());
-                    render();
-                });
-            settingsRow(advancedGroup, R.drawable.nav_settings, "Remove Model Server",
-                "Clear saved server URL and access token.", () -> new AlertDialog.Builder(dialogContext()).setTitle("Remove Model Server?")
-                    .setMessage("This clears the saved server and access token from Workbench.")
-                    .setNegativeButton("Cancel", null).setPositiveButton("Remove", (dialog, which) -> {
-                        if (busy) return;
-                        models.clear();
-                        render();
-                    }).show());
-        }
         if (!BuildConfig.FINANCE_ONLY) {
             settingsRow(advancedGroup, R.drawable.nav_home, "Buy Me a Coffee",
                 "Support independent SMS Workbench development.", this::openCoffee);
@@ -3680,141 +3577,6 @@ public final class MainActivity extends GateActivity {
         } catch (PackageManager.NameNotFoundException error) {
             return "Version unavailable";
         }
-    }
-
-    private void configureDirectModel() {
-        var fields = column();
-        fields.setPadding(dp(20), dp(8), dp(20), 0);
-        var keyField = secret(directModels.configured() ? "OpenAI API Key (saved; leave blank to keep)" : "OpenAI API Key");
-        keyField.setSingleLine();
-        keyField.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-        fields.addView(keyField);
-
-        var modelField = new EditText(this);
-        modelField.setSingleLine();
-        modelField.setHint("Enter OpenAI model name");
-        modelField.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
-        modelField.setText(directModels.model());
-        fields.addView(modelField);
-
-        text(fields, "Your API key is encrypted on this device with Android Keystore and never included in backups or exports.",
-            13, MUTED, false);
-
-        var statusText = text(fields, "", 13, MUTED, false);
-        statusText.setVisibility(View.GONE);
-
-        var actions = new LinearLayout(this);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
-        fields.addView(actions);
-        var testBtn = button(actions, "Test Connection", () -> {});
-        testBtn.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-        var removeBtn = button(actions, "Remove Key and Data", () -> {});
-        var remLp = new LinearLayout.LayoutParams(0, -2, 1);
-        remLp.setMarginStart(dp(8));
-        removeBtn.setLayoutParams(remLp);
-
-        var dialog = new AlertDialog.Builder(dialogContext())
-            .setTitle("AI Vendor Categorization")
-            .setView(fields)
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Save", null)
-            .show();
-
-        testBtn.setOnClickListener(v -> {
-            String enteredKey = keyField.getText().toString().trim();
-            String modelName = modelField.getText().toString().trim();
-            if (modelName.isEmpty()) { modelField.setError("Enter an OpenAI model name."); return; }
-            statusText.setVisibility(View.VISIBLE);
-            statusText.setTextColor(MUTED);
-            statusText.setText("Testing connection...");
-            testBtn.setEnabled(false);
-            worker.execute(() -> {
-                try {
-                    String apiKey = enteredKey.isEmpty() && directModels.configured() ? directModels.apiKey() : enteredKey;
-                    if (apiKey.isEmpty()) throw new IllegalArgumentException("Enter your OpenAI API key.");
-                    DirectOpenAiClient.testConnection(apiKey, modelName);
-                    runOnUiThread(() -> {
-                        testBtn.setEnabled(true);
-                        statusText.setTextColor(theme.income());
-                        statusText.setText("Connection succeeded.");
-                    });
-                } catch (Exception err) {
-                    runOnUiThread(() -> {
-                        testBtn.setEnabled(true);
-                        statusText.setTextColor(theme.expense());
-                        statusText.setText(err.getMessage() == null ? "Connection failed." : err.getMessage());
-                    });
-                }
-            });
-        });
-
-        removeBtn.setOnClickListener(v -> {
-            directModels.clear();
-            dialog.dismiss();
-            toast("Removed API key and AI vendor data.");
-            render();
-        });
-
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            String enteredKey = keyField.getText().toString().trim();
-            String modelName = modelField.getText().toString().trim();
-            try {
-                if (enteredKey.isEmpty() && directModels.configured()) {
-                    directModels.saveModelOnly(modelName);
-                } else {
-                    directModels.save(enteredKey, modelName);
-                }
-                directModels.setEnabled(true);
-                dialog.dismiss();
-                toast("Saved AI vendor categorization settings.");
-                render();
-            } catch (Exception err) {
-                if (modelName.isEmpty()) modelField.setError("Enter an OpenAI model name.");
-                else keyField.setError(err.getMessage() == null ? "Could not save settings." : err.getMessage());
-            }
-        });
-    }
-
-    private void modelConfiguration(Runnable afterSave) {
-        var fields = column();
-        fields.setPadding(dp(20), 0, dp(20), 0);
-        var endpoint = new EditText(this);
-        endpoint.setSingleLine();
-        endpoint.setHint("HTTPS model server URL");
-        endpoint.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        String saved = models.baseUrl();
-        if (saved.isEmpty()) {
-            var old = getPreferences(MODE_PRIVATE);
-            saved = old.getString("category_endpoint", old.getString("report_endpoint", ""));
-            try { saved = ModelSettings.normalizeBase(saved); }
-            catch (IllegalArgumentException error) { saved = ""; }
-        }
-        endpoint.setText(saved);
-        fields.addView(endpoint);
-        var token = secret("Server access token");
-        token.setSingleLine();
-        token.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-        fields.addView(token);
-        text(fields, "Use the server access token. Keep your OpenAI API key on the server.", 14, MUTED, false);
-        var dialog = new AlertDialog.Builder(dialogContext()).setTitle("Configure model server").setView(fields)
-            .setNegativeButton("Cancel", null).setPositiveButton("Save", null).show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
-            if (busy) return;
-            String server;
-            try { server = ModelSettings.normalizeBase(endpoint.getText().toString().trim()); }
-            catch (IllegalArgumentException error) { endpoint.setError("Enter a valid HTTPS server URL."); return; }
-            String secret = token.getText().toString().trim();
-            if (secret.isEmpty() || secret.length() > 512 || secret.contains("\n") || secret.contains("\r")) {
-                token.setError("Enter a valid server access token.");
-                return;
-            }
-            dialog.dismiss();
-            run(() -> { models.save(server, secret); return true; }, result -> {
-                render();
-                if (afterSave == null) toast("Model server saved.");
-                else afterSave.run();
-            });
-        });
     }
 
     private void notificationControls(boolean otp) {
@@ -4098,8 +3860,8 @@ public final class MainActivity extends GateActivity {
     }
 
     private void downloadForecastModel() {
-        String server = models.baseUrl();
-        Toast.makeText(this, server.isEmpty() ? "Installing included model…" : "Downloading model…", Toast.LENGTH_SHORT).show();
+        String server = "";
+        Toast.makeText(this, "Installing included model…", Toast.LENGTH_SHORT).show();
         run(() -> {
             if (!server.isEmpty()) {
                 var endpoint = new URL(server + "/models/weekday-spending.swbm");
@@ -4216,10 +3978,6 @@ public final class MainActivity extends GateActivity {
         options.setOnClickListener(anchor -> {
             var menu = new PopupMenu(dialogContext(), anchor);
             menuAction(menu, donutView ? "Show category bars" : "Show category donut", () -> { donutView = !donutView; render(); });
-            if (!BuildConfig.FINANCE_ONLY && !demo && (report.totals.containsKey("Other") || report.totals.containsKey("Payments")))
-                menuAction(menu, "Categorize with ChatGPT", this::prepareCategoryReview);
-            if (!BuildConfig.FINANCE_ONLY && !demo && !categoryReviewState().getString("batch", "").isEmpty())
-                menuAction(menu, "Paste GPT categories", this::pasteCategoryReview);
             menu.show();
         });
         String largest = report.largestKnownCategory();
@@ -4261,222 +4019,6 @@ public final class MainActivity extends GateActivity {
         }
     }
 
-    private android.content.SharedPreferences categoryReviewState() {
-        return getSharedPreferences("category_review", MODE_PRIVATE);
-    }
-
-    private void prepareCategoryReview() {
-        if (busy) { toast("Another operation is in progress."); return; }
-        YearMonth selectedMonth = month;
-        List<Ledger.Message> source = messages;
-        run(() -> CategoryReview.forMonth(source, selectedMonth, zone), candidates -> {
-            if (candidates.isEmpty()) {
-                new AlertDialog.Builder(dialogContext()).setTitle("No merchant hints found")
-                    .setMessage("The remaining messages have too little merchant or purpose information for GPT. Open an expense to set its category manually.")
-                    .setPositiveButton("Done", null).show();
-                return;
-            }
-            String batch = UUID.randomUUID().toString().substring(0, 12);
-            var keys = new StringJoiner(",");
-            for (var item : candidates) keys.add(CategoryReview.fingerprint(item.message));
-            String savedBatch = keys.toString();
-            var fields = column();
-            fields.setPadding(dp(20), 0, dp(20), 0);
-            text(fields, "Review and edit the merchant hints before sharing. Remove any personal names you see.",
-                14, MUTED, false);
-            EditText preview = categoryReviewInput("Merchant hints", 8);
-            preview.setText(CategoryReview.prompt(batch, candidates));
-            fields.addView(preview);
-            var direct = control(fields, "Send to model server", models.preferServer(), "normal", () -> {});
-            var dialog = new AlertDialog.Builder(dialogContext()).setTitle("Review GPT request").setView(fields)
-                .setNegativeButton("Cancel", null).setNeutralButton("Copy", null)
-                .setPositiveButton("Open ChatGPT", null).show();
-            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
-            direct.setOnClickListener(view -> {
-                String prompt = preview.getText().toString().trim();
-                if (!prompt.contains(batch) || prompt.length() > 6000) {
-                    preview.setError("Keep the batch ID and limit the request to 6,000 characters.");
-                    return;
-                }
-                dialog.dismiss();
-                configureCategoryModel(prompt, batch, savedBatch.split(","), selectedMonth);
-            });
-            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(view ->
-                shareCategoryReview(dialog, preview, batch, savedBatch, selectedMonth, false));
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view ->
-                shareCategoryReview(dialog, preview, batch, savedBatch, selectedMonth, true));
-        });
-    }
-
-    private void configureCategoryModel(String prompt, String batch, String[] keys, YearMonth period) {
-        if (!models.configured()) {
-            modelConfiguration(() -> configureCategoryModel(prompt, batch, keys, period));
-            return;
-        }
-        new AlertDialog.Builder(dialogContext()).setTitle("Send merchant hints?")
-            .setMessage("Send the reviewed hints to " + models.baseUrl() + " for category suggestions.")
-            .setNegativeButton("Cancel", null).setPositiveButton("Send", (dialog, which) -> {
-                List<Ledger.Message> source = messages;
-                toast("Requesting categories…");
-                run(() -> {
-                    JSONObject payload = new JSONObject().put("batch", batch).put("prompt", prompt).put("count", keys.length);
-                    JSONObject response = postModelJson(models.baseUrl() + "/categories", models.token(), payload);
-                    if (!batch.equals(response.optString("batch"))) throw new IOException("The model returned the wrong batch.");
-                    return matchCategoryReview(source, categorySuggestions(response.getJSONObject("categories"), keys), period);
-                }, matches -> {
-                    if (matches.isEmpty()) toast("The model did not find a supported category for these expenses.");
-                    else confirmCategoryReview(matches);
-                });
-            }).show();
-    }
-
-    private Map<String, String> categorySuggestions(JSONObject rows, String[] keys) {
-        var wanted = new LinkedHashMap<String, String>();
-        for (int id = 1; id <= keys.length; id++) {
-            Object value = rows.opt(Integer.toString(id));
-            if (value instanceof String && CategoryReview.isSuggestion((String) value)) wanted.put(keys[id - 1], (String) value);
-        }
-        return wanted;
-    }
-
-    private void shareCategoryReview(AlertDialog dialog, EditText preview, String batch, String keys,
-                                     YearMonth selectedMonth, boolean openApp) {
-        String prompt = preview.getText().toString().trim();
-        if (!prompt.contains(batch)) {
-            preview.setError("Keep the batch ID so Workbench can match the reply to these expenses.");
-            return;
-        }
-        categoryReviewState().edit().putString("batch", batch).putString("keys", keys)
-            .putString("month", selectedMonth.toString()).apply();
-        dialog.dismiss();
-        render();
-        if (openApp) openChatGpt(prompt);
-        else {
-            copySummary(prompt);
-            toast("Request copied. Paste it in ChatGPT, then copy the JSON reply.");
-        }
-    }
-
-    private EditText categoryReviewInput(String hint, int maxLines) {
-        var field = new EditText(this);
-        field.setHint(hint);
-        field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        field.setGravity(Gravity.TOP | Gravity.START);
-        field.setMinLines(4);
-        field.setMaxLines(maxLines);
-        field.setTextSize(14);
-        field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-        return field;
-    }
-
-    private void pasteCategoryReview() {
-        if (busy) { toast("Another operation is in progress."); return; }
-        var state = categoryReviewState();
-        String batch = state.getString("batch", "");
-        if (batch.isEmpty()) { toast("Start a GPT review first."); return; }
-        var fields = column();
-        fields.setPadding(dp(20), 0, dp(20), 0);
-        text(fields, "Paste the JSON reply from ChatGPT. You can review each suggestion before applying it.",
-            14, MUTED, false);
-        EditText reply = categoryReviewInput("JSON reply", 7);
-        fields.addView(reply);
-        var dialog = new AlertDialog.Builder(dialogContext()).setTitle("Paste GPT categories").setView(fields)
-            .setNegativeButton("Cancel", null).setPositiveButton("Review", null).show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
-            String json = reply.getText().toString().trim();
-            if (json.startsWith("```") && json.endsWith("```")) {
-                int firstLine = json.indexOf('\n');
-                if (firstLine >= 0) json = json.substring(firstLine + 1, json.length() - 3).trim();
-            }
-            if (json.length() > 8000 || !json.startsWith("{") || !json.endsWith("}")) {
-                reply.setError("Paste the JSON object from ChatGPT.");
-                return;
-            }
-            try {
-                var parsed = new JSONObject(json);
-                if (!batch.equals(parsed.optString("batch"))) {
-                    reply.setError("This reply belongs to a different review. Copy the latest reply.");
-                    return;
-                }
-                String[] keys = state.getString("keys", "").split(",");
-                var wanted = categorySuggestions(parsed.getJSONObject("categories"), keys);
-                dialog.dismiss();
-                if (wanted.isEmpty()) {
-                    toast("No supported categories were suggested. Unclear expenses remain unchanged.");
-                    return;
-                }
-                YearMonth period = YearMonth.parse(state.getString("month", ""));
-                List<Ledger.Message> source = messages;
-                run(() -> matchCategoryReview(source, wanted, period), this::confirmCategoryReview);
-            } catch (org.json.JSONException | java.time.format.DateTimeParseException error) {
-                reply.setError("The reply must contain the batch ID and a categories object.");
-            }
-        });
-    }
-
-    private Map<Ledger.Message, String> matchCategoryReview(List<Ledger.Message> source, Map<String, String> wanted,
-                                                           YearMonth period) {
-        var matches = new LinkedHashMap<Ledger.Message, String>();
-        for (var item : source) {
-            if (!CategoryReview.eligible(item) || !period.equals(YearMonth.from(Instant.ofEpochMilli(item.date).atZone(zone)))) continue;
-            String category = wanted.get(CategoryReview.fingerprint(item));
-            if (category != null) matches.put(item, category);
-            if (matches.size() == wanted.size()) break;
-        }
-        return matches;
-    }
-
-    private void confirmCategoryReview(Map<Ledger.Message, String> matches) {
-        if (matches.isEmpty()) {
-            toast("The suggested expenses have already been categorized or are no longer available.");
-            return;
-        }
-        var items = new ArrayList<>(matches.keySet());
-        String[] labels = new String[items.size()];
-        boolean[] selected = new boolean[items.size()];
-        for (int index = 0; index < items.size(); index++) {
-            var item = items.get(index);
-            String cue = CategoryReview.hint(item.body);
-            labels[index] = matches.get(item) + " · " + money(Ledger.expense(item))
-                + " · " + MESSAGE_DATE.format(Instant.ofEpochMilli(item.date).atZone(zone)) + "\n" + cue;
-        }
-        var dialog = new AlertDialog.Builder(dialogContext()).setTitle("Select categories to apply")
-            .setMultiChoiceItems(labels, selected, (view, index, checked) -> selected[index] = checked)
-            .setNegativeButton("Cancel", null).setPositiveButton("Apply selected", null).show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
-            if (busy) { toast("Another operation is in progress."); return; }
-            var accepted = new IdentityHashMap<Ledger.Message, String>();
-            for (int index = 0; index < items.size(); index++) {
-                var item = items.get(index);
-                if (selected[index]) accepted.put(item, matches.get(item));
-            }
-            if (accepted.isEmpty()) { toast("Select at least one suggestion."); return; }
-            var updated = new ArrayList<Ledger.Message>(messages.size());
-            int changed = 0;
-            for (var item : messages) {
-                String category = accepted.get(item);
-                if (category != null && CategoryReview.eligible(item)) {
-                    updated.add(item.withCategory(category));
-                    changed++;
-                } else updated.add(item);
-            }
-            if (changed == 0) { toast("The selected expenses have already changed."); return; }
-            dialog.dismiss();
-            int count = changed;
-            run(() -> {
-                var data = new InboxData(updated);
-                save(updated);
-                return data;
-            }, data -> {
-                YearMonth selectedMonth = month;
-                setInbox(data);
-                month = selectedMonth;
-                render();
-                toast(count == 1 ? "Updated 1 expense category." : "Updated " + count + " expense categories.");
-            });
-        });
-    }
 
     private void categoryExpenses(String category, int offset) {
         var matches = new ArrayList<Ledger.Message>();
@@ -5853,63 +5395,6 @@ public final class MainActivity extends GateActivity {
         inboxFilter = InboxFilter.DEFAULT;
         demo = false;
         render();
-    }
-
-    private void configureReport(SpendingReport report) {
-        if (!models.configured()) {
-            modelConfiguration(() -> configureReport(report));
-            return;
-        }
-        JSONObject payload;
-        try { payload = reportPayload(report); }
-        catch (org.json.JSONException invalid) { toast("Could not prepare the report."); return; }
-        String address = models.baseUrl() + "/report";
-        new AlertDialog.Builder(dialogContext()).setTitle("Review spending report data")
-            .setMessage("Destination: " + address + "\n\n" + payload)
-            .setNegativeButton("Cancel", null).setPositiveButton("Generate", (dialog, which) -> {
-                toast("Generating report…");
-                run(() -> postModelJson(address, models.token(), payload).getString("report"), result ->
-                    new AlertDialog.Builder(dialogContext()).setTitle("Spending report · " + report.month)
-                        .setMessage(report.stats() + "\n\n" + result).setPositiveButton("Done", null).show());
-            }).show();
-    }
-
-    private JSONObject reportPayload(SpendingReport report) throws org.json.JSONException {
-        var amounts = new JSONObject();
-        for (var entry : report.totals.entrySet()) amounts.put(entry.getKey(), entry.getValue().toPlainString());
-        var payload = new JSONObject().put("month", report.month.toString()).put("categories", amounts)
-            .put("counts", new JSONObject(report.counts));
-        if (report.counts.values().stream().mapToInt(Integer::intValue).sum() != report.count()) {
-            payload.put("expense_count", report.count());
-        }
-        if (report.personalShares) payload.put("spending_basis", "personal_share");
-        if (report.previousTotal != null) payload.put("previous_total", report.previousTotal.toPlainString());
-        return payload;
-    }
-
-    private JSONObject postModelJson(String address, String token, JSONObject payload) throws Exception {
-        URL url = new URL(address);
-        if (!"https".equals(url.getProtocol()) || url.getHost().isEmpty() || url.getUserInfo() != null) {
-            throw new IOException("Enter a valid HTTPS model server URL.");
-        }
-        var connection = (HttpsURLConnection) url.openConnection();
-        try {
-            connection.setRequestMethod("POST");
-            connection.setInstanceFollowRedirects(false);
-            connection.setConnectTimeout(12_000);
-            connection.setReadTimeout(80_000);
-            connection.setRequestProperty("Authorization", "Bearer " + token);
-            connection.setRequestProperty("Content-Type", "application/json");
-            connection.setDoOutput(true);
-            try (var output = connection.getOutputStream()) { output.write(payload.toString().getBytes(StandardCharsets.UTF_8)); }
-            int status = connection.getResponseCode();
-            if (status != 200) throw new IOException("Model server returned HTTP " + status + ".");
-            try (var input = connection.getInputStream()) {
-                return new JSONObject(new String(Archive.readBounded(input), StandardCharsets.UTF_8));
-            }
-        } finally {
-            connection.disconnect();
-        }
     }
 
     private void updateBusyBar() {
