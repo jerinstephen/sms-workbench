@@ -351,6 +351,17 @@ final class WorkbenchStore {
         }
     }
 
+    DailyLedger putDailyOnly(java.util.function.UnaryOperator<DailyLedger> update) throws Exception {
+        synchronized (LOCK) {
+            byte[] raw = db.get("daily");
+            DailyLedger current = raw == null ? DailyLedger.EMPTY : DailyLedger.decode(raw);
+            DailyLedger next = update.apply(current);
+            db.put("daily", next.encode());
+            generation++;
+            return next;
+        }
+    }
+
     WorkbenchData restore(WorkbenchData imported) throws Exception {
         synchronized (LOCK) {
             var previous = readLocked();

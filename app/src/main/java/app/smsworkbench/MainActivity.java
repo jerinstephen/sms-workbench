@@ -5047,6 +5047,27 @@ public final class MainActivity extends GateActivity {
             this(data.inbox(), data.adjustments(), data.daily());
         }
 
+        InboxData(DailyLedger nextDaily) {
+            this.items = messages;
+            this.deleted = deletedMessages;
+            this.adjusted = adjustments;
+            this.finance = nextDaily;
+            var financialItems = ParsedSmsIndex.filterFinancial(items);
+            this.totals = new TreeMap<>();
+            for (var m : financialItems) {
+                var parts = nextDaily.allocations(adjusted, m);
+                if (parts.isEmpty()) continue;
+                var period = YearMonth.from(Instant.ofEpochMilli(m.date).atZone(zone));
+                var buckets = totals.computeIfAbsent(period, k -> new HashMap<>());
+                parts.forEach((k, v) -> buckets.merge(k, v, BigDecimal::add));
+            }
+            this.analytics = MainActivity.this.analytics;
+            this.balances = MainActivity.this.bankBalances;
+            this.cards = MainActivity.this.cardAccounts;
+            this.plan = PaydayPlan.today(nextDaily, financialItems, adjusted, LocalDate.now(zone), zone, balances);
+            this.derived = MainActivity.this.derivedRows;
+        }
+
         InboxData(Archive.State state, FinanceAdjustments adjusted, DailyLedger finance) {
             this.items = state.messages();
             this.deleted = state.deleted();
@@ -5100,7 +5121,7 @@ public final class MainActivity extends GateActivity {
             toast("Open your Workbench inbox before saving finance details.");
             return;
         }
-        run(() -> new InboxData(store.putDaily(update)), result -> {
+        run(() -> new InboxData(store.putDailyOnly(update)), result -> {
             setInbox(result);
             done.run();
             render();
