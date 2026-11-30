@@ -202,7 +202,7 @@ public class SpendingWidget extends AppWidgetProvider {
                     break;
                 }
                 paydaySplit = PaydayPlan.split(data.daily(), messages, adjustments, day, zone,
-                    BankBalances.history(messages, zone), cardAccounts, primaryCard, primarySummary, userCardBudget);
+                    BankBalances.history(messages, zone, data.daily()), cardAccounts, primaryCard, primarySummary, userCardBudget);
             }
             var financial = ParsedSmsIndex.filterFinancial(messages);
             int streak = MindfulGoals.noSpendStreak(financial, day, zone);

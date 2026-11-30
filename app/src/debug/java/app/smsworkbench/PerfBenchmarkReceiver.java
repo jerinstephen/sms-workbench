@@ -39,7 +39,7 @@ public final class PerfBenchmarkReceiver extends BroadcastReceiver {
                     parts.forEach((k, v) -> buckets.merge(k, v, java.math.BigDecimal::add));
                 }
                 var analytics = MonthAnalytics.index(financial, zone, data.adjustments());
-                var balances = BankBalances.history(financial, zone);
+                var balances = BankBalances.history(financial, zone, data.daily());
                 var cards = CardAccounts.index(financial, zone, data.adjustments());
                 var plan = PaydayPlan.today(data.daily(), financial, data.adjustments(), java.time.LocalDate.now(zone), zone, balances);
                 var derived = store.derivedFinancialRows(financial, data.daily(), data.adjustments(), zone);

@@ -37,7 +37,7 @@ final class NotificationFactory {
             String comparison = "";
             if (compare) {
                 var rows = data.inbox().messages();
-                var plan = PaydayPlan.today(data.daily(),rows,data.adjustments(),java.time.LocalDate.now(zone),zone,BankBalances.history(rows,zone));
+                var plan = PaydayPlan.today(data.daily(),rows,data.adjustments(),java.time.LocalDate.now(zone),zone,BankBalances.history(rows,zone,data.daily()));
                 comparison = Awareness.comparison(sms.transaction().amount,plan.invitation().isEmpty() ? plan.dayBudget() : BigDecimal.ZERO,
                     PaydayPlan.amount(data.daily().get("payday:income")));
             }

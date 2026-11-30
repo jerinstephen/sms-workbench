@@ -38,7 +38,8 @@ final class ParsedSmsIndex {
         if (daily != null) {
             for (var key : daily.keys()) {
                 if (key.startsWith("merchant:") || key.startsWith("category:") || key.startsWith("budget:")
-                        || key.startsWith("split:") || key.startsWith("people:") || key.startsWith("exclude:")) {
+                        || key.startsWith("split:") || key.startsWith("people:") || key.startsWith("exclude:")
+                        || key.startsWith("cardpayacct:")) {
                     hash = 31 * hash + key.hashCode();
                     hash = 31 * hash + daily.get(key).hashCode();
                 }

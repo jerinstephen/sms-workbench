@@ -14,7 +14,7 @@ public final class PaydayWidget extends SpendingWidget {
         return PaydayPlan.autoBalance(messages,zone);
     }
     static String allowance(DailyLedger ledger, List<Ledger.Message> messages, FinanceAdjustments adjusted, LocalDate today, ZoneId zone) {
-        var plan = PaydayPlan.today(ledger,messages,adjusted,today,zone,BankBalances.history(messages,zone));
+        var plan = PaydayPlan.today(ledger,messages,adjusted,today,zone,BankBalances.history(messages,zone,ledger));
         return plan.invitation().isEmpty() ? Trip.money(CategorySplit.paise(plan.left())) + " left today · " + plan.caption() : plan.invitation();
     }
 }

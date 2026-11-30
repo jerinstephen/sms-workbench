@@ -168,6 +168,21 @@ public final class AwarenessCheck {
         assert banks.size() == 1 : "Expected 1 bank account";
         assert banks.get(0).estimate().amount().compareTo(new BigDecimal("44839.00")) == 0 : "Expected bank balance 44839.00, got " + banks.get(0).estimate().amount();
 
+        // Linked payment bank account fallback for card confirmation SMSes without a bank-debit SMS
+        var bpHdfcCcPay = new Ledger.Message("BP-HDFCBK-S", hdfcCcPay.body, midday, 1, false);
+        var unlinkedBanks = BankBalances.history(List.of(bankOpen, bpHdfcCcPay), ZoneId.systemDefault(), DailyLedger.EMPTY);
+        assert unlinkedBanks.get(0).estimate().amount().compareTo(new BigDecimal("100000.00")) == 0
+            : "Unlinked card confirmation SMS must not deduct from bank balance";
+        DailyLedger linkedDaily = DailyLedger.EMPTY.with("cardpayacct:HDFC Bank|9084", "HDFC Bank|1234");
+        var linkedBanks = BankBalances.history(List.of(bankOpen, bpHdfcCcPay), ZoneId.systemDefault(), linkedDaily);
+        assert linkedBanks.get(0).estimate().amount().compareTo(new BigDecimal("44839.00")) == 0
+            : "Linked card payment confirmation must deduct 55161.00 when no bank-debit SMS exists, got " + linkedBanks.get(0).estimate().amount();
+        assert "HDFC Bank · •••• 1234".equals(BankBalances.accountLabel(bpHdfcCcPay, linkedDaily))
+            : "accountLabel with DailyLedger must resolve linked bank account";
+        var dedupedBanks = BankBalances.history(List.of(bankOpen, bankCcPay, bpHdfcCcPay), ZoneId.systemDefault(), linkedDaily);
+        assert dedupedBanks.get(0).estimate().amount().compareTo(new BigDecimal("44839.00")) == 0
+            : "Must not double-deduct when both bank-debit SMS and card confirmation SMS exist, got " + dedupedBanks.get(0).estimate().amount();
+
         var groupBatch = new ReviewBatch(
             List.of(
                 new Ledger.Message("BANK", "Rs. 250.00 debited from a/c XX1234 via UPI to LOCALALPHA.", midday - 1000L, 1, false),

@@ -53,7 +53,7 @@ public final class BillNotifier extends BroadcastReceiver {
                 var data = store.read();
                 long now = System.currentTimeMillis();
                 var due = new java.util.HashSet<String>();
-                var histories = BankBalances.history(data.inbox().messages(),ZoneId.systemDefault());
+                var histories = BankBalances.history(data.inbox().messages(),ZoneId.systemDefault(),data.daily());
                 var balance = histories.isEmpty() ? null : PaydayPlan.balanceOf(histories);
                 var manager = context.getSystemService(NotificationManager.class);
                 var channel = new NotificationChannel("bill_reminders","Bill reminders",NotificationManager.IMPORTANCE_DEFAULT);

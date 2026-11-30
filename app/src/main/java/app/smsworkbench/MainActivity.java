@@ -2281,6 +2281,22 @@ public final class MainActivity extends GateActivity {
         budget.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         budget.setText(cardPrefs().getString("budget:" + id, ""));
         form.addView(budget);
+        String payKey = BankBalances.cardPaymentAccountKey(id);
+        String currentPayAcct = daily.get(payKey);
+        var payKeys = new ArrayList<String>();
+        var payLabels = new ArrayList<String>();
+        payKeys.add("");
+        payLabels.add("None (SMS Only)");
+        for (var h : bankBalances) {
+            String key = h.latest().bank() + "|" + h.latest().account();
+            payKeys.add(key);
+            payLabels.add(balanceAccountLabel(h));
+        }
+        int payIdx = Math.max(0, payKeys.indexOf(currentPayAcct));
+        text(form, "Payment Bank Account", 15, INK, true);
+        text(form, "Used to deduct card payments from your bank balance when your bank does not send a separate debit SMS.", 12, MUTED, false);
+        var payAccountPicker = new OptionPicker(this, "Payment Bank Account", payLabels.toArray(new String[0]), payIdx);
+        form.addView(payAccountPicker);
         var scroll = new ScrollView(this);
         scroll.addView(form);
         var dialog = new AlertDialog.Builder(this).setTitle("Billing cycle and limit").setView(scroll)
@@ -2300,8 +2316,19 @@ public final class MainActivity extends GateActivity {
             cardPrefs().edit().putInt(keys[0] + id, fields.get(0).getValue())
                 .putInt(keys[1] + id, fields.get(1).getValue()).putString("limit:" + id, value)
                 .putString("budget:" + id, budgetValue).apply();
+            int selPay = payAccountPicker.getSelectedItemPosition();
+            String chosenPayAcct = selPay >= 0 && selPay < payKeys.size() ? payKeys.get(selPay) : "";
+            if (!chosenPayAcct.equals(currentPayAcct) && (archiveReady || summaryReady) && !demo) {
+                dialog.dismiss();
+                saveDaily(d -> d.with(payKey, chosenPayAcct), () -> {
+                    SpendingWidget.refresh(this);
+                    toast("Card Settings Saved.");
+                });
+                return;
+            }
             SpendingWidget.refresh(this);
             dialog.dismiss();
+            toast("Card Settings Saved.");
             render();
         });
     }
@@ -2425,7 +2452,7 @@ public final class MainActivity extends GateActivity {
         int count = 0;
         for (var message : messages) {
             if (message.transaction() == null || message.transaction().kind == FinanceSms.Kind.BILL
-                    || !label.equals(BankBalances.accountLabel(message))) continue;
+                    || !label.equals(BankBalances.accountLabel(message, daily))) continue;
             var transaction = message.transaction();
             String merchant = CategoryReview.merchant(message);
             var row = financeRow(host, merchant.isEmpty() ? sender(message) : merchant,
@@ -2686,7 +2713,7 @@ public final class MainActivity extends GateActivity {
             break;
         }
         var split = PaydayPlan.split(daily, messages, adjustments, today, zone,
-            BankBalances.history(messages, zone), cards, primaryCard, primarySummary, userCardBudget);
+            BankBalances.history(messages, zone, daily), cards, primaryCard, primarySummary, userCardBudget);
         var panel = column();
         text(panel, "UPI left today: " + money(split.upi().left()) + " of " + money(split.upi().dayBudget()), 15, INK, true);
         text(panel, split.card().cardLabel() + " left today: " + money(split.card().left()) + " of " + money(split.card().dayBudget()), 15, INK, true);
@@ -5307,7 +5334,9 @@ public final class MainActivity extends GateActivity {
                 parts.forEach((k, v) -> buckets.merge(k, v, BigDecimal::add));
             }
             this.analytics = MainActivity.this.analytics;
-            this.balances = MainActivity.this.bankBalances;
+            this.balances = cardPayLinksChanged(MainActivity.this.daily, nextDaily)
+                ? BankBalances.history(financialItems, zone, nextDaily)
+                : MainActivity.this.bankBalances;
             this.cards = MainActivity.this.cardAccounts;
             this.plan = PaydayPlan.today(nextDaily, financialItems, adjusted, LocalDate.now(zone), zone, balances);
             this.derived = MainActivity.this.derivedRows;
@@ -5337,7 +5366,7 @@ public final class MainActivity extends GateActivity {
             long t2 = System.nanoTime();
             this.analytics = MonthAnalytics.index(financialItems, zone, adjusted);
             long t3 = System.nanoTime();
-            this.balances = BankBalances.history(financialItems, zone);
+            this.balances = BankBalances.history(financialItems, zone, finance);
             long t4 = System.nanoTime();
             this.plan = PaydayPlan.today(finance,financialItems,adjusted,LocalDate.now(zone),zone,balances);
             long t5 = System.nanoTime();
@@ -5351,6 +5380,19 @@ public final class MainActivity extends GateActivity {
                 financialItems.size(), items.size(),
                 (t1 - t0) / 1e6, (t2 - t1) / 1e6, (t3 - t2) / 1e6, (t4 - t3) / 1e6, (t5 - t4) / 1e6, (t6 - t5) / 1e6));
         }
+    }
+
+    private static boolean cardPayLinksChanged(DailyLedger prev, DailyLedger next) {
+        if (prev == next) return false;
+        var keys = new HashSet<String>();
+        if (prev != null) for (String k : prev.keys()) if (k.startsWith("cardpayacct:")) keys.add(k);
+        if (next != null) for (String k : next.keys()) if (k.startsWith("cardpayacct:")) keys.add(k);
+        for (String k : keys) {
+            String a = prev == null ? "" : prev.get(k);
+            String b = next == null ? "" : next.get(k);
+            if (!a.equals(b)) return true;
+        }
+        return false;
     }
 
     private List<ParsedSmsIndex.Row> parseDerived(List<Ledger.Message> rows, DailyLedger finance, FinanceAdjustments adj) {

@@ -49,7 +49,7 @@ final class SmartAlerts {
         var messages = data.inbox().messages();
         if (prefs.enabled("Smart")) {
             if (prefs.feature("shortfall",true)) {
-                var balances=BankBalances.history(messages,zone);
+                var balances=BankBalances.history(messages,zone,data.daily());
                 if (!balances.isEmpty()) {
                     var available=PaydayPlan.balanceOf(balances);
                     for (var sms:messages) {

@@ -66,6 +66,10 @@ final class BankBalances {
     }
 
     static List<History> history(Iterable<Ledger.Message> messages, ZoneId zone) {
+        return history(messages, zone, null);
+    }
+
+    static List<History> history(Iterable<Ledger.Message> messages, ZoneId zone, DailyLedger dailyLedger) {
         var snapshots = new HashMap<Account, TreeMap<LocalDate, Snapshot>>();
         for (var item : messages) {
             if (item.type != 1 || item.toll) continue;
@@ -110,7 +114,7 @@ final class BankBalances {
         }
         var identifiedBanks = new HashSet<String>();
         for (var account : snapshots.keySet()) if (!account.suffix().isEmpty()) identifiedBanks.add(account.bank());
-        var estimates = estimate(messages, snapshots, zone);
+        var estimates = estimate(messages, snapshots, zone, dailyLedger);
         var result = new ArrayList<History>();
         snapshots.forEach((account, days) -> {
             if (account.suffix().isEmpty() && identifiedBanks.contains(account.bank())) return;
@@ -125,10 +129,11 @@ final class BankBalances {
     }
 
     private static Map<Account, Estimate> estimate(Iterable<Ledger.Message> messages,
-            Map<Account, TreeMap<LocalDate, Snapshot>> snapshots, ZoneId zone) {
+            Map<Account, TreeMap<LocalDate, Snapshot>> snapshots, ZoneId zone, DailyLedger dailyLedger) {
         var estimates = new HashMap<Account, Estimate>();
         if (snapshots.isEmpty()) return estimates;
         var movements = new HashMap<MovementKey, Movement>();
+        var bankDebitTimes = new HashMap<String, List<Long>>();
         for (var message : messages) {
             var tx = message.transaction();
             if (tx == null || message.toll || tx.kind == FinanceSms.Kind.BILL) continue;
@@ -154,6 +159,45 @@ final class BankBalances {
                 if (order != 0) return order < 0 ? first : second;
                 return first.received() <= second.received() ? first : second;
             });
+            if (amount.signum() < 0) {
+                String debitKey = account.bank() + "|" + account.suffix() + "|" + amount.abs().stripTrailingZeros().toPlainString();
+                bankDebitTimes.computeIfAbsent(debitKey, k -> new ArrayList<>()).add(time);
+            }
+        }
+        if (dailyLedger != null) {
+            final long dedupWindowMs = 48L * 3_600_000L;
+            for (var message : messages) {
+                var tx = message.transaction();
+                if (tx == null || message.toll || tx.kind != FinanceSms.Kind.TRANSFER) continue;
+                var linkedAccount = linkedCardPaymentAccount(message, dailyLedger);
+                if (linkedAccount == null) continue;
+                var reports = snapshots.get(linkedAccount);
+                if (reports == null) continue;
+                long time = paymentTime(message, paymentDate(message.body), zone, false);
+                if (time <= reports.lastEntry().getValue().effectiveAt()) continue;
+                String debitKey = linkedAccount.bank() + "|" + linkedAccount.suffix() + "|" + tx.amount.stripTrailingZeros().toPlainString();
+                var existingDebits = bankDebitTimes.get(debitKey);
+                if (existingDebits != null) {
+                    boolean matched = false;
+                    for (long debitTime : existingDebits) {
+                        if (Math.abs(time - debitTime) <= dedupWindowMs) {
+                            matched = true;
+                            break;
+                        }
+                    }
+                    if (matched) continue;
+                }
+                var reference = REFERENCE.matcher(message.body);
+                String id = reference.find() ? "ref:" + reference.group(1) : message.fingerprint();
+                var signed = tx.amount.negate();
+                var key = new MovementKey(linkedAccount, "cardpay:" + id, signed.stripTrailingZeros());
+                var movement = new Movement(signed, time, message.date);
+                movements.merge(key, movement, (first, second) -> {
+                    int order = Long.compare(first.effectiveAt(), second.effectiveAt());
+                    if (order != 0) return order < 0 ? first : second;
+                    return first.received() <= second.received() ? first : second;
+                });
+            }
         }
         movements.forEach((key, movement) -> {
             var latest = snapshots.get(key.account()).lastEntry().getValue();
@@ -163,6 +207,21 @@ final class BankBalances {
                 previous.movements() + 1, Math.max(previous.updated(), movement.received())));
         });
         return estimates;
+    }
+
+    static String cardPaymentAccountKey(CardAccounts.Id id) {
+        return "cardpayacct:" + id.issuer() + "|" + id.lastFour();
+    }
+
+    private static Account linkedCardPaymentAccount(Ledger.Message message, DailyLedger dailyLedger) {
+        if (dailyLedger == null || !FinanceSms.cardPayment(message.body) || ACCOUNT.matcher(message.body).find()) return null;
+        String issuer = bankFor(message);
+        String suffix = TransactionParties.cardSuffix(message.body);
+        if (issuer == null || suffix.isEmpty()) return null;
+        String linked = dailyLedger.get("cardpayacct:" + issuer + "|" + suffix);
+        int sep = linked.indexOf('|');
+        if (sep <= 0) return null;
+        return new Account(linked.substring(0, sep), linked.substring(sep + 1));
     }
 
     static BigDecimal signedAmount(FinanceSms.Transaction tx, String body) {
@@ -176,8 +235,16 @@ final class BankBalances {
     }
 
     static String accountLabel(Ledger.Message message) {
+        return accountLabel(message, null);
+    }
+
+    static String accountLabel(Ledger.Message message, DailyLedger dailyLedger) {
         String bank = bankFor(message);
         var account = bank == null ? null : accountFor(message, bank, null);
+        if (account == null && dailyLedger != null && message.transaction() != null
+                && message.transaction().kind == FinanceSms.Kind.TRANSFER) {
+            account = linkedCardPaymentAccount(message, dailyLedger);
+        }
         return account == null ? "" : account.bank() + " · •••• " + account.suffix();
     }
 
