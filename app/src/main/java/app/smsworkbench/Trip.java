@@ -226,7 +226,7 @@ record Trip(String id, String name, LocalDate from, LocalDate through, ZoneId zo
             if (paise <= 0) continue;
             String id = CategoryReview.fingerprint(message);
             if (!seen.add(id)) continue;
-            String merchant = CategoryReview.merchant(message.body);
+            String merchant = CategoryReview.merchant(message);
             String display = merchant.isEmpty() ? cleanName(message.sender) : merchant;
             if (display.isEmpty()) display = "Unknown sender";
             String reportName = merchant.isEmpty() && !display.matches("[A-Za-z][A-Za-z _-]{1,31}") ? "SMS expense" : display;

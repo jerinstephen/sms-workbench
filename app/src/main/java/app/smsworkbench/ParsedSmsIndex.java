@@ -4,17 +4,26 @@ import java.time.ZoneId;
 import java.util.*;
 
 final class ParsedSmsIndex {
-    static final int PARSER_VERSION = 1;
+    static final int PARSER_VERSION = 2;
 
     record Row(String fingerprint, long date, int type, boolean financial, int parserVersion, int rulesVersion,
                int kind, long amountPaise, String method, String bank, String cardLast4, boolean creditCard,
                String category, String merchant, Long balancePaise, boolean balanceDailyReport,
-               String categorySource, String confidence) {
+               String categorySource, String confidence, String merchantDisplay) {
         Row(String fingerprint, long date, int type, boolean financial, int parserVersion, int rulesVersion,
                 int kind, long amountPaise, String method, String bank, String cardLast4, boolean creditCard,
                 String category, String merchant, Long balancePaise, boolean balanceDailyReport) {
             this(fingerprint, date, type, financial, parserVersion, rulesVersion, kind, amountPaise,
-                method, bank, cardLast4, creditCard, category, merchant, balancePaise, balanceDailyReport, null, null);
+                method, bank, cardLast4, creditCard, category, merchant, balancePaise, balanceDailyReport, null, null, null);
+        }
+
+        Row(String fingerprint, long date, int type, boolean financial, int parserVersion, int rulesVersion,
+                int kind, long amountPaise, String method, String bank, String cardLast4, boolean creditCard,
+                String category, String merchant, Long balancePaise, boolean balanceDailyReport,
+                String categorySource, String confidence) {
+            this(fingerprint, date, type, financial, parserVersion, rulesVersion, kind, amountPaise,
+                method, bank, cardLast4, creditCard, category, merchant, balancePaise, balanceDailyReport,
+                categorySource, confidence, null);
         }
     }
 
@@ -70,7 +79,7 @@ final class ParsedSmsIndex {
         boolean financial = isFinancial(m);
         if (!financial) {
             return new Row(fp, m.date, m.type, false, parserVersion, rulesVersion,
-                0, 0L, "", null, null, false, null, null, null, false, null, null);
+                0, 0L, "", null, null, false, null, null, null, false, null, null, null);
         }
         var tx = m.transaction();
         int kind = tx == null ? 0 : (tx.kind == FinanceSms.Kind.EXPENSE ? 1
@@ -89,7 +98,8 @@ final class ParsedSmsIndex {
         }
         var catResult = AutoCategorizer.classify(m, daily, dictionary, autoEnabled);
         String category = catResult.applied() ? catResult.category() : null;
-        String merchant = DailyLedger.key(CategoryReview.merchant(m.body));
+        String merchantDisplay = CategoryReview.merchant(m);
+        String merchant = DailyLedger.key(merchantDisplay);
         Long balancePaise = null;
         boolean balanceDaily = false;
         if (bank != null) {
@@ -101,6 +111,6 @@ final class ParsedSmsIndex {
         }
         return new Row(fp, m.date, m.type, true, parserVersion, rulesVersion,
             kind, amountPaise, methodName, bank, cardLast4, creditCard, category, merchant, balancePaise, balanceDaily,
-            catResult.source(), catResult.confidence());
+            catResult.source(), catResult.confidence(), merchantDisplay);
     }
 }

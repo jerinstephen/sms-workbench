@@ -69,6 +69,7 @@ final class WorkbenchStore {
         e.bank = r.bank();
         e.accountSuffix = r.cardLast4();
         e.merchant = r.merchant();
+        e.merchantDisplay = r.merchantDisplay();
         e.category = r.category();
         e.categorySource = r.categorySource();
         e.confidence = r.confidence();
@@ -201,12 +202,20 @@ final class WorkbenchStore {
     List<ParsedSmsIndex.Row> derivedFinancialRows(List<Ledger.Message> allMessages, DailyLedger daily, FinanceAdjustments adjusted, java.time.ZoneId zone) {
         var dbRows = db.parts().financialRows();
         if (!dbRows.isEmpty()) {
+            var displayByFp = new HashMap<String, String>(dbRows.size() * 2);
             var out = new ArrayList<ParsedSmsIndex.Row>(dbRows.size());
             for (var e : dbRows) {
                 int kind = "DEBIT".equals(e.direction) ? 1 : "CREDIT".equals(e.direction) ? 2 : "REFUND".equals(e.direction) ? 3 : "TRANSFER".equals(e.direction) ? 4 : "BILL".equals(e.direction) ? 5 : 0;
                 out.add(new ParsedSmsIndex.Row(e.fingerprint, e.timestamp, 1, e.isFinancial, e.parserVersion, e.rulesVersion,
                     kind, e.amount, e.method, e.bank, e.accountSuffix, e.creditCard, e.category, e.merchant, e.balancePaise, e.balanceDailyReport,
-                    e.categorySource, e.confidence));
+                    e.categorySource, e.confidence, e.merchantDisplay));
+                if (e.merchantDisplay != null) displayByFp.put(e.fingerprint, e.merchantDisplay);
+            }
+            if (!displayByFp.isEmpty()) {
+                for (var m : allMessages) {
+                    String md = displayByFp.get(m.fingerprint());
+                    if (md != null) m.cacheMerchant(md);
+                }
             }
             return out;
         }
@@ -268,6 +277,34 @@ final class WorkbenchStore {
 
     boolean hasTransactionIndex() {
         return db.parts().transactionCount() > 0;
+    }
+
+    Map<String, String> monthMerchantDisplayMap(long startMs, long endMs) {
+        var rows = db.parts().monthMerchantDisplay(startMs, endMs);
+        var map = new HashMap<String, String>(rows.size() * 2 + 1);
+        for (var r : rows) map.put(r.fingerprint, r.merchantDisplay);
+        return map;
+    }
+
+    void warmMonthMerchants(List<Ledger.Message> messages, long startMs, long endMs) {
+        var map = monthMerchantDisplayMap(startMs, endMs);
+        if (map.isEmpty()) return;
+        for (var m : messages) {
+            if (m.date < startMs || m.date >= endMs) continue;
+            String md = map.get(m.fingerprint());
+            if (md != null) m.cacheMerchant(md);
+        }
+    }
+
+    void warmAllMerchants(List<Ledger.Message> messages) {
+        var rows = db.parts().allMerchantDisplay();
+        if (rows.isEmpty()) return;
+        var map = new HashMap<String, String>(rows.size() * 2 + 1);
+        for (var r : rows) map.put(r.fingerprint, r.merchantDisplay);
+        for (var m : messages) {
+            String md = map.get(m.fingerprint());
+            if (md != null) m.cacheMerchant(md);
+        }
     }
 
     List<Ledger.Message> readMessagePage(int offset, int limit) throws Exception {

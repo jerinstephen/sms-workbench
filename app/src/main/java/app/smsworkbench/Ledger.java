@@ -40,10 +40,26 @@ final class Ledger {
         private volatile String fingerprint;
         private volatile String label;
         private volatile String category;
+        private volatile String cachedMerchant;
+        private volatile VendorExtractor.Payee cachedPayee;
 
         String fingerprint() {
             if (fingerprint == null) fingerprint = CategoryReview.computeFingerprint(this);
             return fingerprint;
+        }
+
+        VendorExtractor.Payee payee() {
+            if (cachedPayee == null) cachedPayee = VendorExtractor.extract(body);
+            return cachedPayee;
+        }
+
+        String merchant() {
+            if (cachedMerchant == null) cachedMerchant = CategoryReview.merchant(body, payee());
+            return cachedMerchant;
+        }
+
+        void cacheMerchant(String value) {
+            if (cachedMerchant == null && value != null) cachedMerchant = value;
         }
         private final FinanceSms.Transaction financial;
         final String categoryOverride;

@@ -63,8 +63,15 @@ final class CategoryReview {
             && Arrays.asList(Ledger.CATEGORIES).contains(category);
     }
 
+    static String merchant(Ledger.Message message) {
+        return message == null ? "" : message.merchant();
+    }
+
     static String merchant(String body) {
-        var payee = VendorExtractor.extract(body);
+        return merchant(body, VendorExtractor.extract(body));
+    }
+
+    static String merchant(String body, VendorExtractor.Payee payee) {
         if (payee.kind() == VendorExtractor.Kind.ACCOUNT_ONLY || payee.kind() == VendorExtractor.Kind.CARD_PAYMENT) {
             return "";
         }

@@ -87,7 +87,7 @@ final class SmartAlerts {
                     && m.transaction() != null && m.transaction().kind == FinanceSms.Kind.EXPENSE).map(m -> m.transaction().amount).sorted().collect(java.util.stream.Collectors.toList());
                 if (prior.size() < 5 || tx.amount.compareTo(new BigDecimal("1000")) < 0 || tx.amount.compareTo(prior.get(prior.size()/2).multiply(BigDecimal.valueOf(3))) < 0) continue;
                 emit(c, "unusual:" + message.fingerprint(), "Smart", "Unusual debit · −" + NotificationFactory.money(tx.amount),
-                    "Based on SMS detected · Tap to review", message.fingerprint(), CategoryReview.merchant(message.body));
+                    "Based on SMS detected · Tap to review", message.fingerprint(), CategoryReview.merchant(message));
             }
             var derived = new WorkbenchStore(c).derivedFinancialRows(messages, data.daily(), adjustments, zone);
             for (var cap : DerivedInsights.merchantCaps(derived, data.daily(), YearMonth.from(today), zone)) {

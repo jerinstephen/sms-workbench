@@ -28,7 +28,7 @@ record TransactionParties(String from, String to) {
             if (!suffix.isEmpty()) account = "Card · •••• " + suffix;
         }
         return incoming ? new TransactionParties(namedPayer(message.body), account)
-            : new TransactionParties(account, CategoryReview.merchant(message.body));
+            : new TransactionParties(account, CategoryReview.merchant(message));
     }
 
     private static String namedPayer(String sms) {

@@ -68,6 +68,10 @@ final class CategoryExpensesPanel {
     private final Set<Ledger.Message> selected = Collections.newSetFromMap(new IdentityHashMap<>());
     private BigDecimal selectedTotal = BigDecimal.ZERO;
     private DailyLedger lastBackup;
+    private int loadSeq;
+    private boolean closed;
+
+    private record LoadResult(List<Entry> entries, BigDecimal total, Set<Ledger.Message> validSet, long elapsedMs) {}
 
     CategoryExpensesPanel(MainActivity host, String category, YearMonth month, ZoneId zone) {
         this.host = host;
@@ -75,6 +79,10 @@ final class CategoryExpensesPanel {
         this.month = month;
         this.zone = zone;
         this.screen = new FinancePanel(host, host.daily.displayName(category));
+        this.screen.onDismiss(() -> {
+            closed = true;
+            host.flushPendingRefresh();
+        });
         this.headerSelectBtn = screen.headerAction("Select", this::toggleSelectMode);
 
         // Top fixed section (subtitle, search, chips)
@@ -175,7 +183,11 @@ final class CategoryExpensesPanel {
                 RowHolder h = view.getTag() instanceof RowHolder rh ? rh : null;
                 toggleEntry(entry, h != null ? h.check : null);
             } else {
-                host.editCategory(entry.message(), this::reloadAndDraw);
+                host.editCategoryInPanel(entry.message(), bulkChanged -> {
+                    if (closed) return;
+                    if (bulkChanged) reloadAndDrawAsync();
+                    else onSingleEntryEdited(entry);
+                });
             }
         });
         screen.root.addView(listView, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -215,38 +227,91 @@ final class CategoryExpensesPanel {
     }
 
     void open() {
-        reloadAndDraw();
+        subtitleView.setText("Loading Expenses...");
+        searchView.setVisibility(View.GONE);
+        footerHint.setVisibility(View.GONE);
+        headerSelectBtn.setVisibility(View.GONE);
+        listView.setVisibility(View.GONE);
+        emptyView.setVisibility(View.GONE);
+        bottomBar.setVisibility(View.GONE);
         screen.show();
+        reloadAndDrawAsync();
     }
 
-    private void reloadAndDraw() {
-        reloadEntries();
-        refreshChrome();
-        applyFilterAndSort();
+    private void reloadAndDrawAsync() {
+        final int seq = ++loadSeq;
+        final DailyLedger data = host.daily;
+        final FinanceAdjustments adj = host.adjustments;
+        final long startMs = month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
+        final long endMs = month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
+        host.runOffMain(() -> {
+            long t0 = System.nanoTime();
+            List<Ledger.Message> msgs = host.ensureMessagesLoadedForPanel();
+            host.warmMonthMerchantsOffMain(msgs, startMs, endMs);
+            var entries = new ArrayList<Entry>();
+            var validSet = Collections.newSetFromMap(new IdentityHashMap<Ledger.Message, Boolean>());
+            BigDecimal sum = BigDecimal.ZERO;
+            for (var m : msgs) {
+                if (m.date < startMs || m.date >= endMs) continue;
+                var alloc = data.allocations(adj, m);
+                BigDecimal amt = alloc.get(category);
+                if (amt == null) continue;
+                String merchant = CategoryReview.merchant(m);
+                String payee = !merchant.isEmpty() ? merchant : SenderHeader.bankLabel(m.sender);
+                String dateStr = SHORT_DATE.format(Instant.ofEpochMilli(m.date).atZone(zone));
+                entries.add(new Entry(m, payee, DailyLedger.key(payee), dateStr, amt));
+                sum = sum.add(amt);
+                validSet.add(m);
+            }
+            long elapsedMs = Math.round((System.nanoTime() - t0) / 1e6);
+            android.util.Log.i("SmsWorkbenchPerf", String.format(Locale.ENGLISH,
+                "category_panel_load_ms=%d entries=%d", elapsedMs, entries.size()));
+            return new LoadResult(entries, sum, validSet, elapsedMs);
+        }, res -> {
+            if (closed || seq != loadSeq) return;
+            allEntries.clear();
+            allEntries.addAll(res.entries());
+            totalAll = res.total();
+            selected.retainAll(res.validSet());
+            recomputeSelectedTotal();
+            refreshChrome();
+            applyFilterAndSort();
+        });
     }
 
-    private void reloadEntries() {
-        allEntries.clear();
-        totalAll = BigDecimal.ZERO;
-        DailyLedger data = host.daily;
-        long startMs = month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
-        long endMs = month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
-
-        var validSet = Collections.newSetFromMap(new IdentityHashMap<Ledger.Message, Boolean>());
-        for (var m : host.messages) {
-            if (m.date < startMs || m.date >= endMs) continue;
-            var alloc = data.allocations(host.adjustments, m);
-            BigDecimal amt = alloc.get(category);
-            if (amt == null) continue;
-            String merchant = CategoryReview.merchant(m.body);
-            String payee = !merchant.isEmpty() ? merchant : SenderHeader.bankLabel(m.sender);
-            String dateStr = SHORT_DATE.format(Instant.ofEpochMilli(m.date).atZone(zone));
-            allEntries.add(new Entry(m, payee, DailyLedger.key(payee), dateStr, amt));
-            totalAll = totalAll.add(amt);
-            validSet.add(m);
+    private void onSingleEntryEdited(Entry edited) {
+        var alloc = host.daily.allocations(host.adjustments, edited.message());
+        BigDecimal nextAmt = alloc.get(category);
+        if (nextAmt == null) {
+            allEntries.remove(edited);
+            visibleEntries.remove(edited);
+            totalAll = totalAll.subtract(edited.amount());
+            if (selected.remove(edited.message())) recomputeSelectedTotal();
+        } else {
+            BigDecimal diff = nextAmt.subtract(edited.amount());
+            if (diff.signum() != 0) {
+                totalAll = totalAll.add(diff);
+                var updated = new Entry(edited.message(), edited.payee(), edited.payeeKey(), edited.dateStr(), nextAmt);
+                int allIdx = allEntries.indexOf(edited);
+                if (allIdx >= 0) allEntries.set(allIdx, updated);
+                int visIdx = visibleEntries.indexOf(edited);
+                if (visIdx >= 0) visibleEntries.set(visIdx, updated);
+            }
         }
-        selected.retainAll(validSet);
-        recomputeSelectedTotal();
+        updateHeaderCounts();
+        searchView.setVisibility(!selecting && !allEntries.isEmpty() ? View.VISIBLE : View.GONE);
+        footerHint.setVisibility(!selecting && !allEntries.isEmpty() ? View.VISIBLE : View.GONE);
+        headerSelectBtn.setVisibility(allEntries.isEmpty() ? View.GONE : View.VISIBLE);
+        updateBottomBar();
+        boolean empty = visibleEntries.isEmpty();
+        listView.setVisibility(empty ? View.GONE : View.VISIBLE);
+        emptyView.setVisibility(empty ? View.VISIBLE : View.GONE);
+        if (empty) {
+            emptyView.setText(allEntries.isEmpty()
+                ? "No expenses left in " + host.daily.displayName(category) + " for " + MONTH_YEAR.format(month.atDay(1)) + "."
+                : "No matching expenses.");
+        }
+        adapter.notifyDataSetChanged();
     }
 
     private void recomputeSelectedTotal() {
@@ -522,13 +587,13 @@ final class CategoryExpensesPanel {
             String target = chosen[0];
             boolean rememberFuture = futureCheck.isChecked();
             DailyLedger backup = host.daily;
-            host.saveDaily(d -> {
+            host.saveDailyDeferred(d -> {
                 DailyLedger next = d;
                 for (var m : itemsToMove) {
                     if (m.hasSplit()) continue;
                     next = next.with("category:" + m.fingerprint(), target);
                     if (rememberFuture) {
-                        String vendor = DailyLedger.key(CategoryReview.merchant(m.body));
+                        String vendor = DailyLedger.key(CategoryReview.merchant(m));
                         if (!vendor.isEmpty()) {
                             next = next.with("merchant:" + vendor, target)
                                 .with("merchantdate:" + vendor, Long.toString(System.currentTimeMillis()));
@@ -545,7 +610,7 @@ final class CategoryExpensesPanel {
                 undoText.setText("Moved " + itemsToMove.size() + (itemsToMove.size() == 1 ? " expense" : " expenses")
                     + " to " + host.daily.displayName(target));
                 undoBar.setVisibility(View.VISIBLE);
-                reloadAndDraw();
+                reloadAndDrawAsync();
             });
         });
 
@@ -563,10 +628,10 @@ final class CategoryExpensesPanel {
         if (lastBackup == null) return;
         DailyLedger restore = lastBackup;
         lastBackup = null;
-        host.saveDaily(d -> restore, () -> {
+        host.saveDailyDeferred(d -> restore, () -> {
             undoBar.setVisibility(View.GONE);
             Toast.makeText(host, "Restored previous categories.", Toast.LENGTH_SHORT).show();
-            reloadAndDraw();
+            reloadAndDrawAsync();
         });
     }
 

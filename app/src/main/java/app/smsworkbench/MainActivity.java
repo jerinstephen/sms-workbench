@@ -145,6 +145,11 @@ public final class MainActivity extends GateActivity {
     private int summaryAutoCount;
     private long firstFrameMs = -1;
     private boolean homeVisibleLogged;
+    private boolean pendingUnderlyingRefresh;
+    private record DailyRowRef(MonthAnalytics.Movement movement, TextView categoryView) {}
+    private final Map<String, DailyRowRef> dailyRowCategoryViews = new HashMap<>();
+    private TextView dailySummaryTotalView;
+    private List<Ledger.Message> financialMessagesCache = Collections.emptyList();
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -334,7 +339,7 @@ public final class MainActivity extends GateActivity {
         panel.setPadding(dp(20),dp(12),dp(20),dp(24));
         panel.setBackground(shape(SURFACE,20));
         text(panel,"Categorize",20,INK,true);
-        String merchant = CategoryReview.merchant(message.body);
+        String merchant = CategoryReview.merchant(message);
         text(panel,merchant.isEmpty()?message.sender:merchant,17,INK,true);
         var amount = Ledger.expense(message);
         if (amount != null) text(panel,"−"+money(amount),22,theme.expense(),true);
@@ -479,6 +484,8 @@ public final class MainActivity extends GateActivity {
         }
         int previousY = currentScroll != null && destination.equals(renderedDestination) ? currentScroll.getScrollY() : 0;
         renderedDestination = destination;
+        dailyRowCategoryViews.clear();
+        dailySummaryTotalView = null;
         inboxRows = null;
         inboxCount = null;
         selectionCount = null;
@@ -1486,7 +1493,7 @@ public final class MainActivity extends GateActivity {
         var summary = card(content, DEEP);
         monthNavigation(summary);
         var data = analytics.getOrDefault(month, new MonthAnalytics());
-        text(summary, money(data.total.expenses), 32, Color.WHITE, true);
+        dailySummaryTotalView = text(summary, money(data.total.expenses), 32, Color.WHITE, true);
         text(summary, "SMS-detected spending · " + data.expenseByDay.size() + " days with spending", 13, ON_DEEP, false);
 
         var tools = new LinearLayout(this);
@@ -1768,11 +1775,41 @@ public final class MainActivity extends GateActivity {
         });
     }
 
+    private record PreparedBulkReview(ReviewBatch batch, List<ReviewBatch.Group> groups,
+                                      Map<String, Integer> usage, DailyLedger journal,
+                                      InboxData loadedInbox) {}
+
     private void bulkReview() {
-        var rows = messages;
         var journal = daily;
         var adjusted = adjustments;
-        run(() -> new ReviewBatch(rows,journal,adjusted), batch -> new BulkReview(this,batch,journal).open());
+        run(() -> {
+            long t0 = System.nanoTime();
+            InboxData loaded = null;
+            List<Ledger.Message> rows = messages;
+            DailyLedger activeDaily = journal;
+            FinanceAdjustments activeAdj = adjusted;
+            if (!archiveReady && !demo && store != null) {
+                var data = store.read();
+                loaded = new InboxData(data);
+                rows = loaded.items;
+                activeDaily = loaded.finance;
+                activeAdj = loaded.adjusted;
+            }
+            if (store != null && !demo) store.warmAllMerchants(rows);
+            var batch = new ReviewBatch(rows, activeDaily, activeAdj);
+            var groups = batch.groups(activeDaily, activeAdj);
+            var usage = ReviewBatch.categoryUsage(rows, activeDaily, activeAdj);
+            long elapsedMs = Math.round((System.nanoTime() - t0) / 1e6);
+            android.util.Log.i("SmsWorkbenchPerf", String.format(Locale.ENGLISH,
+                "bulk_review_prepare_ms=%d groups=%d pending=%d", elapsedMs, groups.size(), batch.pending.size()));
+            return new PreparedBulkReview(batch, groups, usage, activeDaily, loaded);
+        }, prep -> {
+            if (prep.loadedInbox() != null) {
+                setInbox(prep.loadedInbox());
+                archiveReady = true;
+            }
+            new BulkReview(this, prep.batch(), prep.groups(), prep.usage(), prep.journal()).open();
+        });
     }
 
     private SharedPreferences supportPreferences() {
@@ -2390,7 +2427,7 @@ public final class MainActivity extends GateActivity {
             if (message.transaction() == null || message.transaction().kind == FinanceSms.Kind.BILL
                     || !label.equals(BankBalances.accountLabel(message))) continue;
             var transaction = message.transaction();
-            String merchant = CategoryReview.merchant(message.body);
+            String merchant = CategoryReview.merchant(message);
             var row = financeRow(host, merchant.isEmpty() ? sender(message) : merchant,
                 transaction.kind.label + " · " + paymentMethod(message), money(transaction.amount));
             row.setOnClickListener(view -> showMessage(message));
@@ -2489,7 +2526,11 @@ public final class MainActivity extends GateActivity {
                 .setPadding(0, 0, 0, 0);
             text(row, transactionWhen(message) + " · Via " + paymentMethod(message), 12, MUTED, false)
                 .setPadding(0, dp(3), 0, 0);
-            text(row, movementCategory(movement), 12, MUTED, false).setPadding(0, dp(3), 0, dp(3));
+            var catView = text(row, movementCategory(movement), 12, MUTED, false);
+            catView.setPadding(0, dp(3), 0, dp(3));
+            if (movement.creditCategory() == null) {
+                dailyRowCategoryViews.put(message.fingerprint(), new DailyRowRef(movement, catView));
+            }
             row.setOnClickListener(view -> showMessage(message, movement.amount()));
         }
         if (movements.size() > dailyRows) button(parent, "Show more transactions", () -> { dailyRows += 25; render(); });
@@ -4196,6 +4237,14 @@ public final class MainActivity extends GateActivity {
     }
 
     void editCategory(Ledger.Message message, Runnable returnToList) {
+        editCategory(message, returnToList, null);
+    }
+
+    void editCategoryInPanel(Ledger.Message message, java.util.function.Consumer<Boolean> onEdited) {
+        editCategory(message, null, onEdited);
+    }
+
+    private void editCategory(Ledger.Message message, Runnable returnToList, java.util.function.Consumer<Boolean> onPanelEdited) {
         var tx = message.transaction();
         if (tx != null && tx.kind == FinanceSms.Kind.TRANSFER && FinanceSms.cardPayment(message.body)) {
             var scroll = new ScrollView(this);
@@ -4227,10 +4276,11 @@ public final class MainActivity extends GateActivity {
             return;
         }
         if (message.hasSplit()) {
+            Runnable splitDone = onPanelEdited != null ? () -> onPanelEdited.accept(true) : returnToList;
             new AlertDialog.Builder(dialogContext()).setTitle("Edit split expense")
                 .setItems(new String[]{"Category split", "People split and repayments", "View spend location on map"}, (view, which) -> {
-                    if (which == 0) editCategorySplit(message, returnToList);
-                    else if (which == 1) openPeopleExpense(message, returnToList);
+                    if (which == 0) editCategorySplit(message, splitDone);
+                    else if (which == 1) openPeopleExpense(message, splitDone);
                     else ExpenseLocation.openMap(this, message);
                 })
                 .setNegativeButton("Back", (view, choice) -> { if (returnToList != null) returnToList.run(); }).show();
@@ -4240,7 +4290,7 @@ public final class MainActivity extends GateActivity {
         var view = column();
         view.setPadding(dp(20), dp(8), dp(20), dp(12));
         scroll.addView(view);
-        String hint = CategoryReview.merchant(message.body);
+        String hint = CategoryReview.merchant(message);
         String merchant = hint.isEmpty() ? sender(message) : hint;
         text(view, merchant, 17, INK, true);
         var transaction = message.transaction();
@@ -4279,26 +4329,36 @@ public final class MainActivity extends GateActivity {
             int position = picker.getSelectedItemPosition();
             if (position <= 0 || position >= options.size() || Ledger.EXCLUDED.equals(options.get(position))) { toast("Choose a spending category first"); return; }
             String category = options.get(position), vendor = DailyLedger.key(hint);
-            var matches = new ArrayList<Ledger.Message>();
-            for (var m : messages) if (!m.hasSplit() && m.categoryOverride == null && Ledger.expense(m) != null
-                && daily.category(m).isEmpty() && vendor.equals(DailyLedger.key(CategoryReview.merchant(m.body)))) matches.add(m);
-            String[] rows = matches.stream().map(m -> MESSAGE_DATE.format(Instant.ofEpochMilli(m.date).atZone(zone)) + " · " + money(Ledger.expense(m))).toArray(String[]::new);
-            var previousDaily = daily;
-            Runnable future = () -> saveDaily(d -> d.with("merchant:" + vendor, category)
-                .with("merchantdate:" + vendor, Long.toString(System.currentTimeMillis()))
-                .with("category:" + message.fingerprint(), category), this::render);
-            new AlertDialog.Builder(dialogContext()).setTitle("Apply to " + rows.length + " Similar Transactions?")
-                .setItems(rows, null).setNegativeButton("Cancel", null).setNeutralButton("Future Only", (v, w) -> future.run())
-                .setPositiveButton("Apply to All", (v, w) -> saveDaily(d -> d.with("merchant:" + vendor, category)
-                    .with("merchantdate:" + vendor, "0").with("category:" + message.fingerprint(), category), () -> {
-                        render();
-                        new AlertDialog.Builder(dialogContext())
-                            .setTitle("Applied to " + rows.length + " Similar Transactions")
-                            .setMessage("Saved " + hint + " → " + category + ".")
-                            .setPositiveButton("OK", null)
-                            .setNeutralButton("Undo", (ud, uw) -> saveDaily(d -> previousDaily, this::render))
-                            .show();
-                    })).show();
+            var snapshotMessages = messages;
+            var snapshotDaily = daily;
+            run("Finding Similar Transactions...", () -> {
+                if (store != null && !demo) store.warmAllMerchants(snapshotMessages);
+                var matches = new ArrayList<Ledger.Message>();
+                for (var m : snapshotMessages) if (!m.hasSplit() && m.categoryOverride == null && Ledger.expense(m) != null
+                    && snapshotDaily.category(m).isEmpty() && vendor.equals(DailyLedger.key(CategoryReview.merchant(m)))) matches.add(m);
+                return matches.stream().map(m -> MESSAGE_DATE.format(Instant.ofEpochMilli(m.date).atZone(zone)) + " · " + money(Ledger.expense(m))).toArray(String[]::new);
+            }, rows -> {
+                var previousDaily = daily;
+                Runnable afterChange = () -> {
+                    if (onPanelEdited != null) onPanelEdited.accept(true);
+                    else render();
+                };
+                Runnable future = () -> saveDailyInternal(d -> d.with("merchant:" + vendor, category)
+                    .with("merchantdate:" + vendor, Long.toString(System.currentTimeMillis()))
+                    .with("category:" + message.fingerprint(), category), afterChange, onPanelEdited != null, null);
+                new AlertDialog.Builder(dialogContext()).setTitle("Apply to " + rows.length + " Similar Transactions?")
+                    .setItems(rows, null).setNegativeButton("Cancel", null).setNeutralButton("Future Only", (v, w) -> future.run())
+                    .setPositiveButton("Apply to All", (v, w) -> saveDailyInternal(d -> d.with("merchant:" + vendor, category)
+                        .with("merchantdate:" + vendor, "0").with("category:" + message.fingerprint(), category), () -> {
+                            afterChange.run();
+                            new AlertDialog.Builder(dialogContext())
+                                .setTitle("Applied to " + rows.length + " Similar Transactions")
+                                .setMessage("Saved " + hint + " → " + category + ".")
+                                .setPositiveButton("OK", null)
+                                .setNeutralButton("Undo", (ud, uw) -> saveDailyInternal(d -> previousDaily, afterChange, onPanelEdited != null, null))
+                                .show();
+                        }, onPanelEdited != null, null)).show();
+            });
         });
         var builder = new AlertDialog.Builder(dialogContext()).setTitle("Change spending category").setView(scroll)
             .setNegativeButton(returnToList == null ? "Cancel" : "Back", (dialog, choice) -> {
@@ -4306,13 +4366,14 @@ public final class MainActivity extends GateActivity {
             }).setPositiveButton("Save category", null);
         if (returnToList != null) builder.setOnCancelListener(dialog -> returnToList.run());
         var dialog = builder.show();
+        Runnable subEditDone = onPanelEdited != null ? () -> onPanelEdited.accept(true) : returnToList;
         if (splitAction != null) splitAction.setOnClickListener(clicked -> {
             dialog.dismiss();
-            editCategorySplit(message, returnToList);
+            editCategorySplit(message, subEditDone);
         });
         if (peopleAction != null) peopleAction.setOnClickListener(clicked -> {
             dialog.dismiss();
-            openPeopleExpense(message, returnToList);
+            openPeopleExpense(message, subEditDone);
         });
         var saveButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
         saveButton.setEnabled(false);
@@ -4327,10 +4388,11 @@ public final class MainActivity extends GateActivity {
             String chosen = options.get(selected);
             dialog.dismiss();
             if (!demo && message.categoryOverride == null && chosen != null && !Ledger.EXCLUDED.equals(chosen)) {
-                saveDaily(d -> d.with("category:" + message.fingerprint(), chosen), () -> {
+                saveDailyInternal(d -> d.with("category:" + message.fingerprint(), chosen), () -> {
                     toast("Spending category saved.");
-                    if (returnToList != null) returnToList.run();
-                });
+                    if (onPanelEdited != null) onPanelEdited.accept(false);
+                    else if (returnToList != null) returnToList.run();
+                }, onPanelEdited != null, message);
                 return;
             }
             int index = messages.indexOf(message);
@@ -4338,13 +4400,13 @@ public final class MainActivity extends GateActivity {
             var changed = new ArrayList<>(messages);
             changed.set(index, message.withCategory(chosen));
             if (demo) {
-                finishCategoryEdit(new InboxData(changed), returnToList);
+                finishCategoryEdit(new InboxData(changed), onPanelEdited != null ? () -> onPanelEdited.accept(true) : returnToList, onPanelEdited != null, null);
             } else {
                 run(() -> {
                     var data = new InboxData(changed);
                     save(changed);
                     return data;
-                }, data -> finishCategoryEdit(data, returnToList));
+                }, data -> finishCategoryEdit(data, onPanelEdited != null ? () -> onPanelEdited.accept(true) : returnToList, onPanelEdited != null, null));
             }
         });
     }
@@ -4577,7 +4639,7 @@ public final class MainActivity extends GateActivity {
     }
 
     private String expenseTitle(Ledger.Message item) {
-        String merchant = CategoryReview.merchant(item.body);
+        String merchant = CategoryReview.merchant(item);
         return (merchant.isEmpty() ? sender(item) : merchant) + " · "
             + MESSAGE_DATE.format(Instant.ofEpochMilli(item.date).atZone(zone));
     }
@@ -4867,8 +4929,16 @@ public final class MainActivity extends GateActivity {
     }
 
     private void finishCategoryEdit(InboxData data, Runnable returnToList) {
+        finishCategoryEdit(data, returnToList, false, null);
+    }
+
+    private void finishCategoryEdit(InboxData data, Runnable returnToList, boolean deferRender, Ledger.Message editedMessage) {
         setInbox(data);
-        render();
+        if (deferRender) {
+            pendingUnderlyingRefresh = true;
+        } else if (!tryUpdateSingleRow(editedMessage)) {
+            render();
+        }
         toast("Spending category saved.");
         if (returnToList != null) returnToList.run();
     }
@@ -5205,6 +5275,7 @@ public final class MainActivity extends GateActivity {
         final DailyLedger finance;
         final PaydayPlan.Today plan;
         final List<ParsedSmsIndex.Row> derived;
+        final List<Ledger.Message> financial;
 
         InboxData(List<Ledger.Message> items) {
             this(new Archive.State(items, deletedMessages));
@@ -5223,7 +5294,10 @@ public final class MainActivity extends GateActivity {
             this.deleted = deletedMessages;
             this.adjusted = adjustments;
             this.finance = nextDaily;
-            var financialItems = ParsedSmsIndex.filterFinancial(items);
+            var financialItems = !financialMessagesCache.isEmpty() || items.isEmpty()
+                ? financialMessagesCache
+                : ParsedSmsIndex.filterFinancial(items);
+            this.financial = financialItems;
             this.totals = new TreeMap<>();
             for (var m : financialItems) {
                 var parts = nextDaily.allocations(adjusted, m);
@@ -5250,6 +5324,7 @@ public final class MainActivity extends GateActivity {
             var financialItems = canQueryStore
                 ? store.financialMessages(items, finance, adjusted, zone)
                 : ParsedSmsIndex.filterFinancial(items);
+            this.financial = financialItems;
             long t1 = System.nanoTime();
             this.totals = new TreeMap<>();
             for (var m : financialItems) {
@@ -5288,6 +5363,15 @@ public final class MainActivity extends GateActivity {
     DailyScreen dailyScreen() { return new DailyScreen(this, zone, month, messages, adjustments, daily); }
 
     void saveDaily(java.util.function.UnaryOperator<DailyLedger> update, Runnable done) {
+        saveDailyInternal(update, done, false, null);
+    }
+
+    void saveDailyDeferred(java.util.function.UnaryOperator<DailyLedger> update, Runnable done) {
+        saveDailyInternal(update, done, true, null);
+    }
+
+    private void saveDailyInternal(java.util.function.UnaryOperator<DailyLedger> update, Runnable done,
+                                   boolean deferRender, Ledger.Message editedMessage) {
         if (busy || (!archiveReady && !summaryReady) || demo) {
             toast("Open your Workbench inbox before saving finance details.");
             return;
@@ -5301,8 +5385,53 @@ public final class MainActivity extends GateActivity {
             archiveReady = true;
             setInbox(result);
             done.run();
-            render();
+            if (deferRender) {
+                pendingUnderlyingRefresh = true;
+            } else if (!tryUpdateSingleRow(editedMessage)) {
+                render();
+            }
         });
+    }
+
+    private boolean tryUpdateSingleRow(Ledger.Message editedMessage) {
+        if (editedMessage == null) return false;
+        var ref = dailyRowCategoryViews.get(editedMessage.fingerprint());
+        if (ref == null || ref.movement().message() != editedMessage) return false;
+        ref.categoryView().setText(movementCategory(ref.movement()));
+        if (dailySummaryTotalView != null) {
+            var data = analytics.getOrDefault(month, new MonthAnalytics());
+            dailySummaryTotalView.setText(money(data.total.expenses));
+        }
+        return true;
+    }
+
+    void flushPendingRefresh() {
+        if (pendingUnderlyingRefresh && !isDestroyed()) {
+            pendingUnderlyingRefresh = false;
+            render();
+        }
+    }
+
+    <T> void runOffMain(Task<T> task, java.util.function.Consumer<T> done) {
+        runBackground(task, done);
+    }
+
+    List<Ledger.Message> ensureMessagesLoadedForPanel() throws Exception {
+        if (archiveReady || demo) return messages;
+        if (store == null) store = new WorkbenchStore(this);
+        var data = store.read();
+        var inboxData = new InboxData(data);
+        runOnUiThread(() -> {
+            if (!isDestroyed() && !archiveReady) {
+                setInbox(inboxData);
+                archiveReady = true;
+            }
+        });
+        return inboxData.items;
+    }
+
+    void warmMonthMerchantsOffMain(List<Ledger.Message> msgs, long startMs, long endMs) {
+        if (store != null && !demo) store.warmMonthMerchants(msgs, startMs, endMs);
     }
 
     private Set<String> usedRepaymentSms() {
@@ -5354,6 +5483,7 @@ public final class MainActivity extends GateActivity {
         daily = data.finance;
         homePlan = data.plan;
         derivedRows = data.derived;
+        financialMessagesCache = data.financial;
         summaryMessageCount = data.items.size();
         summaryReady = true;
         saveHomeSummaryAsync(data);
@@ -5631,7 +5761,7 @@ public final class MainActivity extends GateActivity {
         if (show) busyStatus.setText(busyLabel);
     }
 
-    private interface Task<T> { T run() throws Exception; }
+    interface Task<T> { T run() throws Exception; }
     private record QueuedTask(String label, boolean userInitiated, Runnable execute) {}
     private final ArrayDeque<QueuedTask> taskQueue = new ArrayDeque<>();
     private boolean taskRunning;

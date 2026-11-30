@@ -48,6 +48,10 @@ final class FinancePanel {
 
     void dismiss() { dialog.dismiss(); }
 
+    void onDismiss(Runnable listener) {
+        dialog.setOnDismissListener(d -> { if (listener != null) listener.run(); });
+    }
+
     void setTitle(String title) { heading.setText(title); }
 
     void menu(Consumer<View> showMenu) {

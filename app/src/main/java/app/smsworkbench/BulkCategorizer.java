@@ -56,7 +56,7 @@ final class BulkCategorizer {
     }
 
     private static String merchantKey(Ledger.Message item) {
-        return CategoryReview.merchant(item.body).toLowerCase(Locale.ROOT).replaceAll("[\\s-]+", " ").trim();
+        return CategoryReview.merchant(item).toLowerCase(Locale.ROOT).replaceAll("[\\s-]+", " ").trim();
     }
 
     private static String builtInCategory(String merchant) {

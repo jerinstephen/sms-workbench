@@ -71,7 +71,7 @@ final class AutoCategorizer {
             if (!explicit.isEmpty()) {
                 return new Result(explicit, SOURCE_USER, CONF_HIGH);
             }
-            String vendorKey = DailyLedger.key(CategoryReview.merchant(message.body));
+            String vendorKey = DailyLedger.key(CategoryReview.merchant(message));
             if (!vendorKey.isEmpty()) {
                 String ruleCat = daily.get("merchant:" + vendorKey);
                 String since = daily.get("merchantdate:" + vendorKey);
@@ -88,7 +88,7 @@ final class AutoCategorizer {
             return new Result(null, null, CONF_LOW);
         }
 
-        String merchantRaw = CategoryReview.merchant(message.body);
+        String merchantRaw = CategoryReview.merchant(message);
         String merchantLower = merchantRaw.toLowerCase(Locale.ROOT);
         String bodyLower = message.body == null ? "" : message.body.toLowerCase(Locale.ROOT);
         Map<String, String> dict = dictionary != null && !dictionary.isEmpty() ? dictionary : BUILTIN_FALLBACK;

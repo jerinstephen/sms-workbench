@@ -9,7 +9,7 @@ final class ReviewBatch {
     ReviewBatch(List<Ledger.Message> rows, DailyLedger data, FinanceAdjustments adjusted) {
         var seen = new HashSet<String>();
         for (var row : rows) {
-            var payee = VendorExtractor.extract(row.body);
+            var payee = row.payee();
             if (payee.kind() == VendorExtractor.Kind.CARD_PAYMENT) continue;
             String vendor = payee.name().isEmpty() ? merchant(row) : DailyLedger.key(payee.name());
             String saved = data.category(row);
@@ -38,7 +38,7 @@ final class ReviewBatch {
     List<Group> groups(DailyLedger data, FinanceAdjustments adjusted) {
         var byKey = new LinkedHashMap<String, List<Ledger.Message>>();
         for (var row : pending) {
-            var payee = VendorExtractor.extract(row.body);
+            var payee = row.payee();
             String key;
             if (payee.kind() == VendorExtractor.Kind.ACCOUNT_ONLY
                     || payee.kind() == VendorExtractor.Kind.UNKNOWN
@@ -70,7 +70,7 @@ final class ReviewBatch {
                 if (f.getValue() > best) { best = f.getValue(); common = f.getKey(); }
             }
             boolean noName = entry.getKey().startsWith("bank:");
-            var latestPayee = VendorExtractor.extract(latest.body);
+            var latestPayee = latest.payee();
             String title = noName ? SenderHeader.bankLabel(latest.sender) + " · No Name in SMS"
                 : (!latestPayee.name().isEmpty() ? latestPayee.name() : DailyLedger.vendor(latest));
             String methodLabel = adjusted.method(latest).label;
@@ -121,7 +121,7 @@ final class ReviewBatch {
         return total;
     }
 
-    static String merchant(Ledger.Message row) { return DailyLedger.key(CategoryReview.merchant(row.body)); }
+    static String merchant(Ledger.Message row) { return DailyLedger.key(CategoryReview.merchant(row)); }
 
     boolean record(String merchant,String category) {
         return !merchant.isEmpty() && corrections.computeIfAbsent(merchant,k -> new TreeMap<>())

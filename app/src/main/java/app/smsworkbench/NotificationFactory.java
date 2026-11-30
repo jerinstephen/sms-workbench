@@ -49,7 +49,7 @@ final class NotificationFactory {
     static Notification transaction(Context c,Ledger.Message sms,boolean card, Awareness.Summary summary) {
         var tx=sms.transaction();
         String bank=BankBalances.bankFor(sms); if(bank==null || bank.isEmpty()) bank="Bank";
-        String merchant=CategoryReview.merchant(sms.body);
+        String merchant=CategoryReview.merchant(sms);
         String ref=match("\\b(?:ref(?:erence)?(?:\\s*(?:no|id))?|utr|rrn)[. :#-]*([a-z0-9-]{6,32})\\b",sms.body);
         String suffix=TransactionParties.cardSuffix(sms.body);
         String header,party,metric,category=Ledger.category(sms);

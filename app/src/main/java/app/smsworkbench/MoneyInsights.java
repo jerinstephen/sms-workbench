@@ -46,7 +46,7 @@ final class MoneyInsights {
         var vendors=new TreeMap<String,List<Ledger.Message>>();
         for(var m:messages) {
             if(adjusted.expense(m)==null) continue;
-            String vendor=CategoryReview.merchant(m.body);
+            String vendor=CategoryReview.merchant(m);
             if(!vendor.isEmpty() && ("Subscriptions".equals(Ledger.category(m)) || m.body.toLowerCase(Locale.ROOT).matches("(?s).*\\b(subscription|recurring|autopay)\\b.*")))
                 vendors.computeIfAbsent(vendor.toUpperCase(Locale.ROOT),k->new ArrayList<>()).add(m);
         }

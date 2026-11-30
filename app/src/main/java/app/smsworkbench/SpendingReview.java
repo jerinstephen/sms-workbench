@@ -23,7 +23,7 @@ final class SpendingReview {
             if (tx.kind == FinanceSms.Kind.CREDIT)
                 credits.computeIfAbsent(tx.amount.stripTrailingZeros().toPlainString(), k -> new ArrayList<>()).add(m);
             if (tx.kind == FinanceSms.Kind.REFUND && BankBalances.signedAmount(tx,m.body) != null) {
-                String vendor = CategoryReview.merchant(m.body);
+                String vendor = CategoryReview.merchant(m);
                 if (!vendor.isEmpty()) refunds.computeIfAbsent(DailyLedger.key(vendor), k -> new ArrayList<>()).add(m);
             }
         }

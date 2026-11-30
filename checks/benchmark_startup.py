@@ -18,10 +18,15 @@ PKG = "app.smsworkbench.reports"
 ACTIVITY = f"{PKG}/app.smsworkbench.MainActivity"
 SEED_RECEIVER = f"{PKG}/app.smsworkbench.PerfBenchmarkReceiver"
 APK_PATH = os.path.join("app", "build", "outputs", "apk", "sideload", "debug", "app-sideload-debug.apk")
+ADB_SERIAL: str | None = None
 
 
 def run_adb(*args: str, check: bool = True) -> str:
-    res = subprocess.run([ADB, *args], capture_output=True, text=True, check=check)
+    cmd = [ADB]
+    if ADB_SERIAL:
+        cmd.extend(["-s", ADB_SERIAL])
+    cmd.extend(args)
+    res = subprocess.run(cmd, capture_output=True, text=True, check=check)
     return res.stdout
 
 
@@ -62,7 +67,9 @@ def extract_kv(line: str) -> dict[str, str]:
     return dict(re.findall(r"([a-zA-Z0-9_]+)=([^\s]+)", line))
 
 
-def benchmark_count(count: int) -> dict[str, str]:
+def benchmark_count(count: int, release_apk: str | None = None) -> dict[str, str]:
+    if release_apk:
+        run_adb("install", "-r", "-d", APK_PATH)
     run_adb("logcat", "-c")
     run_adb(
         "shell", "am", "broadcast",
@@ -72,6 +79,8 @@ def benchmark_count(count: int) -> dict[str, str]:
         "--ez", "clear", "true",
     )
     wait_for_log(rf"perf_seed count={count}\b", timeout_s=180.0)
+    if release_apk:
+        run_adb("install", "-r", release_apk)
 
     run_adb("shell", "am", "force-stop", PKG)
     time.sleep(1.0)
@@ -116,20 +125,25 @@ def benchmark_count(count: int) -> dict[str, str]:
 
 
 def main():
+    global ADB_SERIAL
     parser = argparse.ArgumentParser()
     parser.add_argument("--no-install", action="store_true")
     parser.add_argument("--counts", default="2000,10000,50000")
+    parser.add_argument("--serial", default=None)
+    parser.add_argument("--release-apk", default=None)
     args = parser.parse_args()
+    ADB_SERIAL = args.serial
 
-    if not args.no_install:
-        run_adb("install", "-r", APK_PATH)
+    if not args.no_install and not args.release_apk:
+        run_adb("install", "-r", "-d", APK_PATH)
 
     model = run_adb("shell", "getprop", "ro.product.model").strip()
     sdk = run_adb("shell", "getprop", "ro.build.version.release").strip()
-    print(f"Device: {model} (Android {sdk})")
+    variant = "sideloadRelease (R8)" if args.release_apk else "sideloadDebug"
+    print(f"Device: {model} (Android {sdk}) · Variant: {variant}")
 
     counts = [int(c.strip()) for c in args.counts.split(",") if c.strip()]
-    rows = [benchmark_count(c) for c in counts]
+    rows = [benchmark_count(c, args.release_apk) for c in counts]
 
     print("\n| Messages | `am start -W` Cold (ms) | Process -> First Frame (ms) | First Frame -> Home (ms) | Process -> Home (ms) | `WorkbenchStore.read()` | `InboxData` Total | Peak PSS (MB) | Repeat Launch (ms) |")
     print("|---:|---:|---:|---:|---:|---:|---:|---:|---:|")

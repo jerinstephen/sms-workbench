@@ -38,12 +38,19 @@ final class BulkReview {
     private boolean saving;
 
     BulkReview(MainActivity host, ReviewBatch batch, DailyLedger data) {
+        this(host, batch, batch.groups(data, host.adjustments),
+            ReviewBatch.categoryUsage(host.messages, data, host.adjustments), data);
+    }
+
+    BulkReview(MainActivity host, ReviewBatch batch, List<ReviewBatch.Group> groups,
+               Map<String, Integer> usage, DailyLedger data) {
         this.host = host;
         this.batch = batch;
         this.data = data;
-        this.groups = batch.groups(data, host.adjustments);
-        this.usage = ReviewBatch.categoryUsage(host.messages, data, host.adjustments);
+        this.groups = groups;
+        this.usage = usage;
         this.screen = new FinancePanel(host, "Review Spending");
+        this.screen.onDismiss(host::flushPendingRefresh);
         this.body = screen.body();
         screen.scroll().addView(body);
     }
@@ -213,7 +220,7 @@ final class BulkReview {
             screen.action(fRow, "Use for Future Payments", () -> {
                 if (saving) return;
                 saving = true;
-                host.saveDaily(d -> d.with("merchant:" + vKey, vCat)
+                host.saveDailyDeferred(d -> d.with("merchant:" + vKey, vCat)
                     .with("merchantdate:" + vKey, Long.toString(System.currentTimeMillis())), () -> {
                         saving = false;
                         data = host.daily;
@@ -355,7 +362,7 @@ final class BulkReview {
         saving = true;
         lastBackup = data;
         String vendor = ReviewBatch.merchant(g.latest());
-        host.saveDaily(d -> {
+        host.saveDailyDeferred(d -> {
             DailyLedger next = d;
             int updated = 0;
             for (var m : g.items()) {
@@ -420,7 +427,7 @@ final class BulkReview {
         if (saving) return;
         saving = true;
         lastBackup = data;
-        host.saveDaily(d -> d.with("category:" + row.fingerprint(), category), () -> {
+        host.saveDailyDeferred(d -> d.with("category:" + row.fingerprint(), category), () -> {
             saving = false;
             data = host.daily;
             categorizedCount++;
@@ -450,7 +457,7 @@ final class BulkReview {
             screen.action(body, "Undo Last Batch", () -> {
                 DailyLedger restore = lastBackup;
                 lastBackup = null;
-                host.saveDaily(d -> restore, () -> {
+                host.saveDailyDeferred(d -> restore, () -> {
                     data = host.daily;
                     categorizedCount = Math.max(0, categorizedCount - lastBatchCount);
                     Toast.makeText(host, "Last batch undone.", Toast.LENGTH_SHORT).show();

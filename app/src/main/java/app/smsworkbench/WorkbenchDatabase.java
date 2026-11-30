@@ -9,7 +9,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.*;
 
-@Database(entities = {WorkbenchDatabase.Part.class, WorkbenchDatabase.OverrideRow.class, WorkbenchDatabase.TransactionRow.class, WorkbenchDatabase.HomeSummaryRow.class}, version = 5, exportSchema = false)
+@Database(entities = {WorkbenchDatabase.Part.class, WorkbenchDatabase.OverrideRow.class, WorkbenchDatabase.TransactionRow.class, WorkbenchDatabase.HomeSummaryRow.class}, version = 6, exportSchema = false)
 public abstract class WorkbenchDatabase extends RoomDatabase {
     @Entity(tableName = "parts", primaryKeys = {"owner", "part"})
     public static class Part {
@@ -37,6 +37,7 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
         public String bank;
         @ColumnInfo(name = "account_suffix") public String accountSuffix;
         public String merchant;
+        @ColumnInfo(name = "merchant_display") public String merchantDisplay;
         public String category;
         @ColumnInfo(name = "category_source") public String categorySource;
         public String confidence;
@@ -99,6 +100,15 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
         List<String> searchFingerprints(String pattern, int limit, int offset);
         @Query("SELECT * FROM parts WHERE owner IN (:owners) ORDER BY owner, part")
         List<Part> readBatch(List<String> owners);
+        @Query("SELECT fingerprint, merchant_display FROM transactions WHERE is_financial = 1 AND timestamp >= :start AND timestamp < :end AND merchant_display IS NOT NULL")
+        List<MerchantDisplayRow> monthMerchantDisplay(long start, long end);
+        @Query("SELECT fingerprint, merchant_display FROM transactions WHERE is_financial = 1 AND merchant_display IS NOT NULL")
+        List<MerchantDisplayRow> allMerchantDisplay();
+    }
+
+    public static class MerchantDisplayRow {
+        @NonNull public String fingerprint = "";
+        @ColumnInfo(name = "merchant_display") public String merchantDisplay;
     }
 
     public static class MerchantSum {
@@ -141,9 +151,15 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
         }
     };
 
+    static final Migration MIGRATION_5_6 = new Migration(5, 6) {
+        @Override public void migrate(@NonNull SupportSQLiteDatabase db) {
+            db.execSQL("ALTER TABLE `transactions` ADD COLUMN `merchant_display` TEXT");
+        }
+    };
+
     static synchronized WorkbenchDatabase open(Context context) {
         if (instance == null) instance = Room.databaseBuilder(context.getApplicationContext(),
-            WorkbenchDatabase.class, "workbench.sqlite").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build();
+            WorkbenchDatabase.class, "workbench.sqlite").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build();
         return instance;
     }
 

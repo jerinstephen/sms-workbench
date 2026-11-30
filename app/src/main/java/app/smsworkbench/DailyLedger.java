@@ -99,7 +99,7 @@ final class DailyLedger {
 
     static String vendor(Ledger.Message item) {
         if (item.type == StatementCsv.TYPE && item.transaction() != null) return item.body.split("\n",-1)[1];
-        String merchant = CategoryReview.merchant(item.body);
+        String merchant = CategoryReview.merchant(item);
         return merchant.isEmpty() ? item.sender : merchant;
     }
 
@@ -118,7 +118,7 @@ final class DailyLedger {
         var normal = adjustments.allocations(message);
         String custom = category(message);
         if (custom.isEmpty() && !message.hasSplit() && message.categoryOverride == null) {
-            String vendor = key(CategoryReview.merchant(message.body));
+            String vendor = key(CategoryReview.merchant(message));
             String since = get("merchantdate:" + vendor);
             if (!vendor.isEmpty() && !since.isEmpty() && message.date >= Long.parseLong(since)) custom = get("merchant:" + vendor);
         }

@@ -125,6 +125,23 @@ public final class HomeSummaryCheck {
         try { HomeSummaryCodec.decode(corrupted); } catch (Exception expected) { threw = true; }
         assert threw : "Corrupted summary payload must throw on decode";
 
-        System.out.println("HomeSummaryCheck passed: exact paise parity, category invalidation, and corruption detection.");
+        // Verify cached merchant extraction and ParsedSmsIndex merchantDisplay parity
+        for (var m : all) {
+            String raw = CategoryReview.merchant(m.body);
+            String cached = CategoryReview.merchant(m);
+            assert raw.equals(cached) : "Cached merchant mismatch: " + raw + " vs " + cached;
+            assert m.payee().equals(VendorExtractor.extract(m.body)) : "Cached payee mismatch";
+            var parsedRow = ParsedSmsIndex.parse(m, daily, adj, zone, ParsedSmsIndex.PARSER_VERSION, rulesBefore);
+            if (parsedRow.financial()) {
+                assert raw.equals(parsedRow.merchantDisplay()) : "Parsed merchantDisplay mismatch: " + raw + " vs " + parsedRow.merchantDisplay();
+                assert DailyLedger.key(raw).equals(parsedRow.merchant()) : "Parsed merchant key mismatch";
+            }
+        }
+        var batch = new ReviewBatch(all, daily, adj);
+        var usage = ReviewBatch.categoryUsage(all, daily, adj);
+        assert usage.getOrDefault("Groceries", 0) >= 1 : "categoryUsage should include Groceries";
+        assert batch.groups(daily, adj) != null;
+
+        System.out.println("HomeSummaryCheck passed: exact paise parity, category invalidation, corruption detection, and merchant cache parity.");
     }
 }
