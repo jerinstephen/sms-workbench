@@ -17,3 +17,11 @@ All benchmarks use synthetic inboxes (2,000 / 10,000 / 50,000 messages with fict
 - **2,000:** `filter=104.0`, `totals=431.6`, `analytics=50.1`, `balances=17.2`, `payday=236.7`, `cards=63.8`
 - **10,000:** `filter=90.3`, `totals=1307.6`, `analytics=218.9`, `balances=88.9`, `payday=1072.8`, `cards=169.7`
 - **50,000:** `filter=420.3`, `totals=5470.1`, `analytics=952.3`, `balances=478.9`, `payday=4627.4`, `cards=961.0`
+
+## Step 1 — Persisted Home Summary (`home_summary` Room Table)
+
+| Messages | `am start -W` Cold (ms) | Process -> First Frame (ms) | First Frame -> Home (ms) | Process -> Home (ms) | `WorkbenchStore.read()` | `InboxData` Total | Peak PSS (MB) | Repeat Launch (ms) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2,000 | 361 | 243 | 147 | 390 | Skipped (summary hit) | Skipped | 53.7 | 124 |
+| 10,000 | 536 | 365 | 252 | 617 | Skipped (summary hit) | Skipped | 51.8 | 114 |
+| 50,000 | 346 | 238 | 173 | 411 | Skipped (summary hit) | Skipped | 53.4 | 111 |

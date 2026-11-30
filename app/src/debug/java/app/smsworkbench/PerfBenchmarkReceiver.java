@@ -27,7 +27,32 @@ public final class PerfBenchmarkReceiver extends BroadcastReceiver {
                 }
                 var messages = SyntheticInboxGenerator.generate(count, System.currentTimeMillis());
                 var store = new WorkbenchStore(appContext);
-                store.putInbox(new Archive.State(messages, Collections.emptySet()));
+                var data = store.putInbox(new Archive.State(messages, Collections.emptySet()));
+                var zone = java.time.ZoneId.systemDefault();
+                var financial = store.financialMessages(data.inbox().messages(), data.daily(), data.adjustments(), zone);
+                var totals = new java.util.TreeMap<java.time.YearMonth, java.util.Map<String, java.math.BigDecimal>>();
+                for (var m : financial) {
+                    var parts = data.daily().allocations(data.adjustments(), m);
+                    if (parts.isEmpty()) continue;
+                    var ym = java.time.YearMonth.from(java.time.Instant.ofEpochMilli(m.date).atZone(zone));
+                    var buckets = totals.computeIfAbsent(ym, k -> new java.util.HashMap<>());
+                    parts.forEach((k, v) -> buckets.merge(k, v, java.math.BigDecimal::add));
+                }
+                var analytics = MonthAnalytics.index(financial, zone, data.adjustments());
+                var balances = BankBalances.history(financial, zone);
+                var cards = CardAccounts.index(financial, zone, data.adjustments());
+                var plan = PaydayPlan.today(data.daily(), financial, data.adjustments(), java.time.LocalDate.now(zone), zone, balances);
+                var derived = store.derivedFinancialRows(financial, data.daily(), data.adjustments(), zone);
+                int autoCount = 0;
+                for (var r : derived) {
+                    if (r.categorySource() != null && !AutoCategorizer.SOURCE_USER.equals(r.categorySource())
+                            && !AutoCategorizer.SOURCE_RULE.equals(r.categorySource())) {
+                        autoCount++;
+                    }
+                }
+                store.saveHomeSummary(store.computeHomeSummary(
+                    data.inbox().messages().size(), autoCount, data.daily(), data.adjustments(),
+                    zone, totals, analytics, balances, cards, plan));
                 WorkbenchStore.clearCacheForBenchmark();
                 long elapsedMs = Math.round((System.nanoTime() - t0) / 1e6);
                 Log.i("SmsWorkbenchPerf", String.format(Locale.ENGLISH,

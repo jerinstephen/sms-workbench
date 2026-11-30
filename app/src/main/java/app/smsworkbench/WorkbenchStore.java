@@ -10,9 +10,30 @@ final class WorkbenchStore {
     // All store instances serialize writes under LOCK. A successful write invalidates other snapshots.
     private static volatile long generation;
     private static volatile long inboxGeneration;
+    private static volatile boolean revisionsLoaded;
 
     static long revision() { return generation; }
     static long inboxRevision() { return inboxGeneration; }
+
+    private static void ensureRevisionsLoaded(Context context) {
+        if (revisionsLoaded) return;
+        synchronized (LOCK) {
+            if (revisionsLoaded) return;
+            var prefs = context.getApplicationContext().getSharedPreferences("workbench_revisions", Context.MODE_PRIVATE);
+            generation = prefs.getLong("generation", 0L);
+            inboxGeneration = prefs.getLong("inbox_generation", 0L);
+            revisionsLoaded = true;
+        }
+    }
+
+    private void bumpRevisions(boolean inboxChanged) {
+        if (inboxChanged) inboxGeneration++;
+        generation++;
+        context.getSharedPreferences("workbench_revisions", Context.MODE_PRIVATE).edit()
+            .putLong("generation", generation)
+            .putLong("inbox_generation", inboxGeneration)
+            .apply();
+    }
     private List<Ledger.Message> indexedSource;
     private Map<String, Ledger.Message> indexedMessages;
     private Archive.State indexedState;
@@ -27,6 +48,7 @@ final class WorkbenchStore {
 
     WorkbenchStore(Context context) {
         this.context = context.getApplicationContext();
+        ensureRevisionsLoaded(this.context);
         db = WorkbenchDatabase.open(context);
         inbox = new AtomicFile(new File(context.getFilesDir(), "inbox.bin"));
         legacyTrips = new AtomicFile(new File(context.getFilesDir(), "trips.bin"));
@@ -224,6 +246,79 @@ final class WorkbenchStore {
         }
     }
 
+    HomeSummaryCodec.Summary readHomeSummary() {
+        try {
+            var row = db.parts().homeSummary();
+            if (row == null) return null;
+            if (row.schemaVersion != HomeSummaryCodec.SCHEMA_VERSION || row.payload.length == 0) {
+                db.parts().clearHomeSummary();
+                return null;
+            }
+            if (HomeSummaryCodec.crc32(row.payload) != row.checksum) {
+                db.parts().clearHomeSummary();
+                return null;
+            }
+            return HomeSummaryCodec.decode(row.payload);
+        } catch (Exception corrupted) {
+            try { db.parts().clearHomeSummary(); } catch (Exception ignored) {}
+            return null;
+        }
+    }
+
+    void saveHomeSummary(HomeSummaryCodec.Summary summary) {
+        try {
+            byte[] payload = HomeSummaryCodec.encode(summary);
+            var row = new WorkbenchDatabase.HomeSummaryRow();
+            row.id = 1;
+            row.schemaVersion = summary.schemaVersion();
+            row.dataRevision = summary.dataRevision();
+            row.inboxRevision = summary.inboxRevision();
+            row.parserVersion = summary.parserVersion();
+            row.rulesVersion = summary.rulesVersion();
+            row.computedAt = summary.computedAt();
+            row.checksum = HomeSummaryCodec.crc32(payload);
+            row.payload = payload;
+            synchronized (LOCK) {
+                db.parts().saveHomeSummary(row);
+            }
+        } catch (Exception ignored) {
+            // Summary write failure is non-fatal; cold start falls back to full read.
+        }
+    }
+
+    HomeSummaryCodec.Summary computeHomeSummary(
+        int messageCount,
+        int autoCategorizedCount,
+        DailyLedger daily,
+        FinanceAdjustments adjusted,
+        java.time.ZoneId zone,
+        java.util.Map<java.time.YearMonth, java.util.Map<String, java.math.BigDecimal>> totals,
+        java.util.Map<java.time.YearMonth, MonthAnalytics> analytics,
+        java.util.List<BankBalances.History> balances,
+        java.util.List<CardAccounts.Account> cards,
+        PaydayPlan.Today plan
+    ) {
+        int rulesVer = ParsedSmsIndex.rulesVersion(daily, adjusted, autoCategorizeEnabled());
+        return new HomeSummaryCodec.Summary(
+            HomeSummaryCodec.SCHEMA_VERSION,
+            generation,
+            inboxGeneration,
+            ParsedSmsIndex.PARSER_VERSION,
+            rulesVer,
+            System.currentTimeMillis(),
+            java.time.LocalDate.now(zone),
+            messageCount,
+            autoCategorizedCount,
+            daily,
+            adjusted,
+            totals,
+            analytics,
+            balances,
+            cards,
+            plan
+        );
+    }
+
     private WorkbenchData readLocked() throws Exception {
         if (cached != null) return cached;
         if (!db.parts().exists("order")) {
@@ -363,7 +458,8 @@ final class WorkbenchStore {
             DailyLedger current = raw == null ? DailyLedger.EMPTY : DailyLedger.decode(raw);
             DailyLedger next = update.apply(current);
             db.put("daily", next.encode());
-            generation++;
+            if (cached != null) cached = new WorkbenchData(cached.inbox(), cached.trips(), next);
+            bumpRevisions(false);
             return next;
         }
     }
@@ -628,9 +724,8 @@ final class WorkbenchStore {
             writeSections(previous, next);
             return next;
         });
-        if (previous.inbox() != data.inbox()) inboxGeneration++;
+        bumpRevisions(previous.inbox() != data.inbox());
         cached = data;
-        generation++;
         SpendingWidget.refresh(context);
         return data;
     }

@@ -9,7 +9,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.*;
 
-@Database(entities = {WorkbenchDatabase.Part.class, WorkbenchDatabase.OverrideRow.class, WorkbenchDatabase.TransactionRow.class}, version = 4, exportSchema = false)
+@Database(entities = {WorkbenchDatabase.Part.class, WorkbenchDatabase.OverrideRow.class, WorkbenchDatabase.TransactionRow.class, WorkbenchDatabase.HomeSummaryRow.class}, version = 5, exportSchema = false)
 public abstract class WorkbenchDatabase extends RoomDatabase {
     @Entity(tableName = "parts", primaryKeys = {"owner", "part"})
     public static class Part {
@@ -48,6 +48,19 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
         @ColumnInfo(name = "credit_card") public boolean creditCard;
     }
 
+    @Entity(tableName = "home_summary")
+    public static class HomeSummaryRow {
+        @PrimaryKey public int id = 1;
+        @ColumnInfo(name = "schema_version") public int schemaVersion;
+        @ColumnInfo(name = "data_revision") public long dataRevision;
+        @ColumnInfo(name = "inbox_revision") public long inboxRevision;
+        @ColumnInfo(name = "parser_version") public int parserVersion;
+        @ColumnInfo(name = "rules_version") public int rulesVersion;
+        @ColumnInfo(name = "computed_at") public long computedAt;
+        @ColumnInfo(name = "checksum") public long checksum;
+        @NonNull public byte[] payload = new byte[0];
+    }
+
     @Dao
     public interface Parts {
         @Query("SELECT owner, payload FROM parts WHERE owner GLOB 'sms:*' ORDER BY owner, part")
@@ -72,6 +85,9 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
         @Query("SELECT COUNT(*) FROM transactions WHERE is_financial = 1 AND category_source IN ('merchant_list', 'keyword', 'auto')") int autoCategorizedCount();
         @Query("SELECT * FROM transactions WHERE category_source = 'user'") List<TransactionRow> userCategorizedRows();
         @Query("UPDATE transactions SET category = NULL, category_source = NULL, confidence = NULL WHERE category_source IN ('merchant_list', 'keyword', 'auto')") void clearAutoCategories();
+        @Query("SELECT * FROM home_summary WHERE id = 1") HomeSummaryRow homeSummary();
+        @Insert(onConflict = OnConflictStrategy.REPLACE) void saveHomeSummary(HomeSummaryRow row);
+        @Query("DELETE FROM home_summary") void clearHomeSummary();
     }
 
     public static class MerchantSum {
@@ -108,9 +124,15 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
         }
     };
 
+    static final Migration MIGRATION_4_5 = new Migration(4, 5) {
+        @Override public void migrate(@NonNull SupportSQLiteDatabase db) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS `home_summary` (`id` INTEGER NOT NULL, `schema_version` INTEGER NOT NULL, `data_revision` INTEGER NOT NULL, `inbox_revision` INTEGER NOT NULL, `parser_version` INTEGER NOT NULL, `rules_version` INTEGER NOT NULL, `computed_at` INTEGER NOT NULL, `checksum` INTEGER NOT NULL, `payload` BLOB NOT NULL, PRIMARY KEY(`id`))");
+        }
+    };
+
     static synchronized WorkbenchDatabase open(Context context) {
         if (instance == null) instance = Room.databaseBuilder(context.getApplicationContext(),
-            WorkbenchDatabase.class, "workbench.sqlite").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build();
+            WorkbenchDatabase.class, "workbench.sqlite").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build();
         return instance;
     }
 

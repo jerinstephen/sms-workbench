@@ -135,6 +135,9 @@ public final class MainActivity extends GateActivity {
     private volatile boolean importPaused;
     private boolean demo;
     private boolean archiveReady;
+    private boolean summaryReady;
+    private int summaryMessageCount;
+    private int summaryAutoCount;
     private long firstFrameMs = -1;
     private boolean homeVisibleLogged;
 
@@ -166,9 +169,64 @@ public final class MainActivity extends GateActivity {
             });
         }
         freshnessState = "updating";
-        run("Loading Inbox...", () -> {
+        worker.execute(() -> {
             long t0 = System.nanoTime();
             store = new WorkbenchStore(this);
+            var summary = store.readHomeSummary();
+            long tSum = System.nanoTime();
+            if (summary != null) {
+                int currentRules = ParsedSmsIndex.rulesVersion(summary.daily(), summary.adjusted(), store.autoCategorizeEnabled());
+                boolean fresh = summary.dataRevision() == WorkbenchStore.revision()
+                    && summary.inboxRevision() == WorkbenchStore.inboxRevision()
+                    && summary.parserVersion() == ParsedSmsIndex.PARSER_VERSION
+                    && summary.rulesVersion() == currentRules
+                    && LocalDate.now(zone).equals(summary.planDate());
+                android.util.Log.i("SmsWorkbenchPerf", String.format(Locale.ENGLISH,
+                    "startup_summary hit=true fresh=%s read_ms=%.1f messages=%d",
+                    fresh, (tSum - t0) / 1e6, summary.messageCount()));
+                runOnUiThread(() -> {
+                    if (isDestroyed()) return;
+                    applyHomeSummary(summary);
+                    lastLoadedAt = summary.computedAt();
+                    freshnessState = fresh ? "loaded" : "updating";
+                    render();
+                    logHomeVisible(processStartMs);
+                    if (fresh) {
+                        openNoticeIfReady();
+                        runPendingWidgetAction();
+                        scheduleRecentSms();
+                        offerPhoneImport();
+                    } else {
+                        loadFullInboxAsync(processStartMs, true);
+                    }
+                });
+                return;
+            }
+            android.util.Log.i("SmsWorkbenchPerf", String.format(Locale.ENGLISH,
+                "startup_summary hit=false read_ms=%.1f", (tSum - t0) / 1e6));
+            runOnUiThread(() -> {
+                if (!isDestroyed()) loadFullInboxAsync(processStartMs, false);
+            });
+        });
+    }
+
+    private void logHomeVisible(long processStartMs) {
+        if (!homeVisibleLogged && root != null) {
+            homeVisibleLogged = true;
+            root.post(() -> {
+                long homeMs = android.os.SystemClock.elapsedRealtime() - processStartMs;
+                long ff = firstFrameMs >= 0 ? firstFrameMs : homeMs;
+                android.util.Log.i("SmsWorkbenchPerf", String.format(Locale.ENGLISH,
+                    "startup_timeline process_to_first_frame_ms=%d first_frame_to_home_ms=%d process_to_home_ms=%d",
+                    ff, Math.max(0L, homeMs - ff), homeMs));
+            });
+        }
+    }
+
+    private void loadFullInboxAsync(long processStartMs, boolean hasSummary) {
+        run(hasSummary ? "Updating..." : "Loading Inbox...", () -> {
+            long t0 = System.nanoTime();
+            if (store == null) store = new WorkbenchStore(this);
             var data = store.read();
             long t1 = System.nanoTime();
             var inboxData = new InboxData(data);
@@ -184,16 +242,7 @@ public final class MainActivity extends GateActivity {
             lastLoadedAt = System.currentTimeMillis();
             saveHomeSnapshot();
             render();
-            if (!homeVisibleLogged && root != null) {
-                homeVisibleLogged = true;
-                root.post(() -> {
-                    long homeMs = android.os.SystemClock.elapsedRealtime() - processStartMs;
-                    long ff = firstFrameMs >= 0 ? firstFrameMs : homeMs;
-                    android.util.Log.i("SmsWorkbenchPerf", String.format(Locale.ENGLISH,
-                        "startup_timeline process_to_first_frame_ms=%d first_frame_to_home_ms=%d process_to_home_ms=%d",
-                        ff, Math.max(0L, homeMs - ff), homeMs));
-                });
-            }
+            logHomeVisible(processStartMs);
             openNoticeIfReady();
             runPendingWidgetAction();
             scheduleRecentSms();
@@ -575,6 +624,10 @@ public final class MainActivity extends GateActivity {
         }
         page = destination;
         visible = RECENT_MESSAGES;
+        if (!"Home".equals(destination) && !"Settings".equals(destination) && !"Appearance".equals(destination)
+                && !archiveReady && !demo && store != null) {
+            loadFullInboxAsync(android.os.SystemClock.elapsedRealtime(), summaryReady);
+        }
         render();
         scheduleRecentSms();
     }
@@ -1482,7 +1535,7 @@ public final class MainActivity extends GateActivity {
         var snapshot = GateActivity.pinEnabled(this) ? null : HomeSnapshot.read(this);
         if (importingSms) importProgressCard();
         freshnessBanner(snapshot);
-        if (!archiveReady) {
+        if (!archiveReady && !summaryReady) {
             if (snapshot != null) renderHomeSnapshot(snapshot);
             else loadingCards();
             return;
@@ -1509,11 +1562,15 @@ public final class MainActivity extends GateActivity {
             button(content, "Review Uncategorized Spending", this::bulkReview);
         if (!demo) {
             int autoCount = 0;
-            for (var r : derivedRows) {
-                if (r.categorySource() != null && !AutoCategorizer.SOURCE_USER.equals(r.categorySource())
-                        && !AutoCategorizer.SOURCE_RULE.equals(r.categorySource())) {
-                    autoCount++;
+            if (archiveReady) {
+                for (var r : derivedRows) {
+                    if (r.categorySource() != null && !AutoCategorizer.SOURCE_USER.equals(r.categorySource())
+                            && !AutoCategorizer.SOURCE_RULE.equals(r.categorySource())) {
+                        autoCount++;
+                    }
                 }
+            } else {
+                autoCount = summaryAutoCount;
             }
             if (autoCount > 0) {
                 button(content, "Categorized Automatically · " + autoCount + (autoCount == 1 ? " Item" : " Items"),
@@ -1521,7 +1578,8 @@ public final class MainActivity extends GateActivity {
             }
         }
         if (!demo) mindfulGoalsCard();
-        if (messages.isEmpty() && !demo && !BuildConfig.FINANCE_ONLY) button(content, "Try Sample Data", this::openDemo);
+        int msgCount = archiveReady ? messages.size() : summaryMessageCount;
+        if (msgCount == 0 && !demo && !BuildConfig.FINANCE_ONLY) button(content, "Try Sample Data", this::openDemo);
         var actions = new LinearLayout(this);
         content.addView(actions);
         splitControl(actions, "Payments", false, () -> dailyScreen().reminders());
@@ -1712,7 +1770,7 @@ public final class MainActivity extends GateActivity {
     }
 
     private boolean hasPeriodBounds(MonthAnalytics report, YearMonth period) {
-        return report.movementsByDay.containsKey(1) && report.movementsByDay.containsKey(period.lengthOfMonth());
+        return report.hasDay(1) && report.hasDay(period.lengthOfMonth());
     }
 
     private void placeholderBlock(LinearLayout parent, int widthDp, int heightDp, int bottomDp) {
@@ -5143,11 +5201,17 @@ public final class MainActivity extends GateActivity {
     DailyScreen dailyScreen() { return new DailyScreen(this, zone, month, messages, adjustments, daily); }
 
     void saveDaily(java.util.function.UnaryOperator<DailyLedger> update, Runnable done) {
-        if (busy || !archiveReady || demo) {
+        if (busy || (!archiveReady && !summaryReady) || demo) {
             toast("Open your Workbench inbox before saving finance details.");
             return;
         }
-        run(() -> new InboxData(store.putDailyOnly(update)), result -> {
+        run(() -> {
+            var nextDaily = store.putDailyOnly(update);
+            if (archiveReady) return new InboxData(nextDaily);
+            var data = store.read();
+            return new InboxData(data);
+        }, result -> {
+            archiveReady = true;
             setInbox(result);
             done.run();
             render();
@@ -5158,6 +5222,38 @@ public final class MainActivity extends GateActivity {
         var ids = PeopleSplit.linkedCredits(messages);
         ids.addAll(adjustments.repayments());
         return ids;
+    }
+
+    private void applyHomeSummary(HomeSummaryCodec.Summary s) {
+        spendingByMonth = s.totals();
+        analytics = s.analytics();
+        bankBalances = s.balances();
+        cardAccounts = s.cards();
+        daily = s.daily();
+        adjustments = s.adjusted();
+        homePlan = s.plan();
+        summaryMessageCount = s.messageCount();
+        summaryAutoCount = s.autoCategorizedCount();
+        summaryReady = true;
+    }
+
+    private void saveHomeSummaryAsync(InboxData data) {
+        if (demo || store == null) return;
+        int autoCount = 0;
+        for (var r : data.derived) {
+            if (r.categorySource() != null && !AutoCategorizer.SOURCE_USER.equals(r.categorySource())
+                    && !AutoCategorizer.SOURCE_RULE.equals(r.categorySource())) {
+                autoCount++;
+            }
+        }
+        final int finalAuto = autoCount;
+        worker.execute(() -> {
+            var summary = store.computeHomeSummary(
+                data.items.size(), finalAuto, data.finance, data.adjusted, zone,
+                data.totals, data.analytics, data.balances, data.cards, data.plan
+            );
+            store.saveHomeSummary(summary);
+        });
     }
 
     private void setInbox(InboxData data) {
@@ -5171,6 +5267,9 @@ public final class MainActivity extends GateActivity {
         daily = data.finance;
         homePlan = data.plan;
         derivedRows = data.derived;
+        summaryMessageCount = data.items.size();
+        summaryReady = true;
+        saveHomeSummaryAsync(data);
         if (!demo) {
             var snapshot = new WorkbenchData(new Archive.State(messages, deletedMessages), Collections.emptyList(), daily);
             mainHandler.postDelayed(() -> {

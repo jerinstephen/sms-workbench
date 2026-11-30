@@ -31,7 +31,12 @@ final class MonthAnalytics {
     final Map<Integer, BigDecimal> expenseByDay = new TreeMap<>();
     record Movement(Ledger.Message message, String creditCategory, BigDecimal amount) {}
     final Map<Integer, java.util.List<Movement>> movementsByDay = new TreeMap<>();
+    final java.util.Set<Integer> activeDays = new java.util.HashSet<>();
     int messages, incomeCount, expenseCount;
+
+    boolean hasDay(int day) {
+        return activeDays.contains(day) || movementsByDay.containsKey(day);
+    }
 
     static Map<YearMonth, MonthAnalytics> index(Iterable<Ledger.Message> messages, ZoneId zone) {
         return index(messages, zone, FinanceAdjustments.EMPTY);
@@ -66,6 +71,7 @@ final class MonthAnalytics {
         messages++;
         inboxCounts.merge(Ledger.label(item), 1, Integer::sum);
         if (expense != null && expense.signum() > 0) {
+            activeDays.add(day);
             movementsByDay.computeIfAbsent(day, key -> new java.util.ArrayList<>()).add(new Movement(item, null, expense));
             expenseCount++;
             expenseByDay.merge(day, expense, BigDecimal::add);
@@ -74,6 +80,7 @@ final class MonthAnalytics {
         }
         var parsed = item.transaction();
         if (!includeCredit || parsed == null || parsed.kind != FinanceSms.Kind.CREDIT || item.toll) return;
+        activeDays.add(day);
         total.incoming = total.incoming.add(parsed.amount);
         weeks[week].incoming = weeks[week].incoming.add(parsed.amount);
         String type = repayment ? "Repayments" : source(item.body);
