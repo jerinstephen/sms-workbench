@@ -33,3 +33,11 @@ All benchmarks use synthetic inboxes (2,000 / 10,000 / 50,000 messages with fict
 | 2,000 | 391 | 242 | 156 | 398 | Skipped (summary hit) | Skipped | 53.5 | 74 |
 | 10,000 | 363 | 262 | 158 | 420 | Skipped (summary hit) | Skipped | 53.2 | 100 |
 | 50,000 | 360 | 239 | 187 | 426 | Skipped (summary hit) | Skipped | 53.6 | 75 |
+
+## Step 3 — Serial Task Queue, Non-Blocking Background Refresh & Incremental Home Render
+
+| Messages | `am start -W` Cold (ms) | Process -> First Frame (ms) | First Frame -> Home (ms) | Process -> Home (ms) | `WorkbenchStore.read()` | `InboxData` Total | Peak PSS (MB) | Repeat Launch (ms) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2,000 | 368 | 247 | 154 | 401 | Skipped (summary hit) | Skipped | 53.2 | 122 |
+| 10,000 | 369 | 263 | 167 | 430 | Skipped (summary hit) | Skipped | 53.1 | 101 |
+| 50,000 | 486 | 362 | 149 | 511 | Skipped (summary hit) | Skipped | 53.0 | 131 |

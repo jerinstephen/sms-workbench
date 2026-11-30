@@ -229,7 +229,7 @@ public final class MainActivity extends GateActivity {
     }
 
     private void loadFullInboxAsync(long processStartMs, boolean hasSummary) {
-        run(hasSummary ? "Updating..." : "Loading Inbox...", () -> {
+        Task<InboxData> task = () -> {
             long t0 = System.nanoTime();
             if (store == null) store = new WorkbenchStore(this);
             var data = store.read();
@@ -240,7 +240,8 @@ public final class MainActivity extends GateActivity {
                 "startup_read=%.1fms inbox_data=%.1fms messages=%d",
                 (t1 - t0) / 1e6, (t2 - t1) / 1e6, inboxData.items.size()));
             return inboxData;
-        }, result -> {
+        };
+        java.util.function.Consumer<InboxData> done = result -> {
             setInbox(result);
             archiveReady = true;
             freshnessState = "loaded";
@@ -254,7 +255,9 @@ public final class MainActivity extends GateActivity {
             offerPhoneImport();
             startPlainMigrationIfNeeded();
             ensureParsedIndexIfNeeded();
-        });
+        };
+        if (hasSummary) runBackground(task, done);
+        else run("Loading Inbox...", task, done);
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -470,6 +473,14 @@ public final class MainActivity extends GateActivity {
         resolveTheme();
         String destination = page + (messagePage() ? Objects.toString(threadSender, "")
             : ("Spending".equals(page) || "Daily".equals(page)) ? month.toString() : "");
+        if (root != null && "Home".equals(page) && "Home".equals(renderedDestination) && content != null && currentScroll != null) {
+            int previousY = currentScroll.getScrollY();
+            content.removeAllViews();
+            homeScreen();
+            updateBusyBar();
+            if (previousY != 0) currentScroll.post(() -> currentScroll.scrollTo(0, previousY));
+            return;
+        }
         int previousY = currentScroll != null && destination.equals(renderedDestination) ? currentScroll.getScrollY() : 0;
         renderedDestination = destination;
         inboxRows = null;
@@ -5038,14 +5049,11 @@ public final class MainActivity extends GateActivity {
     }
 
     private void refreshRecentSms() {
-        if (!inboxForeground || !archiveReady || demo || !canReadSms() || !liveFinancePage()) return;
-        if (busy) {
-            scheduleRecentSms();
-            return;
-        }
-        run("Syncing Recent SMS...", () -> {
+        if (!inboxForeground || (!archiveReady && !summaryReady) || demo || !canReadSms() || !liveFinancePage()) return;
+        runBackground(() -> {
+            long revBefore = WorkbenchStore.inboxRevision();
             var data = store.syncNewSms();
-            return data.inbox().messages() == messages ? null : new InboxData(data);
+            return WorkbenchStore.inboxRevision() == revBefore ? null : new InboxData(data);
         }, updated -> {
             if (updated == null || demo) return;
             setInbox(updated);
@@ -5598,44 +5606,70 @@ public final class MainActivity extends GateActivity {
     }
 
     private interface Task<T> { T run() throws Exception; }
+    private record QueuedTask(String label, boolean userInitiated, Runnable execute) {}
+    private final ArrayDeque<QueuedTask> taskQueue = new ArrayDeque<>();
+    private boolean taskRunning;
 
     private <T> void run(Task<T> task, java.util.function.Consumer<T> done) {
         run("Working...", task, done);
     }
 
     private <T> void run(String label, Task<T> task, java.util.function.Consumer<T> done) {
-        if (busy) return;
-        busy = true;
-        busyLabel = label;
+        enqueueTask(label, true, task, done);
+    }
+
+    private <T> void runBackground(Task<T> task, java.util.function.Consumer<T> done) {
+        enqueueTask("", false, task, done);
+    }
+
+    private <T> void enqueueTask(String label, boolean userInitiated, Task<T> task, java.util.function.Consumer<T> done) {
+        taskQueue.addLast(new QueuedTask(label, userInitiated, () -> {
+            worker.execute(() -> {
+                try {
+                    T value = task.run();
+                    runOnUiThread(() -> {
+                        taskRunning = false;
+                        busy = false;
+                        importingSms = false;
+                        importPaused = false;
+                        updateBusyBar();
+                        if (!isDestroyed()) done.accept(value);
+                        drainTaskQueue();
+                    });
+                } catch (Exception error) {
+                    runOnUiThread(() -> {
+                        taskRunning = false;
+                        busy = false;
+                        importingSms = false;
+                        importPaused = false;
+                        freshnessState = "failed";
+                        updateBusyBar();
+                        if (!isDestroyed()) {
+                            render();
+                            if (userInitiated) {
+                                String detail = error instanceof javax.crypto.AEADBadTagException
+                                    ? "Wrong passphrase or damaged backup."
+                                    : error instanceof IOException ? error.getMessage() : "Check the file format or connection and retry.";
+                                new AlertDialog.Builder(dialogContext()).setTitle("Could not complete the operation")
+                                    .setMessage(detail).setPositiveButton("Close", null).show();
+                            }
+                        }
+                        drainTaskQueue();
+                    });
+                }
+            });
+        }));
+        drainTaskQueue();
+    }
+
+    private void drainTaskQueue() {
+        if (taskRunning || taskQueue.isEmpty() || isDestroyed()) return;
+        var next = taskQueue.removeFirst();
+        taskRunning = true;
+        busy = next.userInitiated();
+        if (next.userInitiated()) busyLabel = next.label();
         updateBusyBar();
-        worker.execute(() -> {
-            try {
-                T value = task.run();
-                runOnUiThread(() -> {
-                    busy = false;
-                    importingSms = false;
-                    importPaused = false;
-                    updateBusyBar();
-                    if (!isDestroyed()) done.accept(value);
-                });
-            } catch (Exception error) {
-                runOnUiThread(() -> {
-                    busy = false;
-                    importingSms = false;
-                    importPaused = false;
-                    freshnessState = "failed";
-                    updateBusyBar();
-                    if (!isDestroyed()) {
-                        render();
-                        String detail = error instanceof javax.crypto.AEADBadTagException
-                            ? "Wrong passphrase or damaged backup."
-                            : error instanceof IOException ? error.getMessage() : "Check the file format or connection and retry.";
-                        new AlertDialog.Builder(dialogContext()).setTitle("Could not complete the operation")
-                            .setMessage(detail).setPositiveButton("Close", null).show();
-                    }
-                });
-            }
-        });
+        next.execute().run();
     }
 
     @Override protected void onDestroy() { worker.shutdown(); super.onDestroy(); }
