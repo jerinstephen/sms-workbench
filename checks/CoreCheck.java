@@ -33,6 +33,7 @@ public final class CoreCheck {
     public static void main(String[] args) throws Exception {
         forecastChecks();
         cardBillPaymentChecks();
+        bulkCategoryRemovalChecks();
         checkDailyWidget();
         checkCardWidget();
         checkWidgetInsights();
@@ -1012,6 +1013,64 @@ public final class CoreCheck {
                 throw new AssertionError("Card repayments must not trigger Category review match");
             }
         }
+    }
+
+    private static void bulkCategoryRemovalChecks() throws Exception {
+        long ts = Instant.parse("2026-11-30T08:00:00Z").toEpochMilli();
+        var ym = YearMonth.of(2026, 11);
+        var groceryMsg = new Ledger.Message("BANK", "Rs. 450.00 debited from a/c XX1234 via UPI to ZEPTO.", ts, 1, false);
+        var customMsg = new Ledger.Message("BANK", "Rs. 300.00 debited from a/c XX1234 via UPI to HOBBYSHOP.", ts + 1000, 1, false);
+        var foodMsg = new Ledger.Message("BANK", "Rs. 200.00 debited from a/c XX1234 via UPI to LOCALCAFE.", ts + 2000, 1, false);
+        var splitMsg = new Ledger.Message("BANK", "Rs. 500.00 debited from a/c XX1234 via UPI to BIGMART.", ts + 3000, 1, false,
+            null, List.of(new CategorySplit.Part("Groceries", 30000L), new CategorySplit.Part("Food", 20000L)));
+        var excludedMsg = new Ledger.Message("BANK", "Rs. 100.00 debited from a/c XX1234 via UPI to INTERNAL.", ts + 4000, 1, false,
+            Ledger.EXCLUDED, null);
+        var msgs = List.of(groceryMsg, customMsg, foodMsg, splitMsg, excludedMsg);
+
+        DailyLedger before = DailyLedger.EMPTY
+            .addCategory("Hobbies")
+            .annotate(customMsg, "", "", "Hobbies")
+            .annotate(foodMsg, "", "", "Food")
+            .budget(ym, "Groceries", 100000L)
+            .budget(ym, "Hobbies", 50000L)
+            .budget(ym, "Other", 25000L);
+
+        DailyLedger after = before;
+        for (String from : List.of("Groceries", "Hobbies", "Other")) {
+            if ("Other".equals(from)) {
+                // Calling with from == toId throws; "Other" is always protected
+                continue;
+            }
+            after = after.reassignCategory(from, "Other", msgs, FinanceAdjustments.EMPTY, true);
+        }
+        // Built-in Groceries hidden via hidecat:, custom Hobbies deleted from name:
+        if (!"1".equals(after.get("hidecat:Groceries")) || after.categories().contains("Groceries"))
+            throw new AssertionError("Built-in removed category must be hidden via hidecat:");
+        if (after.categories().contains("Hobbies") || !after.get("name:hobbies").isEmpty() || !after.get("hidecat:Hobbies").isEmpty())
+            throw new AssertionError("Custom removed category must be deleted without hidecat:");
+        if (!after.categories().contains("Other"))
+            throw new AssertionError("Other must always be kept");
+        // Budgets merged into Other
+        if (after.budget(ym, "Other") != 175000L || after.budget(ym, "Groceries") != 0 || after.budget(ym, "Hobbies") != 0)
+            throw new AssertionError("Budgets of removed categories must merge into target: " + after.budget(ym, "Other"));
+        // Moved items & preserved manual/split/excluded items
+        if (!"Other".equals(after.category(groceryMsg)) || !"Other".equals(after.category(customMsg)))
+            throw new AssertionError("Removed categories' items must move to Other");
+        if (!"Food".equals(after.category(foodMsg)))
+            throw new AssertionError("Kept manual categories must not change");
+        if (!splitMsg.hasSplit() || after.allocations(FinanceAdjustments.EMPTY, splitMsg).size() != 2)
+            throw new AssertionError("Split allocations must be preserved");
+        if (!Ledger.EXCLUDED.equals(excludedMsg.categoryOverride) || Ledger.expense(excludedMsg) != null)
+            throw new AssertionError("Excluded messages must stay excluded");
+        // Undo restores exact previous state
+        DailyLedger restored = DailyLedger.decode(before.encode());
+        if (!restored.categories().contains("Groceries") || !restored.categories().contains("Hobbies")
+                || restored.budget(ym, "Groceries") != 100000L || restored.budget(ym, "Other") != 25000L
+                || !"Hobbies".equals(restored.category(customMsg)))
+            throw new AssertionError("Undo must restore previous DailyLedger state");
+        if (!DailyLedger.isDefaultUsualCategory("Households") || !DailyLedger.isDefaultUsualCategory("utils")
+                || !DailyLedger.isDefaultUsualCategory("EMI") || !DailyLedger.isDefaultUsualCategory("Subscription"))
+            throw new AssertionError("Default usual category matcher must match case-insensitively");
     }
 
     private static Ledger.Message bankAlert(String body, String utcTime) {

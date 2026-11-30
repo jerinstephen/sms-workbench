@@ -272,115 +272,318 @@ final class DailyScreen {
 
     void manageCategories() {
         var screen = new FinancePanel(host, "Manage Categories");
+        Runnable[] draw = new Runnable[1];
+        screen.headerAction("New", () -> editCategory(null, draw[0]));
+        screen.menu(anchor -> {
+            var popup = new PopupMenu(host.dialogContext(), anchor);
+            var hidden = host.daily.hiddenCategories();
+            popup.getMenu().add(0, 1, 0, hidden.isEmpty() ? "Restore Hidden (None)" : "Restore Hidden (" + hidden.size() + ")")
+                .setEnabled(!hidden.isEmpty());
+            popup.setOnMenuItemClickListener(item -> {
+                if (item.getItemId() == 1 && !hidden.isEmpty()) {
+                    host.saveDaily(DailyLedger::restoreHiddenCategories, () -> {
+                        Toast.makeText(host, "Restored " + hidden.size() + " hidden categories.", Toast.LENGTH_SHORT).show();
+                        draw[0].run();
+                    });
+                    return true;
+                }
+                return false;
+            });
+            popup.show();
+        });
+
         var body = screen.body();
         screen.scroll().addView(body);
-        Runnable[] draw = new Runnable[1];
+
+        // Sticky bottom bar + Undo snackbar
+        var bottomWrap = screen.column();
+        bottomWrap.setBackgroundColor(screen.theme.surface());
+        bottomWrap.setPadding(screen.dp(16), screen.dp(8), screen.dp(16), screen.dp(12));
+        screen.root.addView(bottomWrap, new LinearLayout.LayoutParams(-1, -2));
+
+        var undoBar = screen.row();
+        undoBar.setBackground(screen.shape(screen.theme.hero(), 12));
+        undoBar.setPadding(screen.dp(12), screen.dp(6), screen.dp(8), screen.dp(6));
+        undoBar.setVisibility(android.view.View.GONE);
+        var undoText = screen.text(undoBar, "", 13, screen.theme.onHero(), true);
+        undoText.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        var undoBtn = screen.action(undoBar, "Undo", () -> {});
+        var undoLp = new LinearLayout.LayoutParams(-1, -2);
+        undoLp.bottomMargin = screen.dp(8);
+        bottomWrap.addView(undoBar, undoLp);
+
+        var removeBtn = screen.action(bottomWrap, "Remove 0 Categories", () -> {});
+        removeBtn.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+
+        var kept = new LinkedHashSet<String>();
+        final boolean[] initialized = {false};
+        final String[] query = {""};
+        final String[] lastAnnouncement = {null};
+
         draw[0] = () -> {
             body.removeAllViews();
-            var ids = data.categories();
+            DailyLedger current = host.daily;
+            var ids = current.categories();
             var counts = new LinkedHashMap<String, Integer>();
             for (String id : ids) counts.put(id, 0);
             for (var m : messages) {
-                for (String cat : data.allocations(reconciled, m).keySet()) {
+                for (String cat : current.allocations(reconciled, m).keySet()) {
                     counts.merge(cat, 1, Integer::sum);
                 }
             }
 
-            var topBar = screen.row();
-            body.addView(topBar);
-            screen.action(topBar, "Create Category", () -> editCategory(null, draw[0]))
-                .setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-            if (!data.hiddenCategories().isEmpty()) {
-                var restore = screen.action(topBar, "Restore Hidden", () ->
-                    host.saveDaily(DailyLedger::restoreHiddenCategories, () -> {
-                        Toast.makeText(host, "Hidden categories restored.", Toast.LENGTH_SHORT).show();
-                        draw[0].run();
-                    }));
-                var lp = new LinearLayout.LayoutParams(0, -2, 1);
-                lp.setMarginStart(screen.dp(8));
-                restore.setLayoutParams(lp);
-            }
-
-            var selected = new LinkedHashSet<String>();
-            var checks = new LinkedHashMap<String, android.widget.CheckBox>();
-            var listCard = screen.card(body, screen.theme.surface());
-            screen.text(listCard, "Select Categories to Remove (" + ids.size() + ")", 15, screen.theme.ink(), true);
-            screen.text(listCard, "Checked categories will be moved into your chosen category (e.g. Other) and removed in one step.", 12, screen.theme.muted(), false);
-
-            var quickRow = screen.row();
-            listCard.addView(quickRow);
-            var unusedBtn = screen.action(quickRow, "Select Unused", () -> {
-                for (var e : checks.entrySet()) {
-                    if (counts.getOrDefault(e.getKey(), 0) == 0 && !"Other".equals(e.getKey())) {
-                        e.getValue().setChecked(true);
+            if (!initialized[0]) {
+                for (String id : ids) {
+                    if ("Other".equals(id) || DailyLedger.isDefaultUsualCategory(id)
+                            || DailyLedger.isDefaultUsualCategory(current.displayName(id))) {
+                        kept.add(id);
                     }
                 }
-            });
-            unusedBtn.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-            var invertBtn = screen.action(quickRow, "Invert Selection", () -> {
-                for (var e : checks.entrySet()) {
-                    if (!"Other".equals(e.getKey())) e.getValue().setChecked(!e.getValue().isChecked());
-                }
-            });
-            var invLp = new LinearLayout.LayoutParams(0, -2, 1);
-            invLp.setMarginStart(screen.dp(8));
-            invertBtn.setLayoutParams(invLp);
-
-            for (String id : ids) {
-                var row = new LinearLayout(host.dialogContext());
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-                row.setPadding(0, screen.dp(4), 0, screen.dp(4));
-
-                var cb = new android.widget.CheckBox(host.dialogContext());
-                cb.setEnabled(!"Other".equals(id));
-                cb.setOnCheckedChangeListener((btn, isChecked) -> {
-                    if (isChecked) selected.add(id);
-                    else selected.remove(id);
-                });
-                checks.put(id, cb);
-                row.addView(cb);
-
-                var info = new LinearLayout(host.dialogContext());
-                info.setOrientation(LinearLayout.VERTICAL);
-                int count = counts.getOrDefault(id, 0);
-                screen.text(info, data.displayName(id), 15, screen.theme.ink(), true);
-                screen.text(info, count + (count == 1 ? " item" : " items") + ("Other".equals(id) ? " · Default fallback" : ""), 12, screen.theme.muted(), false);
-                row.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
-
-                var more = screen.action(row, "Edit", () -> categoryOptions(id));
-                more.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
-                listCard.addView(row);
+                if (kept.size() <= 1) kept.addAll(ids);
+                initialized[0] = true;
+            } else {
+                kept.retainAll(ids);
+                if (ids.contains("Other")) kept.add("Other");
             }
 
-            screen.action(body, "Move & Delete Selected", () -> {
-                if (selected.isEmpty()) {
-                    Toast.makeText(host, "Select at least one category to remove.", Toast.LENGTH_SHORT).show();
-                    return;
+            // Intro card
+            var intro = screen.card(body, screen.theme.surface());
+            screen.text(intro, "Tick the ones you use. Untick the rest, then remove them together. Their transactions move to Other, and you can undo.",
+                13, screen.theme.muted(), false);
+
+            // Filter chips
+            var chips = new HorizontalScrollView(host.dialogContext());
+            chips.setHorizontalScrollBarEnabled(false);
+            var chipRow = screen.row();
+            chipRow.setPadding(0, screen.dp(8), 0, screen.dp(4));
+            chips.addView(chipRow);
+            body.addView(chips);
+
+            var usualIds = new LinkedHashSet<String>();
+            for (String id : ids) {
+                if ("Other".equals(id) || DailyLedger.isDefaultUsualCategory(id)
+                        || DailyLedger.isDefaultUsualCategory(current.displayName(id))) {
+                    usualIds.add(id);
                 }
+            }
+            var keepUsualBtn = screen.action(chipRow, "Keep These " + usualIds.size(), () -> {
+                kept.clear();
+                kept.addAll(usualIds);
+                if (ids.contains("Other")) kept.add("Other");
+                draw[0].run();
+            });
+            var selectAllBtn = screen.action(chipRow, "Select All", () -> {
+                kept.clear();
+                kept.addAll(ids);
+                draw[0].run();
+            });
+            var selectAllLp = new LinearLayout.LayoutParams(-2, -2);
+            selectAllLp.setMarginStart(screen.dp(8));
+            selectAllBtn.setLayoutParams(selectAllLp);
+
+            var unusedBtn = screen.action(chipRow, "Unused", () -> {
+                for (String id : ids) {
+                    if (!"Other".equals(id) && counts.getOrDefault(id, 0) == 0 && !current.hasAnyBudget(id)) {
+                        kept.remove(id);
+                    }
+                }
+                draw[0].run();
+            });
+            unusedBtn.setContentDescription("Untick unused categories with zero transactions and no budget");
+            var unusedLp = new LinearLayout.LayoutParams(-2, -2);
+            unusedLp.setMarginStart(screen.dp(8));
+            unusedBtn.setLayoutParams(unusedLp);
+            keepUsualBtn.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
+
+            // Search field when > 10 categories
+            if (ids.size() > 10) {
+                var search = new EditText(host.dialogContext());
+                search.setHint("Search Categories");
+                search.setText(query[0]);
+                search.setSelection(query[0].length());
+                search.setTextColor(screen.theme.ink());
+                search.setHintTextColor(screen.theme.muted());
+                search.setBackground(screen.shape(screen.theme.surface(), 12));
+                search.setPadding(screen.dp(14), screen.dp(12), screen.dp(14), screen.dp(12));
+                search.setMinimumHeight(screen.dp(48));
+                var searchLp = new LinearLayout.LayoutParams(-1, -2);
+                searchLp.topMargin = screen.dp(6);
+                body.addView(search, searchLp);
+                search.addTextChangedListener(new android.text.TextWatcher() {
+                    @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+                    @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+                    @Override public void afterTextChanged(android.text.Editable s) {
+                        String nextQ = s.toString();
+                        if (!nextQ.equals(query[0])) {
+                            query[0] = nextQ;
+                            draw[0].run();
+                        }
+                    }
+                });
+            }
+
+            String filter = DailyLedger.key(query[0]);
+            var keepingList = new ArrayList<String>();
+            var removingList = new ArrayList<String>();
+            int totalRemoving = 0;
+            for (String id : ids) {
+                boolean isKept = "Other".equals(id) || kept.contains(id);
+                if (!isKept) totalRemoving++;
+                String name = current.displayName(id);
+                if (!filter.isEmpty() && !DailyLedger.key(name).contains(filter) && !DailyLedger.key(id).contains(filter)) continue;
+                if (isKept) keepingList.add(id); else removingList.add(id);
+            }
+
+            // Keeping section
+            var keepCard = screen.card(body, screen.theme.surface());
+            var keepHeader = screen.text(keepCard, "Keeping · " + keepingList.size(), 15, screen.theme.ink(), true);
+            if (android.os.Build.VERSION.SDK_INT >= 28) keepHeader.setAccessibilityHeading(true);
+            for (String id : keepingList) {
+                keepCard.addView(categoryRow(screen, current, id, counts.getOrDefault(id, 0), true, () -> {
+                    if ("Other".equals(id)) return;
+                    kept.remove(id);
+                    lastAnnouncement[0] = "Moved " + current.displayName(id) + " to Removing";
+                    draw[0].run();
+                }, () -> categoryOptions(id)));
+            }
+
+            // Removing section
+            var remCard = screen.card(body, screen.theme.surface());
+            var remHeader = screen.text(remCard, "Removing · " + removingList.size(), 15, screen.theme.muted(), true);
+            if (android.os.Build.VERSION.SDK_INT >= 28) remHeader.setAccessibilityHeading(true);
+            if (removingList.isEmpty()) {
+                screen.text(remCard, filter.isEmpty() ? "No categories marked for removal." : "No matching categories in Removing.",
+                    13, screen.theme.muted(), false);
+            } else {
+                for (String id : removingList) {
+                    remCard.addView(categoryRow(screen, current, id, counts.getOrDefault(id, 0), false, () -> {
+                        kept.add(id);
+                        lastAnnouncement[0] = "Moved " + current.displayName(id) + " to Keeping";
+                        draw[0].run();
+                    }, () -> categoryOptions(id)));
+                }
+            }
+
+            if (lastAnnouncement[0] != null) {
+                body.announceForAccessibility(lastAnnouncement[0]);
+                lastAnnouncement[0] = null;
+            }
+
+            // Update sticky remove button
+            int removeCount = totalRemoving;
+            removeBtn.setText(removeCount == 1 ? "Remove 1 Category" : "Remove " + removeCount + " Categories");
+            removeBtn.setEnabled(removeCount > 0);
+            removeBtn.setAlpha(removeCount > 0 ? 1f : 0.45f);
+            removeBtn.setBackground(screen.touch(screen.theme.expense(), 12));
+            removeBtn.setTextColor(ThemeTokens.accessible(screen.theme.onHero(), screen.theme.expense(), 4.5));
+            removeBtn.setOnClickListener(v -> {
+                var toRemove = new ArrayList<String>();
+                int txCount = 0;
+                int budgetCount = 0;
+                for (String id : current.categories()) {
+                    if (!"Other".equals(id) && !kept.contains(id)) {
+                        toRemove.add(id);
+                        txCount += counts.getOrDefault(id, 0);
+                        if (current.hasAnyBudget(id)) budgetCount++;
+                    }
+                }
+                if (toRemove.isEmpty()) return;
+
                 var targets = new ArrayList<String>();
-                for (String id : data.categories()) if (!selected.contains(id)) targets.add(id);
-                if (targets.isEmpty()) targets.add("Other");
-                String[] labels = targets.stream().map(data::displayName).toArray(String[]::new);
+                targets.add("Other");
+                for (String id : current.categories()) {
+                    if (!"Other".equals(id) && !toRemove.contains(id)) targets.add(id);
+                }
+                final String[] chosenTarget = {"Other"};
+                var sheetPanel = form();
+                String txWord = txCount == 1 ? "1 transaction" : txCount + " transactions";
+                var msgText = screen.text(sheetPanel,
+                    "Remove " + toRemove.size() + (toRemove.size() == 1 ? " category? " : " categories? ")
+                        + txWord + " will move to " + current.displayName(chosenTarget[0]) + ".",
+                    14, screen.theme.ink(), false);
+                if (budgetCount > 0) {
+                    screen.text(sheetPanel,
+                        budgetCount + (budgetCount == 1 ? " removed category has a budget" : " removed categories have budgets")
+                            + " that will be merged into the target category.",
+                        13, screen.theme.muted(), false);
+                }
+                String[] targetLabels = targets.stream().map(current::displayName).toArray(String[]::new);
+                var picker = new OptionPicker(host.dialogContext(), "Move Transactions To", targetLabels, 0);
+                picker.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+                    @Override public void onItemSelected(AdapterView<?> parent, android.view.View view, int position, long id) {
+                        chosenTarget[0] = targets.get(position);
+                        msgText.setText("Remove " + toRemove.size() + (toRemove.size() == 1 ? " category? " : " categories? ")
+                            + txWord + " will move to " + current.displayName(chosenTarget[0]) + ".");
+                    }
+                    @Override public void onNothingSelected(AdapterView<?> parent) {}
+                });
+                sheetPanel.addView(picker);
+
+                int finalTxCount = txCount;
                 new AlertDialog.Builder(host.dialogContext())
-                    .setTitle("Move " + selected.size() + " Categories To")
-                    .setItems(labels, (d, which) -> {
-                        String target = targets.get(which);
+                    .setTitle(toRemove.size() == 1 ? "Remove 1 Category?" : "Remove " + toRemove.size() + " Categories?")
+                    .setView(sheetPanel)
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Remove", (d, w) -> {
+                        DailyLedger previousSnapshot = host.daily;
+                        String target = chosenTarget[0];
                         host.saveDaily(state -> {
                             DailyLedger next = state;
-                            for (String fromId : selected) {
+                            for (String fromId : toRemove) {
                                 next = next.reassignCategory(fromId, target, messages, reconciled, true);
                             }
                             return next;
                         }, () -> {
-                            Toast.makeText(host, "Moved " + selected.size() + " categories to " + data.displayName(target) + ".", Toast.LENGTH_SHORT).show();
+                            undoText.setText("Removed " + toRemove.size() + (toRemove.size() == 1 ? " category" : " categories") + " · " + finalTxCount + " moved");
+                            undoBar.setVisibility(android.view.View.VISIBLE);
+                            undoBtn.setOnClickListener(uv -> host.saveDaily(s -> previousSnapshot, () -> {
+                                undoBar.setVisibility(android.view.View.GONE);
+                                Toast.makeText(host, "Restored " + toRemove.size() + " categories.", Toast.LENGTH_SHORT).show();
+                                initialized[0] = false;
+                                draw[0].run();
+                            }));
                             draw[0].run();
                         });
-                    }).setNegativeButton("Cancel", null).show();
+                    })
+                    .show();
             });
         };
         draw[0].run();
         screen.show();
+    }
+
+    private LinearLayout categoryRow(FinancePanel screen, DailyLedger current, String id, int count,
+                                     boolean isKept, Runnable onToggle, Runnable onEdit) {
+        var row = screen.row();
+        row.setMinimumHeight(screen.dp(48));
+        row.setPadding(0, screen.dp(6), 0, screen.dp(6));
+        row.setAlpha(isKept ? 1f : 0.72f);
+
+        String name = current.displayName(id);
+        String countText = count + (count == 1 ? " transaction" : " transactions");
+        String statusText = "Other".equals(id) ? "kept, default fallback" : (isKept ? "kept" : "marked for removal");
+        row.setContentDescription(name + ", " + countText + ", " + statusText);
+
+        var cb = new CheckBox(host.dialogContext());
+        cb.setMinWidth(screen.dp(48));
+        cb.setMinHeight(screen.dp(48));
+        cb.setChecked(isKept);
+        cb.setEnabled(!"Other".equals(id));
+        cb.setContentDescription((isKept ? "Untick " : "Tick ") + name);
+        cb.setOnClickListener(v -> onToggle.run());
+        row.addView(cb);
+
+        var info = screen.column();
+        var title = screen.text(info, name, 15, isKept ? screen.theme.ink() : screen.theme.muted(), true);
+        title.setSingleLine(false);
+        var sub = screen.text(info, countText + ("Other".equals(id) ? " · Always kept" : ""), 12, screen.theme.muted(), false);
+        sub.setSingleLine(false);
+        row.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+        if (!"Other".equals(id)) row.setOnClickListener(v -> onToggle.run());
+
+        var edit = screen.action(row, "Edit", onEdit);
+        edit.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
+        return row;
     }
 
     private void categoryOptions(String id) {

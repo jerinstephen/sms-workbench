@@ -52,6 +52,10 @@ final class FinancePanel {
         more.setOnClickListener(showMenu::accept);
     }
 
+    Button headerAction(String label, Runnable action) {
+        return action(header, label, action);
+    }
+
     void show() {
         if (dialog.getWindow() != null) {
             dialog.getWindow().setBackgroundDrawable(new ColorDrawable(theme.background()));

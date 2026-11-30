@@ -178,6 +178,7 @@ final class DailyLedger {
         }
         if (messages != null && adjusted != null) {
             for (var m : messages) {
+                if (m.hasSplit()) continue;
                 var parts = allocations(adjusted, m);
                 if (parts.containsKey(fromId) && parts.size() == 1) {
                     updated.setProperty(entry("category", m), toId);
@@ -226,6 +227,23 @@ final class DailyLedger {
     }
 
     long budget(YearMonth month, String category) { return number(get("budget:" + month + ":" + category)); }
+
+    boolean hasAnyBudget(String category) {
+        String suffix = ":" + category;
+        for (String key : values.stringPropertyNames()) {
+            if (key.startsWith("budget:") && key.endsWith(suffix) && number(get(key)) > 0) return true;
+        }
+        return false;
+    }
+
+    static boolean isDefaultUsualCategory(String name) {
+        if (name == null) return false;
+        return switch (key(name)) {
+            case "household", "households", "utilities", "utils", "loans & emis", "emi", "emis",
+                 "petrol", "food", "entertainment", "education", "subscriptions", "subscription", "other" -> true;
+            default -> false;
+        };
+    }
     DailyLedger budget(YearMonth month, String category, long paise) {
         if (paise < 0) throw new IllegalArgumentException("Budget must be zero or above.");
         return with("budget:" + month + ":" + category, paise == 0 ? "" : Long.toString(paise));
