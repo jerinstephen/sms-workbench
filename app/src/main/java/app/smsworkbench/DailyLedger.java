@@ -125,8 +125,12 @@ final class DailyLedger {
         return normal.isEmpty() || custom.isEmpty() ? normal : Collections.singletonMap(custom, Ledger.total(normal));
     }
 
+    static final List<String> QUICK_CATEGORIES = Collections.unmodifiableList(Arrays.asList(
+        "Household", "Utilities", "Loans & EMIs", "Petrol", "Food", "Entertainment", "Education", "Subscriptions", "Other"));
+
     List<String> categories() {
-        var categories = new LinkedHashSet<>(Arrays.asList(Ledger.CATEGORIES));
+        var categories = new LinkedHashSet<>(QUICK_CATEGORIES);
+        categories.addAll(Arrays.asList(Ledger.CATEGORIES));
         categories.addAll(TripCategory.OPTIONS);
         var custom = new TreeSet<String>();
         for (String key : values.stringPropertyNames()) if (key.startsWith("name:")) custom.add(get(key));
@@ -193,7 +197,7 @@ final class DailyLedger {
                     wasCustom = true;
                 }
             }
-            if (!wasCustom) updated.setProperty("hidecat:" + fromId, "1");
+            if (!wasCustom || QUICK_CATEGORIES.contains(fromId)) updated.setProperty("hidecat:" + fromId, "1");
         }
         return new DailyLedger(updated);
     }

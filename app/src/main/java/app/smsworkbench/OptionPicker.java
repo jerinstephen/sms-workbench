@@ -39,6 +39,56 @@ final class OptionPicker extends Spinner {
         for (int i = 0; i < labels.length; i++) labels[i] = getItemAtPosition(i).toString();
         var theme = new ThemePreferences(getContext()).resolve(getContext());
         var context = new ContextThemeWrapper(getContext(),theme.dark()?android.R.style.Theme_Material_Dialog_Alert:android.R.style.Theme_Material_Light_Dialog_Alert);
+        if ("Spending category".equals(label)) {
+            var panel = new LinearLayout(context);
+            panel.setOrientation(LinearLayout.VERTICAL);
+            var search = new EditText(context);
+            search.setSingleLine();
+            search.setHint("Search all categories");
+            panel.addView(search);
+            var list = new ListView(context);
+            panel.addView(list, new LinearLayout.LayoutParams(-1, dp(280)));
+            var sheet = new AlertDialog.Builder(context).setTitle(label).setView(panel)
+                .setNegativeButton("Cancel", null).create();
+            var positions = new java.util.ArrayList<Integer>();
+            java.util.function.Consumer<String> filter = query -> {
+                positions.clear();
+                var visible = new java.util.ArrayList<String>();
+                for (int i = 0; i < labels.length; i++) {
+                    if (!labels[i].toLowerCase(java.util.Locale.ROOT).contains(query.toLowerCase(java.util.Locale.ROOT))) continue;
+                    positions.add(i);
+                    visible.add(labels[i]);
+                }
+                list.setAdapter(new ArrayAdapter<>(context, android.R.layout.simple_list_item_1, visible));
+            };
+            var quick = new LinearLayout(context);
+            quick.setOrientation(LinearLayout.VERTICAL);
+            panel.addView(quick, 0);
+            LinearLayout line = null;
+            int count = 0;
+            for (String category : DailyLedger.QUICK_CATEGORIES) {
+                int index = java.util.Arrays.asList(labels).indexOf(category);
+                if (index < 0) continue;
+                if (count++ % 3 == 0) {
+                    line = new LinearLayout(context);
+                    quick.addView(line);
+                }
+                var button = new Button(context);
+                button.setAllCaps(false);
+                button.setText(category);
+                button.setOnClickListener(v -> { setSelection(index); sheet.dismiss(); });
+                line.addView(button, new LinearLayout.LayoutParams(0, -2, 1));
+            }
+            filter.accept("");
+            search.addTextChangedListener(new android.text.TextWatcher() {
+                public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+                public void onTextChanged(CharSequence s, int start, int before, int count) { quick.setVisibility(s.length() == 0 ? View.VISIBLE : View.GONE); filter.accept(s.toString()); }
+                public void afterTextChanged(android.text.Editable value) {}
+            });
+            list.setOnItemClickListener((parent, row, index, id) -> { setSelection(positions.get(index)); sheet.dismiss(); });
+            sheet.show();
+            return true;
+        }
         var dialog = new AlertDialog.Builder(context).setTitle(label)
             .setSingleChoiceItems(labels, getSelectedItemPosition(), (sheet, index) -> {
                 setSelection(index);
