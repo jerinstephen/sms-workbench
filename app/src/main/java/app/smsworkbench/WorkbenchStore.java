@@ -233,6 +233,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
             FlowType ft = FlowType.fromStored(r.flowType, null);
             if (ft != null) map.put(r.payeeKey, new PayeeRule(r.payeeKey, ft, r.category, r.createdAt));
         }
+        cachedPayeeRules = map;
         return map;
     }
 
@@ -248,8 +249,10 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
                 row.category = rule.category();
                 row.createdAt = rule.createdAt();
                 db.spending().upsertPayeeRule(row);
+                existingRoomRules.put(rule.payeeKey(), rule);
             }
         }
+        cachedPayeeRules = existingRoomRules;
     }
 
     private static void addAllocationRows(List<WorkbenchDatabase.TransactionAllocationRow> out, SpendingLedger.ResolvedRow resolved) {
@@ -320,7 +323,17 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
     }
 
     Map<String, PayeeRule> allPayeeRules() {
+        var map = cachedPayeeRules;
+        if (map != null) {
+            return new LinkedHashMap<>(map);
+        }
         synchronized (LOCK) {
+            if (cachedPayeeRules != null) {
+                return new LinkedHashMap<>(cachedPayeeRules);
+            }
+            if (android.os.Looper.getMainLooper() == android.os.Looper.myLooper()) {
+                return Collections.emptyMap();
+            }
             return loadPayeeRulesLocked();
         }
     }
@@ -334,13 +347,20 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
             row.category = rule.category();
             row.createdAt = rule.createdAt();
             db.spending().upsertPayeeRule(row);
+            if (cachedPayeeRules != null) {
+                cachedPayeeRules.put(rule.payeeKey(), rule);
+            }
         }
     }
 
     void deletePayeeRule(String payeeKey) {
         if (payeeKey == null || payeeKey.isEmpty()) return;
         synchronized (LOCK) {
-            db.spending().deletePayeeRule(PayeeRule.normalizeKey(payeeKey));
+            String norm = PayeeRule.normalizeKey(payeeKey);
+            db.spending().deletePayeeRule(norm);
+            if (cachedPayeeRules != null) {
+                cachedPayeeRules.remove(norm);
+            }
         }
     }
 
@@ -495,6 +515,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
     }
 
     private static WorkbenchData cached;
+    private static volatile Map<String, PayeeRule> cachedPayeeRules;
     private static final int PAGE_CACHE_MAX = 12;
     private static final LinkedHashMap<String, List<Ledger.Message>> pageCache =
         new LinkedHashMap<>(16, 0.75f, true) {
@@ -512,6 +533,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
     static void clearCacheForBenchmark() {
         synchronized (LOCK) {
             cached = null;
+            cachedPayeeRules = null;
             pageCache.clear();
         }
     }
@@ -1185,6 +1207,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
     }
 
     private WorkbenchData readDatabase() throws Exception {
+        loadPayeeRulesLocked();
         return new WorkbenchData(readInboxRows(), readTrips(), DailyLedger.decode(db.get("daily")));
     }
 
