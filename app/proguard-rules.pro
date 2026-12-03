@@ -1,10 +1,4 @@
-# Keep AndroidManifest components (Activities, Services, Receivers, Widgets)
--keep public class * extends android.app.Activity
--keep public class * extends android.app.Service
--keep public class * extends android.content.BroadcastReceiver
--keep public class * extends android.app.job.JobService
--keep public class * extends android.service.quicksettings.TileService
--keep public class * extends android.appwidget.AppWidgetProvider
+# Manifest components are kept by AGP/aapt2 generated rules for each edition.
 
 # Keep Room database, generated implementation, entities, and DAOs
 -keep class app.smsworkbench.WorkbenchDatabase { *; }
