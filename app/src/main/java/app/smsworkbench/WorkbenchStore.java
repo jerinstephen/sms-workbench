@@ -899,9 +899,16 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
                 Set<String> deleted;
                 synchronized (LOCK) {
                     var prefs = context.getSharedPreferences("phone_sms", Context.MODE_PRIVATE);
+                    // Commit Room first; a crash before clearing prefs safely repeats migration.
+                    if (!db.parts().exists("sync/provider-id") && prefs.contains("last_provider_id")) {
+                        long legacy = prefs.getLong("last_provider_id", -1);
+                        db.runInTransaction(() -> { saveProviderId(legacy); return null; });
+                    }
                     last = db.parts().exists("sync/provider-id")
                         ? new DataInputStream(new ByteArrayInputStream(db.get("sync/provider-id"))).readLong()
-                        : prefs.getLong("last_provider_id", -1);
+                        : -1L;
+                    if (prefs.contains("last_provider_id") && !prefs.edit().remove("last_provider_id").commit())
+                        throw new IOException("Could not finish checkpoint migration.");
                     deleted = cached != null ? cached.inbox().deleted() : readDeletedOnly();
                 }
                 long[] highest = {last};
@@ -933,6 +940,8 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
                 if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException("SMS sync stopped.");
                 effectiveProgress.onStage("Saving Bank Alerts");
                 synchronized (LOCK) {
+                    // Cancellation may arrive in the stage callback or while waiting for LOCK.
+                    checkSyncInterrupted();
                     long currentLast = db.parts().exists("sync/provider-id")
                         ? new DataInputStream(new ByteArrayInputStream(db.get("sync/provider-id"))).readLong()
                         : -1L;
@@ -1415,6 +1424,11 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         db.put("sync/provider-id", bytes.toByteArray());
     }
 
+    private static void checkSyncInterrupted() throws java.io.InterruptedIOException {
+        if (Thread.currentThread().isInterrupted())
+            throw new java.io.InterruptedIOException("SMS sync stopped.");
+    }
+
     private WorkbenchData write(WorkbenchData previous, WorkbenchData data) throws Exception {
         return write(previous, data, null, false, null);
     }
@@ -1438,7 +1452,10 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         data.validate();
         var next = data;
         db.runInTransaction(() -> {
+            if (providerId != null) checkSyncInterrupted();
             writeSections(previous, next, progress);
+            // Roll back archive and checkpoint together on cancellation during persistence.
+            if (providerId != null) checkSyncInterrupted();
             db.put("summary/dirty", new byte[]{1});
             if (previous.daily() != next.daily() || previous.trips() != next.trips()) db.put("summary/all", new byte[]{1});
             if (providerId != null) saveProviderId(providerId);
