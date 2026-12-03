@@ -80,6 +80,9 @@
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/saved_waiting_info" />
         </receiver>
         <receiver android:name="app.smsworkbench.WidgetActionReceiver" android:exported="false" />
+        <activity android:name="app.smsworkbench.WidgetActionActivity"
+            android:exported="false"
+            android:excludeFromRecents="true" />
         <receiver android:name="app.smsworkbench.UpiPaydayWidget"
             android:exported="false" android:label="UPI · Safe to spend">
             <intent-filter>

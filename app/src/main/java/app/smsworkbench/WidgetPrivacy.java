@@ -17,9 +17,16 @@ final class WidgetPrivacy {
         return context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
-    /** Off by default per redesign Section 5; PIN lock always hides sensitive amounts too. */
+    /** Preserve both legacy privacy choices when consolidating them into one switch. */
     static boolean hideAmountsSetting(Context context) {
-        return prefs(context).getBoolean(KEY_HIDE_AMOUNTS, false);
+        var p = prefs(context);
+        if (!p.contains(KEY_HIDE_AMOUNTS)) {
+            // Missing legacy keys meant hidden too. Never expose either family on upgrade.
+            boolean hide = !p.getBoolean("show_amounts", false)
+                || !p.getBoolean("show_card_amounts", false);
+            p.edit().putBoolean(KEY_HIDE_AMOUNTS, hide).apply();
+        }
+        return p.getBoolean(KEY_HIDE_AMOUNTS, true);
     }
 
     static boolean hideAmounts(Context context) {
@@ -36,7 +43,7 @@ final class WidgetPrivacy {
 
     static boolean shouldShowFirstRunTip(Context context) {
         var p = prefs(context);
-        return !p.getBoolean(KEY_FIRST_RUN_TIP_DISMISSED, false) && !p.getBoolean(KEY_HIDE_AMOUNTS, false);
+        return !p.getBoolean(KEY_FIRST_RUN_TIP_DISMISSED, false) && !hideAmountsSetting(context);
     }
 
     static void dismissFirstRunTip(Context context) {
