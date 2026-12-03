@@ -25,7 +25,7 @@ jobs:
           packages: platforms;android-36 build-tools;36.0.0
       - name: Verify and build
         run: |
-          python3 checks/run_all.py
+          python3 checks/run_all.py --gradle
           bash gradlew --no-daemon :app:assembleSideloadDebug :app:assembleSideloadRelease :app:bundlePlayRelease :app:bundlePlayManualRelease
           python3 checks/check_play_manifests.py
       - name: Package versioned candidates

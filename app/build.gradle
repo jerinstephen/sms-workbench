@@ -29,7 +29,19 @@ android {
     def verifier = providers.gradleProperty('proVerifierUrl').orElse('').get()
     if (verifier && !(verifier ==~ /https:\/\/[A-Za-z0-9.-]+(\/[A-Za-z0-9_-]+)*\/?/)) throw new GradleException("Invalid verifier URL")
     defaultConfig { buildConfigField 'String', 'PRO_VERIFY_URL', '"' + verifier + '"' }
-    sourceSets { play.java.srcDir 'src/store/java'; playManual.java.srcDir 'src/store/java' }
+    sourceSets {
+        play.java.srcDir 'src/store/java'
+        playManual.java.srcDir 'src/store/java'
+        // One fixture source serves both standalone mains and JUnit; no copied golden data.
+        test.java.srcDir '../checks'
+        test.java.exclude 'out/**'
+    }
+    testOptions {
+        unitTests.all {
+            jvmArgs '-ea'
+            workingDir rootProject.projectDir
+        }
+    }
     productFlavors {
         sideload {
             dimension 'distribution'
@@ -58,6 +70,7 @@ android {
 }
 
 dependencies {
+    testImplementation 'junit:junit:4.13.2'
     playImplementation 'com.android.billingclient:billing:8.3.0'
     playManualImplementation 'com.android.billingclient:billing:8.3.0'
     implementation 'androidx.room:room-runtime:2.6.1'

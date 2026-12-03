@@ -72,7 +72,7 @@ jobs:
       - name: Test and package Android editions
         run: |
           set -euo pipefail
-          python3 checks/run_all.py
+          python3 checks/run_all.py --gradle
           bash gradlew --no-daemon :app:assembleSideloadDebug :app:assembleSideloadRelease :app:bundlePlayRelease :app:bundlePlayManualRelease
           python3 checks/check_play_manifests.py
       - name: Sign and package versioned candidates

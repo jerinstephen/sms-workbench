@@ -1,5 +1,6 @@
 """Audit the permission surface of the built Android variants."""
 import pathlib
+import json
 import xml.etree.ElementTree as ET
 
 ANDROID = "{http://schemas.android.com/apk/res/android}"
@@ -22,15 +23,20 @@ def check(path, expected, target, app_id):
     assert sdk.get(ANDROID + "targetSdkVersion") == target, path
     names = {node.get(ANDROID + "name") for node in manifest.findall("./application/receiver")}
     assert ("app.smsworkbench.FinanceAlerts" in names) == bool(expected & BANK_SMS), path
-    for provider, resource in [("SpendingWidget", "spending_widget_info"),
-                               ("DailySpendingWidget", "daily_spending_widget_info"),
-                               ("CreditCardWidget", "credit_card_widget_info")]:
-        widgets = [node for node in manifest.findall("./application/receiver")
-                   if node.get(ANDROID + "name") == "app.smsworkbench." + provider]
-        assert len(widgets) == 1 and widgets[0].get(ANDROID + "exported") == "false", path
-        assert widgets[0].find("intent-filter/action").get(ANDROID + "name") == (
-            "android.appwidget.action.APPWIDGET_UPDATE"), path
-        assert widgets[0].find("meta-data").get(ANDROID + "resource") == "@xml/" + resource, path
+    contract = json.loads(pathlib.Path("checks/manifest_contract.json").read_text())
+    variant = path.parts[path.parts.index("merged_manifests") + 1]
+    exported = sorted(node.tag + ":" + node.get(ANDROID + "name")
+                      for node in manifest.find("application") if node.get(ANDROID + "exported") == "true")
+    assert exported == contract["exports"][variant], (path, "Exported component drift", exported)
+    actual_widgets = {}
+    for node in manifest.findall("./application/receiver"):
+        for meta in node.findall("meta-data"):
+            if meta.get(ANDROID + "name") == "android.appwidget.provider":
+                name = node.get(ANDROID + "name")
+                assert node.get(ANDROID + "exported") == "false", (path, name)
+                assert node.find("intent-filter/action").get(ANDROID + "name") == "android.appwidget.action.APPWIDGET_UPDATE", (path, name)
+                actual_widgets[name] = meta.get(ANDROID + "resource")
+    assert actual_widgets == contract["widgets"], (path, "Shipped widget identity/resource drift", actual_widgets)
     print(f"Verified {path}")
 
 
