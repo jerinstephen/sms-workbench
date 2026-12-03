@@ -25,6 +25,7 @@ TITLE_OR_BUTTON_NAMES = {
     "widget_spent_today", "widget_latest_bill", "widget_today", "widget_yesterday",
     "widget_comparison", "widget_today_categories", "widget_unclear",
     "widget_spending_label", "widget_income_label", "widget_outstanding",
+    "widget_refresh", "widget_view_deductions",
 }
 
 

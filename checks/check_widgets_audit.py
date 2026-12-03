@@ -15,6 +15,10 @@ ALLOWED_REMOTEVIEWS = {
 PURE_JAVA_FILES = [
     "WidgetType.java",
     "WidgetStateRepository.java",
+    "CommitmentModels.java",
+    "CommitmentEngine.java",
+    "SalaryDetector.java",
+    "CommitmentsSnapshotCodec.java",
     "NeedsYouResolver.java",
     "ManualCash.java",
 ]
@@ -27,6 +31,7 @@ REDESIGNED_LAYOUTS = [
     "widget_waiting_list.xml",
     "widget_saved_waiting.xml",
     "widget_plan.xml",
+    "widget_plan_compact.xml",
     "widget_coming_up.xml",
     "widget_countdown.xml",
     "widget_this_month.xml",
