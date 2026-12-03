@@ -63,7 +63,7 @@ class SmsSyncCheck(unittest.TestCase):
             and "import android" not in Path(p).read_text(encoding="utf-8")
         ]
         pure_files.append("checks/PhoneInboxScanCheck.java")
-        out_dir = Path("checks/out/sms_sync_check")
+        out_dir = Path("build/sms_sync_check")
         out_dir.mkdir(parents=True, exist_ok=True)
         compile_res = subprocess.run(
             ["javac", "-encoding", "UTF-8", "-d", str(out_dir), *pure_files],

@@ -47,7 +47,7 @@ java -ea -cp $env:TEMP\workbench-check app.smsworkbench.AutoCategorizeCheck
 python -m unittest discover -s checks -p "check_*.py" -v
 
 # Reusable 30,000-SMS XML generator
-python checks/generate_30k_sms.py --out checks/out/sms_30k.xml --count 30000
+python checks/generate_30k_sms.py --out build/sms_30k.xml --count 30000
 
 # Android debug APKs (all 3 flavors)
 .\gradlew.bat :app:assembleSideloadDebug :app:assemblePlayDebug :app:assemblePlayManualDebug

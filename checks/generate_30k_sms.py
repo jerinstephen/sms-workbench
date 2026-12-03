@@ -107,7 +107,7 @@ def generate_xml(output_path: str, count: int = 30000, seed: int = 42) -> dict:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Generate realistic 30,000-SMS XML dataset.")
-    parser.add_argument("--out", default="checks/out/sms_30k.xml", help="Output XML path")
+    parser.add_argument("--out", default="build/sms_30k.xml", help="Output XML path")
     parser.add_argument("--count", type=int, default=30000, help="Number of SMS messages")
     parser.add_argument("--seed", type=int, default=42, help="Random seed")
     args = parser.parse_args()

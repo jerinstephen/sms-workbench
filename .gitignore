@@ -12,4 +12,8 @@ build/
 .env.*
 __pycache__/
 *.py[cod]
-checks/out/all_checks/
+build_checks/
+checks/out/
+*.class
+release-artifacts/
+dist/

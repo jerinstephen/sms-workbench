@@ -170,7 +170,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/models/weekday-spending.swbm":
             self.reply(404, error="Route unavailable.")
             return
-        payload = Path(__file__).with_name("weekday-spending.swbm").read_bytes()
+        # Canonical sample parameters are shared with the Android bundle; no personal data.
+        model = Path(os.environ.get("SMS_FORECAST_MODEL", Path(__file__).resolve().parents[1] / "app/src/main/res/raw/weekday_spending.swbm"))
+        payload = model.read_bytes()
         self.send_response(200)
         self.send_header("Content-Type", "application/octet-stream")
         self.send_header("Content-Length", str(len(payload)))
