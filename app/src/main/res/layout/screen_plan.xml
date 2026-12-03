@@ -1,0 +1,316 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingBottom="24dp">
+
+    <!-- Until Payday Breakdown Card -->
+    <app.smsworkbench.WorkbenchCardView
+        android:id="@+id/plan_breakdown_card"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="18dp">
+
+        <!-- Unset State -->
+        <LinearLayout
+            android:id="@+id/plan_unset_container"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Set Your Payday Plan"
+                android:textSize="18sp"
+                android:textStyle="bold"
+                android:textColor="?attr/wbText" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:layout_marginBottom="14dp"
+                android:text="See how your balance splits across upcoming bills, savings, and daily spending."
+                android:textSize="14sp"
+                android:textColor="?attr/wbTextMuted" />
+
+            <app.smsworkbench.WorkbenchPrimaryButton
+                android:id="@+id/plan_setup_btn"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Set Your Pace" />
+        </LinearLayout>
+
+        <!-- Active Plan Breakdown -->
+        <LinearLayout
+            android:id="@+id/plan_active_container"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <app.smsworkbench.SectionLabelView
+                android:id="@+id/plan_until_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="10dp" />
+
+            <!-- Horizontal stacked bar -->
+            <LinearLayout
+                android:id="@+id/plan_stacked_bar"
+                android:layout_width="match_parent"
+                android:layout_height="10dp"
+                android:orientation="horizontal"
+                android:layout_marginBottom="16dp">
+
+                <View
+                    android:id="@+id/plan_bar_bills"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent" />
+
+                <View
+                    android:id="@+id/plan_bar_savings"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent" />
+
+                <View
+                    android:id="@+id/plan_bar_free"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent" />
+            </LinearLayout>
+
+            <!-- Bills Row -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingTop="4dp"
+                android:paddingBottom="6dp">
+
+                <View
+                    android:id="@+id/plan_dot_bills"
+                    android:layout_width="8dp"
+                    android:layout_height="8dp"
+                    android:layout_marginEnd="10dp" />
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Bills and EMIs"
+                    android:textSize="15sp"
+                    android:textColor="?attr/wbTextMuted" />
+
+                <app.smsworkbench.MoneyTextView
+                    android:id="@+id/plan_bills_value"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textSize="15sp" />
+            </LinearLayout>
+
+            <!-- Savings Row -->
+            <LinearLayout
+                android:id="@+id/plan_savings_row"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:focusable="true">
+
+                <View
+                    android:id="@+id/plan_dot_savings"
+                    android:layout_width="8dp"
+                    android:layout_height="8dp"
+                    android:layout_marginEnd="10dp" />
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Savings to Protect"
+                    android:textSize="15sp"
+                    android:textColor="?attr/wbTextMuted" />
+
+                <app.smsworkbench.MoneyTextView
+                    android:id="@+id/plan_savings_value"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textSize="15sp" />
+            </LinearLayout>
+
+            <!-- Free Row -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingTop="4dp"
+                android:paddingBottom="10dp">
+
+                <View
+                    android:id="@+id/plan_dot_free"
+                    android:layout_width="8dp"
+                    android:layout_height="8dp"
+                    android:layout_marginEnd="10dp" />
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Free to Spend"
+                    android:textSize="15sp"
+                    android:textColor="?attr/wbTextMuted" />
+
+                <app.smsworkbench.MoneyTextView
+                    android:id="@+id/plan_free_value"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textSize="15sp" />
+            </LinearLayout>
+
+            <View
+                android:id="@+id/plan_breakdown_divider"
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginBottom="10dp"
+                android:background="?attr/wbDivider" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <app.smsworkbench.MoneyTextView
+                    android:id="@+id/plan_daily_caption"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="start"
+                    android:textSize="15sp"
+                    android:textStyle="normal" />
+
+                <Button
+                    android:id="@+id/plan_edit_btn"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="48dp"
+                    android:minHeight="48dp"
+                    android:text="Edit Plan"
+                    android:textAllCaps="false"
+                    android:textSize="14sp"
+                    android:textStyle="bold"
+                    android:textColor="?attr/wbAccent"
+                    android:background="@android:color/transparent"
+                    android:stateListAnimator="@null" />
+            </LinearLayout>
+        </LinearLayout>
+    </app.smsworkbench.WorkbenchCardView>
+
+    <!-- Coming Up Section Header -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:layout_marginBottom="6dp">
+
+        <app.smsworkbench.SectionLabelView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Coming Up" />
+
+        <Button
+            android:id="@+id/plan_add_reminder_btn"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="48dp"
+            android:minHeight="48dp"
+            android:text="+ Add Reminder"
+            android:textAllCaps="false"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:textColor="?attr/wbAccent"
+            android:background="@android:color/transparent"
+            android:stateListAnimator="@null" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/plan_bills_container"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:layout_marginBottom="16dp" />
+
+    <!-- Monthly Limits Card -->
+    <app.smsworkbench.WorkbenchCardView
+        android:id="@+id/plan_limits_card"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="14dp" />
+
+    <!-- Secondary Tools: Savings What-If & Trips -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+
+        <app.smsworkbench.WorkbenchCardView
+            android:id="@+id/plan_whatif_card"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginEnd="6dp"
+            android:minHeight="68dp"
+            android:focusable="true">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Savings What-If"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:textColor="?attr/wbText" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="Test monthly changes"
+                android:textSize="12sp"
+                android:textColor="?attr/wbTextMuted" />
+        </app.smsworkbench.WorkbenchCardView>
+
+        <app.smsworkbench.WorkbenchCardView
+            android:id="@+id/plan_trips_card"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="6dp"
+            android:minHeight="68dp"
+            android:focusable="true">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Trips"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:textColor="?attr/wbText" />
+
+            <TextView
+                android:id="@+id/plan_trips_sub"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:textSize="12sp"
+                android:textColor="?attr/wbTextMuted" />
+        </app.smsworkbench.WorkbenchCardView>
+    </LinearLayout>
+
+</LinearLayout>

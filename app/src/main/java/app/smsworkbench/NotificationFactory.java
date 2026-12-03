@@ -7,7 +7,6 @@ import android.os.SystemClock;
 import android.view.View;
 import android.widget.RemoteViews;
 import java.math.BigDecimal;
-import java.text.NumberFormat;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
@@ -21,9 +20,7 @@ final class NotificationFactory {
         return m.find()?m.group(1).trim():"";
     }
     static String money(BigDecimal n) {
-        var f=NumberFormat.getNumberInstance(Locale.forLanguageTag("en-IN"));
-        f.setMinimumFractionDigits(2); f.setMaximumFractionDigits(2);
-        return "₹"+f.format(n);
+        return MoneyFormat.longForm(n);
     }
     static String currency(String raw){return raw.isEmpty()?"":money(new BigDecimal(raw.replace(",","")));}
     private static final String AMOUNT="(?:INR|Rs\\.?|₹)\\s*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)";

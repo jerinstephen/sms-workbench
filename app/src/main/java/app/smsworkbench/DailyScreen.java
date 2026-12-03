@@ -474,8 +474,10 @@ final class DailyScreen {
             removeBtn.setText(removeCount == 1 ? "Remove 1 Category" : "Remove " + removeCount + " Categories");
             removeBtn.setEnabled(removeCount > 0);
             removeBtn.setAlpha(removeCount > 0 ? 1f : 0.45f);
-            removeBtn.setBackground(screen.touch(screen.theme.expense(), 12));
-            removeBtn.setTextColor(ThemeTokens.accessible(screen.theme.onHero(), screen.theme.expense(), 4.5));
+            var remBg = screen.shape(screen.theme.attentionSurface(), ThemeTokens.CHIP_RADIUS);
+            remBg.setStroke(screen.dp(1), screen.theme.attentionBorder());
+            removeBtn.setBackground(remBg);
+            removeBtn.setTextColor(screen.theme.attention());
             removeBtn.setOnClickListener(v -> {
                 var toRemove = new ArrayList<String>();
                 int txCount = 0;
@@ -496,10 +498,9 @@ final class DailyScreen {
                 }
                 final String[] chosenTarget = {"Other"};
                 var sheetPanel = form();
-                String txWord = txCount == 1 ? "1 transaction" : txCount + " transactions";
+                String txWord = txCount == 1 ? "1 payment" : txCount + " payments";
                 var msgText = screen.text(sheetPanel,
-                    "Remove " + toRemove.size() + (toRemove.size() == 1 ? " category? " : " categories? ")
-                        + txWord + " will move to " + current.displayName(chosenTarget[0]) + ".",
+                    "No payments are deleted. " + txWord + " will move cleanly to " + current.displayName(chosenTarget[0]) + ", and you can undo right away.",
                     14, screen.theme.ink(), false);
                 if (budgetCount > 0) {
                     screen.text(sheetPanel,
@@ -512,8 +513,7 @@ final class DailyScreen {
                 picker.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
                     @Override public void onItemSelected(AdapterView<?> parent, android.view.View view, int position, long id) {
                         chosenTarget[0] = targets.get(position);
-                        msgText.setText("Remove " + toRemove.size() + (toRemove.size() == 1 ? " category? " : " categories? ")
-                            + txWord + " will move to " + current.displayName(chosenTarget[0]) + ".");
+                        msgText.setText("No payments are deleted. " + txWord + " will move cleanly to " + current.displayName(chosenTarget[0]) + ", and you can undo right away.");
                     }
                     @Override public void onNothingSelected(AdapterView<?> parent) {}
                 });
@@ -589,9 +589,9 @@ final class DailyScreen {
     private void categoryOptions(String id) {
         String name = data.displayName(id);
         var options = new ArrayList<String>();
-        options.add("Rename category");
-        options.add("Reassign assigned items");
-        if (!"Other".equals(id)) options.add("Move & remove category");
+        options.add("Rename Category");
+        options.add("Reassign Assigned Items");
+        if (!"Other".equals(id)) options.add("Move & Remove Category");
         new AlertDialog.Builder(host.dialogContext()).setTitle(name)
             .setItems(options.toArray(new String[0]), (d, which) -> {
                 if (which == 0) editCategory(id);

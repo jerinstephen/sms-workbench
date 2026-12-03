@@ -51,9 +51,10 @@ final class DailyLedger {
                 if (parts.length == 4 && ids.contains(parts[2]) && ids.contains(parts[3])) clean.setProperty(key,get(key));
                 return;
             }
-            if (Arrays.asList("payday","expectedemi","emipaid","merchant","merchantdate","hidecat").contains(field) || "plan".equals(field) || "budget".equals(field) || "label".equals(field) || "name".equals(field)
+            if (Arrays.asList("payday","expectedemi","emipaid","merchant","merchantdate","hidecat","payeerule").contains(field) || "plan".equals(field) || "budget".equals(field) || "label".equals(field) || "name".equals(field)
                     || separator >= 0 && ids.contains(key.substring(separator + 1))
-                        && (!"billmatch".equals(field) || ids.contains(get(key)))) clean.setProperty(key, get(key));
+                        && (!"billmatch".equals(field) || ids.contains(get(key)))
+                        && (!"flowpair".equals(field) || ids.contains(get(key)))) clean.setProperty(key, get(key));
         });
         return new DailyLedger(clean);
     }
@@ -109,18 +110,79 @@ final class DailyLedger {
     String note(Ledger.Message item) { return get(entry("note", item)); }
     String category(Ledger.Message item) { return get(entry("category", item)); }
 
+    FlowType flowType(Ledger.Message message) {
+        return flowType(message, PayeeRule.fromDaily(this));
+    }
+
+    FlowType flowType(Ledger.Message message, Map<String, PayeeRule> payeeRules) {
+        if (message == null) return FlowType.EXCLUDED;
+        String fp = CategoryReview.fingerprint(message);
+        String explicitFlow = get("flow:" + fp);
+        String explicitSrc = get("flowsrc:" + fp);
+        if (!explicitFlow.isEmpty() && FlowTypeSource.USER.name().equals(explicitSrc)) {
+            FlowType parsed = FlowType.fromStored(explicitFlow, null);
+            if (parsed != null) return parsed;
+        }
+        if (Ledger.EXCLUDED.equals(message.categoryOverride) || Ledger.EXCLUDED.equals(category(message))) {
+            return FlowType.EXCLUDED;
+        }
+        String pair = get("flowpair:" + fp);
+        if (!pair.isEmpty()) return FlowType.TRANSFER;
+        if (payeeRules != null && !payeeRules.isEmpty()) {
+            String payeeKey = PayeeRule.normalizeKey(message);
+            PayeeRule rule = payeeKey.isEmpty() ? null : payeeRules.get(payeeKey);
+            if (rule != null && rule.flowType() != FlowType.NOT_ME) {
+                var tx = message.transaction();
+                if (tx != null && tx.kind == FinanceSms.Kind.EXPENSE && !FinanceSms.cardPayment(message.body)) {
+                    return rule.flowType();
+                }
+            }
+        }
+        String vendor = CategoryReview.merchant(message);
+        var vm = VendorRules.match(vendor, this);
+        if (vm != null && vm.outcome() == VendorRules.Outcome.EXCLUDE_NON_SPENDING) {
+            return FlowType.EXCLUDED;
+        }
+        return FlowType.inferDefault(message.transaction(), message.categoryOverride, message.body);
+    }
+
+    FlowTypeSource flowTypeSource(Ledger.Message message) {
+        if (message == null) return FlowTypeSource.AUTO;
+        String fp = CategoryReview.fingerprint(message);
+        if (FlowTypeSource.USER.name().equals(get("flowsrc:" + fp))) return FlowTypeSource.USER;
+        if (Ledger.EXCLUDED.equals(message.categoryOverride)) return FlowTypeSource.USER;
+        if (!get("flowpair:" + fp).isEmpty()) return FlowTypeSource.USER;
+        return FlowTypeSource.AUTO;
+    }
+
+    boolean countsAsSpend(Ledger.Message message) {
+        return flowType(message).countsAsSpend();
+    }
+
+    boolean countsAsSpend(Ledger.Message message, Map<String, PayeeRule> payeeRules) {
+        return flowType(message, payeeRules).countsAsSpend();
+    }
+
     DailyLedger annotate(Ledger.Message item, String note, String tags, String category) {
         return with(entry("note", item), note.trim()).with(entry("tags", item), tags.trim())
             .with(entry("category", item), category.trim());
     }
 
     Map<String, BigDecimal> allocations(FinanceAdjustments adjustments, Ledger.Message message) {
+        if (!countsAsSpend(message)) return Collections.emptyMap();
         var normal = adjustments.allocations(message);
         String custom = category(message);
         if (custom.isEmpty() && !message.hasSplit() && message.categoryOverride == null) {
             String vendor = key(CategoryReview.merchant(message));
             String since = get("merchantdate:" + vendor);
             if (!vendor.isEmpty() && !since.isEmpty() && message.date >= Long.parseLong(since)) custom = get("merchant:" + vendor);
+            if (custom.isEmpty()) {
+                String pKey = PayeeRule.normalizeKey(message);
+                var rule = pKey.isEmpty() ? null : PayeeRule.fromDaily(this).get(pKey);
+                if (rule != null && rule.flowType() == FlowType.SPEND && rule.category() != null && !rule.category().isEmpty()) {
+                    custom = rule.category();
+                }
+            }
         }
         return normal.isEmpty() || custom.isEmpty() ? normal : Collections.singletonMap(custom, Ledger.total(normal));
     }

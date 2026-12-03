@@ -11,11 +11,9 @@ import android.os.Handler;
 import android.os.Looper;
 
 import java.math.BigDecimal;
-import java.text.NumberFormat;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneId;
-import java.util.Locale;
 import java.util.concurrent.Executors;
 
 public class SpendingWidget extends AppWidgetProvider {
@@ -141,10 +139,11 @@ public class SpendingWidget extends AppWidgetProvider {
         try {
             var zone = ZoneId.systemDefault();
             var day = LocalDate.now(zone);
-            var data = new WorkbenchStore(context).readFinanceState().data();
+            var store = new WorkbenchStore(context);
+            var data = store.readFinanceState().data();
             var adjustments = data.adjustments();
             var messages = data.inbox().messages();
-            var accounts = cards || outlook ? CardAccounts.index(messages, zone, adjustments) : java.util.Collections.<CardAccounts.Account>emptyList();
+            var accounts = cards || outlook ? CardAccounts.index(messages, zone, adjustments, data.daily()) : java.util.Collections.<CardAccounts.Account>emptyList();
             CardWidgetSummary cardTotals = null;
             String model = context.getSharedPreferences("expense_forecast", Context.MODE_PRIVATE).getString("model", "");
             CardComparison cardForecast = null;
@@ -185,7 +184,7 @@ public class SpendingWidget extends AppWidgetProvider {
                 var entered = data.daily().get("plan:" + month + ":income");
                 if (!entered.isEmpty()) income = new BigDecimal(entered);
                 else {
-                    var stats = MonthAnalytics.index(messages, zone, adjustments).get(month);
+                    var stats = MonthAnalytics.index(messages, zone, adjustments, data.daily()).get(month);
                     if (stats != null) income = stats.total.income;
                 }
             }
@@ -214,13 +213,13 @@ public class SpendingWidget extends AppWidgetProvider {
                     BankBalances.history(messages, zone, data.daily()), cardAccounts, primaryCard, primarySummary, userCardBudget);
             }
             var financial = ParsedSmsIndex.filterFinancial(messages);
-            int streak = MindfulGoals.noSpendStreak(financial, day, zone);
+            int streak = MindfulGoals.noSpendStreak(financial, data.daily(), adjustments, day, zone);
             boolean challengeActive = MindfulGoalStore.activeChallenge(context) != null;
             long goalPaise = CategorySplit.paise(PaydayPlan.amount(data.daily().get("payday:goal")));
             long skippedPaise = WaitListStore.skippedTotalPaise(context);
             return new Snapshot(day, income,
-                daily ? DailyWidgetTotals.from(data, day, zone, adjustments) : null, cardTotals,
-                monthly || daily ? WidgetSpendingInsights.from(data, adjustments, day, zone) : null,
+                daily ? (store.hasTransactionIndex() ? store.spendDailyMethodTotals(day, zone) : DailyWidgetTotals.from(data, day, zone, adjustments)) : null, cardTotals,
+                monthly || daily ? WidgetSpendingInsights.from(data, adjustments, day, zone, store) : null,
                 daily ? ExpenseForecast.from(messages, data.daily(), adjustments, day, zone, model) : null,
                 cardForecast,
                 outlook ? MonthlyOutlook.from(data, day, zone, ExpenseForecast.selectedModel(model)) : null,
@@ -288,9 +287,6 @@ public class SpendingWidget extends AppWidgetProvider {
 
     static String money(Context context, BigDecimal amount) {
         if (amount == null) return context.getString(R.string.widget_preview_placeholder);
-        var format = NumberFormat.getNumberInstance(Locale.forLanguageTag("en-IN"));
-        format.setMaximumFractionDigits(2);
-        if (amount.stripTrailingZeros().scale() > 0) format.setMinimumFractionDigits(2);
-        return (amount.signum() < 0 ? "−" : "") + "₹" + format.format(amount.abs());
+        return MoneyFormat.compact(amount);
     }
 }

@@ -2,28 +2,82 @@ package app.smsworkbench;
 
 record ThemeTokens(int background, int surface, int ink, int muted, int border, int accent,
                    int secondary, int tint, int hero, int onHero, int income, int expense, boolean dark) {
-    static final int CARD_RADIUS = 20;
-    static final int GUTTER = 16;
+    static final int CARD_RADIUS = 24;
+    static final int CHIP_RADIUS = 22;
+    static final int GUTTER = 20;
     static final int TOUCH = 48;
     static final int HEADING = 20;
+
+    int surfaceRaised() {
+        if (background == 0xFF000000) return 0xFF1B1920;
+        return dark ? 0xFF26222B : 0xFFF2EDF5;
+    }
+
+    int chip() {
+        if (background == 0xFF000000) return 0xFF221F28;
+        return dark ? 0xFF2A2630 : 0xFFEAE4EE;
+    }
+
+    int divider() {
+        if (background == 0xFF000000) return 0xFF24222A;
+        return dark ? 0xFF2C2831 : 0xFFE4DCE8;
+    }
+
+    int accentSurface() {
+        return accent;
+    }
+
+    int textOnAccent() {
+        return dark ? 0xFF1A0F14 : accessible(0xFF1A0F14, accent, 4.5);
+    }
+
+    int attention() {
+        return dark ? accessible(0xFFF2C26B, attentionSurface(), 4.5) : accessible(0xFF9A5B00, attentionSurface(), 4.5);
+    }
+
+    int attentionSurface() {
+        if (background == 0xFF000000) return 0xFF1D1710;
+        return dark ? 0xFF241E17 : 0xFFFFF6E5;
+    }
+
+    int attentionBorder() {
+        if (background == 0xFF000000) return 0xFF3F311C;
+        return dark ? 0xFF4B3B22 : 0xFFE8CA91;
+    }
+
+    int lavender() {
+        return dark ? 0xFFB79CED : 0xFF6A4BB0;
+    }
 
     static ThemeTokens resolve(ThemePalette palette, String mode, boolean deviceDark, int primary, int secondary) {
         boolean black = "amoled".equals(mode) || palette == ThemePalette.AMOLED;
         boolean night = black || "dark".equals(mode) || ("system".equals(mode) && deviceDark);
-        int background = black ? 0xFF000000 : night ? blend(0xFF101318, primary, .07) : palette.lightBackground;
-        int surface = night ? blend(0xFF171B22, primary, .07) : 0xFFFFFFFF;
+        int background = black ? 0xFF000000 : night ? blend(0xFF131216, primary, .05) : palette.lightBackground;
+        int surface = black ? 0xFF121116 : night ? blend(0xFF1D1B21, primary, .04) : 0xFFFFFFFF;
+        int border = black ? 0xFF24222A : night ? 0xFF2C2831 : 0xFFE4DCE8;
         if (night && !black && palette == ThemePalette.ROSE) {
-            background = 0xFF15171B;
-            surface = 0xFF1F2228;
+            background = 0xFF131216;
+            surface = 0xFF1D1B21;
         }
-        int ink = night ? 0xFFF5F7FC : 0xFF121B2B;
+        int ink = night ? 0xFFF4EFF3 : 0xFF17141C;
         int accent = accessible(primary, surface, 4.5);
-        int tint = blend(surface, accent, night ? .16 : .09);
+        int tint = blend(surface, accent, night ? .16 : .10);
         accent = accessible(accent, tint, 4.5);
-        int hero = blend(0xFF101725, primary, .33);
-        return new ThemeTokens(background, surface, ink, accessible(night ? 0xFFBBC3D1 : 0xFF465367, tint, 4.5),
-            blend(surface, ink, .32), accent, accessible(secondary, surface, 3), tint, hero, 0xFFF5F7FC,
-            night ? 0xFF78E1AC : 0xFF087244, night ? 0xFFFFA6A6 : 0xFFAB252D, night);
+        int hero = blend(0xFF101725, primary, .30);
+        int surfaceRaised = black ? 0xFF1B1920 : (night ? 0xFF26222B : 0xFFF2EDF5);
+        int chip = black ? 0xFF221F28 : (night ? 0xFF2A2630 : 0xFFEAE4EE);
+        int attnSurface = black ? 0xFF1D1710 : (night ? 0xFF241E17 : 0xFFFFF6E5);
+        int muted = night ? 0xFFA9A2AF : 0xFF5E5666;
+        muted = accessible(muted, surface, 4.5);
+        muted = accessible(muted, surfaceRaised, 4.5);
+        muted = accessible(muted, chip, 4.5);
+        muted = accessible(muted, attnSurface, 4.5);
+        muted = accessible(muted, tint, 4.5);
+        int ok = accessible(night ? 0xFF7FD1B0 : 0xFF0E7C52, surface, 4.5);
+        ok = accessible(ok, surfaceRaised, 4.5);
+        int expense = accessible(night ? 0xFFF2C26B : 0xFFB06000, surface, 4.5);
+        return new ThemeTokens(background, surface, ink, muted, border, accent,
+            accessible(secondary, surface, 3), tint, hero, 0xFFF4EFF3, ok, expense, night);
     }
 
     static int blend(int a, int b, double fraction) {

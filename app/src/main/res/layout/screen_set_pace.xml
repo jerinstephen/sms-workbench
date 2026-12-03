@@ -1,0 +1,287 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingBottom="24dp">
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="16dp"
+        android:text="Three quick answers give you a daily amount you can actually keep to."
+        android:textSize="14sp"
+        android:textColor="?attr/wbTextMuted" />
+
+    <!-- Q1: Next Payday -->
+    <app.smsworkbench.WorkbenchCardView
+        android:id="@+id/pace_q1_card"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="12dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:text="When Is Your Next Payday?"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:textColor="?attr/wbText" />
+
+        <LinearLayout
+            android:id="@+id/pace_date_picker"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:paddingTop="12dp"
+            android:paddingBottom="12dp"
+            android:focusable="true">
+
+            <TextView
+                android:id="@+id/pace_date_text"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:textColor="?attr/wbText" />
+
+            <TextView
+                android:id="@+id/pace_days_text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textSize="14sp"
+                android:textColor="?attr/wbTextMuted" />
+        </LinearLayout>
+    </app.smsworkbench.WorkbenchCardView>
+
+    <!-- Q2: Savings to Protect -->
+    <app.smsworkbench.WorkbenchCardView
+        android:id="@+id/pace_q2_card"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="12dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:text="Anything to Protect for Savings?"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:textColor="?attr/wbText" />
+
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/pace_savings_chips"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+
+        <EditText
+            android:id="@+id/pace_savings_other"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:minHeight="48dp"
+            android:hint="Custom savings amount (₹)"
+            android:inputType="numberDecimal"
+            android:textColor="?attr/wbText"
+            android:textColorHint="?attr/wbTextMuted"
+            android:visibility="gone" />
+    </app.smsworkbench.WorkbenchCardView>
+
+    <!-- Q3: Bills before payday -->
+    <app.smsworkbench.WorkbenchCardView
+        android:id="@+id/pace_q3_card"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="12dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Bills Before Payday"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:textColor="?attr/wbText" />
+
+        <TextView
+            android:id="@+id/pace_bills_sub"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:layout_marginBottom="10dp"
+            android:text="Found in your SMS. Ticked ones are set aside."
+            android:textSize="13sp"
+            android:textColor="?attr/wbTextMuted" />
+
+        <LinearLayout
+            android:id="@+id/pace_bills_list"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+
+        <TextView
+            android:id="@+id/pace_bills_empty"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="No upcoming bills detected before payday. Add any manual reserve under More options."
+            android:textSize="13sp"
+            android:textColor="?attr/wbTextMuted"
+            android:visibility="gone" />
+    </app.smsworkbench.WorkbenchCardView>
+
+    <!-- Collapsible More options -->
+    <LinearLayout
+        android:id="@+id/pace_more_toggle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minHeight="48dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingTop="4dp"
+        android:paddingBottom="8dp"
+        android:focusable="true">
+
+        <TextView
+            android:id="@+id/pace_more_label"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="More options · income, card budget, UPI share"
+            android:textSize="14sp"
+            android:textColor="?attr/wbTextMuted" />
+
+        <ImageView
+            android:id="@+id/pace_more_chev"
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:src="@drawable/ic_chevron_down"
+            android:contentDescription="@null" />
+    </LinearLayout>
+
+    <app.smsworkbench.WorkbenchCardView
+        android:id="@+id/pace_more_card"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="14dp"
+        android:visibility="gone">
+
+        <EditText
+            android:id="@+id/pace_extra_bills"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:hint="Other Bills to Set Aside Before Payday ₹"
+            android:inputType="numberDecimal"
+            android:textColor="?attr/wbText"
+            android:textColorHint="?attr/wbTextMuted" />
+
+        <EditText
+            android:id="@+id/pace_override_balance"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:minHeight="48dp"
+            android:hint="Override Balance ₹ (optional)"
+            android:inputType="numberDecimal"
+            android:textColor="?attr/wbText"
+            android:textColorHint="?attr/wbTextMuted" />
+
+        <EditText
+            android:id="@+id/pace_income_input"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:minHeight="48dp"
+            android:hint="Monthly Take-Home Income ₹ (optional)"
+            android:inputType="numberDecimal"
+            android:textColor="?attr/wbText"
+            android:textColorHint="?attr/wbTextMuted" />
+
+        <EditText
+            android:id="@+id/pace_card_budget_input"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:minHeight="48dp"
+            android:hint="Card Cycle Budget ₹ (optional)"
+            android:inputType="numberDecimal"
+            android:textColor="?attr/wbText"
+            android:textColorHint="?attr/wbTextMuted" />
+
+        <EditText
+            android:id="@+id/pace_upi_share_input"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:minHeight="48dp"
+            android:hint="UPI Share % (optional, e.g. 68)"
+            android:inputType="number"
+            android:textColor="?attr/wbText"
+            android:textColorHint="?attr/wbTextMuted" />
+    </app.smsworkbench.WorkbenchCardView>
+
+    <!-- Live Preview Card & Save -->
+    <app.smsworkbench.WorkbenchCardView
+        android:id="@+id/pace_preview_card"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginBottom="6dp">
+
+            <app.smsworkbench.SectionLabelView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Your Pace" />
+
+            <app.smsworkbench.MoneyTextView
+                android:id="@+id/pace_preview_amount"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textSize="26sp"
+                android:textStyle="bold"
+                android:textColor="?attr/wbOk" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:text="a day"
+                android:textSize="14sp"
+                android:textColor="?attr/wbTextMuted" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/pace_preview_formula"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="16dp"
+            android:textSize="13sp"
+            android:textColor="?attr/wbTextMuted" />
+
+        <app.smsworkbench.WorkbenchPrimaryButton
+            android:id="@+id/pace_save_btn"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Save Plan" />
+    </app.smsworkbench.WorkbenchCardView>
+
+</LinearLayout>

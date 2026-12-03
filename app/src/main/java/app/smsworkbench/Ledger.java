@@ -163,6 +163,12 @@ final class Ledger {
         return result;
     }
 
+    static BigDecimal expense(Message message, DailyLedger daily) {
+        if (daily == null) return expense(message);
+        if (!daily.countsAsSpend(message)) return null;
+        return expense(message);
+    }
+
     static Map<YearMonth, Map<String, BigDecimal>> monthlyTotals(Iterable<Message> messages, ZoneId zone) {
         return monthlyTotals(messages, zone, FinanceAdjustments.EMPTY);
     }

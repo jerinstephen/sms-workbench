@@ -79,6 +79,13 @@ final class AutoCategorizer {
                     return new Result(ruleCat, SOURCE_RULE, CONF_HIGH);
                 }
             }
+            String pKey = PayeeRule.normalizeKey(message);
+            if (!pKey.isEmpty()) {
+                var rule = PayeeRule.fromDaily(daily).get(pKey);
+                if (rule != null && rule.flowType() == FlowType.SPEND && rule.category() != null && !rule.category().isEmpty()) {
+                    return new Result(rule.category(), SOURCE_RULE, CONF_HIGH);
+                }
+            }
         }
         if (message.categoryOverride != null && !message.categoryOverride.isEmpty()) {
             return new Result(message.categoryOverride, SOURCE_USER, CONF_HIGH);

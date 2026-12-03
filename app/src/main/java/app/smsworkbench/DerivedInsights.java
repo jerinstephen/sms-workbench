@@ -13,29 +13,32 @@ final class DerivedInsights {
     record MerchantCapStatus(String merchant, long spentPaise, long capPaise, boolean over) {}
 
     static MonthComparison compareMonths(List<ParsedSmsIndex.Row> financialRows, YearMonth current, ZoneId zone) {
+        long nowMs = System.currentTimeMillis();
         long curStart = current.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
         long curEnd = current.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
         long prevStart = current.minusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
         long cur = 0L, prev = 0L;
         for (var r : financialRows) {
-            if (!r.financial() || r.kind() != 1) continue;
-            if (r.date() >= curStart && r.date() < curEnd) cur += r.amountPaise();
-            else if (r.date() >= prevStart && r.date() < curStart) prev += r.amountPaise();
+            if (!r.countsAsSpend(nowMs)) continue;
+            long amt = r.effectiveSpendPaise();
+            if (r.date() >= curStart && r.date() < curEnd) cur += amt;
+            else if (r.date() >= prevStart && r.date() < curStart) prev += amt;
         }
         int delta = prev <= 0 ? 0 : (int) Math.round((cur - prev) * 100.0 / prev);
         return new MonthComparison(cur, prev, delta);
     }
 
     static List<TopMerchant> topMerchants(List<ParsedSmsIndex.Row> financialRows, YearMonth month, ZoneId zone, int limit) {
+        long nowMs = System.currentTimeMillis();
         long start = month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
         long end = month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
         var sums = new HashMap<String, long[]>();
         for (var r : financialRows) {
-            if (!r.financial() || r.kind() != 1 || r.date() < start || r.date() >= end) continue;
+            if (!r.countsAsSpend(nowMs) || r.date() < start || r.date() >= end) continue;
             String m = r.merchant();
             if (m == null || m.isEmpty()) continue;
             var pair = sums.computeIfAbsent(m, k -> new long[2]);
-            pair[0] += r.amountPaise();
+            pair[0] += r.effectiveSpendPaise();
             pair[1] += 1;
         }
         var result = new ArrayList<TopMerchant>(sums.size());
@@ -59,7 +62,7 @@ final class DerivedInsights {
         var byMonth = new TreeMap<YearMonth, Long>();
         var days = new ArrayList<Integer>();
         for (var r : financialRows) {
-            if (!r.financial() || r.kind() != 2 || r.amountPaise() < 100_000L) continue;
+            if (!r.financial() || !FlowType.INCOME.name().equals(r.flowType()) || r.amountPaise() < 100_000L) continue;
             var zdt = Instant.ofEpochMilli(r.date()).atZone(zone);
             byMonth.merge(YearMonth.from(zdt), r.amountPaise(), Long::sum);
             days.add(zdt.getDayOfMonth());
@@ -83,12 +86,13 @@ final class DerivedInsights {
             }
         }
         if (caps.isEmpty()) return Collections.emptyList();
+        long nowMs = System.currentTimeMillis();
         long start = month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
         long end = month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
         var spent = new HashMap<String, Long>();
         for (var r : financialRows) {
-            if (!r.financial() || r.kind() != 1 || r.date() < start || r.date() >= end || r.merchant() == null) continue;
-            if (caps.containsKey(r.merchant())) spent.merge(r.merchant(), r.amountPaise(), Long::sum);
+            if (!r.countsAsSpend(nowMs) || r.date() < start || r.date() >= end || r.merchant() == null) continue;
+            if (caps.containsKey(r.merchant())) spent.merge(r.merchant(), r.effectiveSpendPaise(), Long::sum);
         }
         var out = new ArrayList<MerchantCapStatus>(caps.size());
         caps.forEach((m, cap) -> {
@@ -99,12 +103,13 @@ final class DerivedInsights {
     }
 
     static String habitTimeInsight(List<ParsedSmsIndex.Row> financialRows, LocalDate today, ZoneId zone) {
+        long nowMs = System.currentTimeMillis();
         long minTs = Long.MAX_VALUE;
         long maxTs = Long.MIN_VALUE;
         int count = 0;
         int[] buckets = new int[4];
         for (var r : financialRows) {
-            if (!r.financial() || r.kind() != 1) continue;
+            if (!r.countsAsSpend(nowMs)) continue;
             count++;
             if (r.date() < minTs) minTs = r.date();
             if (r.date() > maxTs) maxTs = r.date();

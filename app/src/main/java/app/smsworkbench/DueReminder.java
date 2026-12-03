@@ -78,4 +78,41 @@ record DueReminder(String id, String label, long paise, LocalDateTime at, Ledger
     }
 
     boolean closed(DailyLedger data) { return data.on("paid", id); }
+
+    static java.util.List<DueReminder> all(java.util.List<Ledger.Message> messages, DailyLedger data) {
+        var list = new java.util.ArrayList<DueReminder>();
+        var seen = new java.util.HashSet<String>();
+        if (messages != null && data != null) {
+            for (var m : messages) {
+                var r = from(m, data);
+                if (r != null && seen.add(r.id())) list.add(r);
+            }
+        }
+        if (data != null) {
+            for (String key : data.keys()) {
+                if (!key.startsWith("manualbill:")) continue;
+                String id = key.substring("manualbill:".length());
+                String raw = data.get(key);
+                String[] parts = raw.split("\\|", 3);
+                if (parts.length == 3) {
+                    try {
+                        LocalDate day = LocalDate.parse(parts[1]);
+                        long paise = Long.parseLong(parts[2]);
+                        if (seen.add(id)) {
+                            list.add(new DueReminder(id, parts[0], paise, day.atTime(9, 0), null));
+                        }
+                    } catch (Exception ignored) {}
+                }
+            }
+        }
+        list.sort(java.util.Comparator.comparing(DueReminder::at));
+        return list;
+    }
+
+    static DailyLedger addManual(DailyLedger data, String title, LocalDate date, long paise) {
+        String id = "man_" + Long.toString(System.currentTimeMillis(), 36);
+        String cleanTitle = (title == null || title.trim().isEmpty()) ? "Bill Reminder" : title.trim().replace('|', ' ');
+        return data.with("manualbill:" + id, cleanTitle + "|" + date + "|" + Math.max(0L, paise))
+            .with("reserve:" + id, paise > 0 ? "1" : "");
+    }
 }

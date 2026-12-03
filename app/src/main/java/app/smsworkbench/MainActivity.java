@@ -40,9 +40,8 @@ import javax.net.ssl.HttpsURLConnection;
 
 public final class MainActivity extends GateActivity {
     static final String TAB_EXTRA = "app.smsworkbench.tab";
-    static final String[] TABS = {"Home", "Transactions", "Analytics", "Trips", "Accounts", "Settings"};
-    static final int[] TAB_ICONS = {R.drawable.nav_home, R.drawable.nav_inbox, R.drawable.nav_spending,
-        R.drawable.nav_trips, R.drawable.nav_accounts, R.drawable.nav_settings};
+    static final String[] TABS = {"Today", "Activity", "Plan", "Insights"};
+    static final int[] TAB_ICONS = {R.drawable.nav_today, R.drawable.nav_activity, R.drawable.nav_plan, R.drawable.nav_spending};
     private static final DateTimeFormatter TRANSACTION_TIME = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm");
     private static final DateTimeFormatter MESSAGE_DATE = DateTimeFormatter.ofPattern("dd MMM");
     private static final DateTimeFormatter MONTH_TITLE = DateTimeFormatter.ofPattern("MMMM yyyy");
@@ -107,7 +106,8 @@ public final class MainActivity extends GateActivity {
     private LinearLayout content;
     private ScrollView currentScroll;
     private String renderedDestination;
-    private String page = "Home";
+    private String page = "";
+    private String homePageName() { return "Today"; }
     private String filter = "All";
     private String query = "";
     private YearMonth month = YearMonth.now();
@@ -144,21 +144,17 @@ public final class MainActivity extends GateActivity {
     private long appliedInboxRevision = -1;
     private boolean loadingArchive;
     private HomeActionSummary homeActions = HomeActionSummary.EMPTY;
-    private boolean homeDetailsReady;
-    private boolean homeDetailsScheduled;
     private int summaryMessageCount;
     private int summaryAutoCount;
     private long firstFrameMs = -1;
     private boolean homeVisibleLogged;
     private boolean pendingUnderlyingRefresh;
-    private record DailyRowRef(MonthAnalytics.Movement movement, TextView categoryView) {}
-    private final Map<String, DailyRowRef> dailyRowCategoryViews = new HashMap<>();
-    private TextView dailySummaryTotalView;
     private List<Ledger.Message> financialMessagesCache = Collections.emptyList();
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         final long processStartMs = android.os.Process.getStartElapsedRealtime();
+        if (page.isEmpty()) page = homePageName();
         selectIntentTab(getIntent());
         if (state != null) {
             page = state.getString("screen", page);
@@ -273,7 +269,7 @@ public final class MainActivity extends GateActivity {
     private void ensureDestinationData() {
         if (archiveReady || demo) return;
         if (messagePage()) { if (pagedMessages.isEmpty()) loadInboxPage(true); }
-        else if (!Arrays.asList("Home", "Settings", "Appearance").contains(page))
+        else if (!Arrays.asList("Home", "Today", "Settings", "Appearance").contains(page))
             loadFullInboxAsync(android.os.SystemClock.elapsedRealtime(), summaryReady);
     }
 
@@ -380,7 +376,7 @@ public final class MainActivity extends GateActivity {
                 }
                 if ("payday".equals(path.get(0))) paydayPlan();
                 else if ("accounts".equals(path.get(0))) navigate("Accounts");
-                else if ("commitments".equals(path.get(0))) openHomeCommitments();
+                else if ("commitments".equals(path.get(0))) navigate("Plan");
                 else if ("refund".equals(path.get(0))) {
                     runBackground(() -> RefundMatchController.candidates(store.read(), message),
                         candidates -> RefundMatchController.show(this, message, candidates));
@@ -452,19 +448,19 @@ public final class MainActivity extends GateActivity {
     }
 
     private boolean selectIntentTab(Intent intent) {
-        if (PaydayWidget.OPEN.equals(intent.getAction())) { page = "Home"; return true; }
+        if (PaydayWidget.OPEN.equals(intent.getAction())) { page = homePageName(); return true; }
         if (PaydayWidgetRenderer.ACTION_SETUP_PAYDAY.equals(intent.getAction())) {
-            page = "Home";
+            page = homePageName();
             pendingWidgetAction = PaydayWidgetRenderer.ACTION_SETUP_PAYDAY;
             return true;
         }
         if (PaydayWidgetRenderer.ACTION_CHECK_BEFORE_BUY.equals(intent.getAction())) {
-            page = "Home";
+            page = homePageName();
             pendingWidgetAction = PaydayWidgetRenderer.ACTION_CHECK_BEFORE_BUY;
             return true;
         }
         if (UpiPaydayWidget.OPEN.equals(intent.getAction())) {
-            page = "Daily";
+            page = "Activity";
             expandedSpendingDay = LocalDate.now(zone);
             month = YearMonth.from(expandedSpendingDay);
             dailySearch = "";
@@ -478,7 +474,7 @@ public final class MainActivity extends GateActivity {
             return true;
         }
         if (DailySpendingWidget.OPEN.equals(intent.getAction())) {
-            page = "Daily";
+            page = "Activity";
             expandedSpendingDay = LocalDate.now(zone);
             month = YearMonth.from(expandedSpendingDay);
             dailySearch = "";
@@ -487,21 +483,22 @@ public final class MainActivity extends GateActivity {
             dailyRows = 25;
             return true;
         }
-        if (SpendingWidget.OPEN.equals(intent.getAction())) {
-            page = "Analytics";
-            month = YearMonth.now(zone);
-            return true;
-        }
-        if (FinanceAlerts.OPEN_SPENDING.equals(intent.getAction())) {
-            page = "Spending";
+        if (SpendingWidget.OPEN.equals(intent.getAction()) || FinanceAlerts.OPEN_SPENDING.equals(intent.getAction())) {
+            page = "Insights";
             month = YearMonth.now(zone);
             return true;
         }
         String tab = intent.getStringExtra(TAB_EXTRA);
         if ("Backup".equals(tab)) { page = "Backup"; return true; }
-        if (tab == null || (!Arrays.asList(TABS).contains(tab) && !Arrays.asList("Inbox", "Offers", "Daily", "Spending").contains(tab))) return false;
+        if (tab == null || (!Arrays.asList(TABS).contains(tab)
+                && !Arrays.asList("Home", "Transactions", "Analytics", "Trips", "Accounts", "Settings", "Inbox", "Offers", "Daily", "Spending").contains(tab))) return false;
         if ("Trips".equals(tab)) { whenUnlocked(this::openTrips); return true; }
-        page = tab;
+        page = switch (tab) {
+            case "Home" -> "Today";
+            case "Transactions", "Daily" -> "Activity";
+            case "Analytics", "Spending" -> "Insights";
+            default -> tab;
+        };
         return true;
     }
 
@@ -532,20 +529,19 @@ public final class MainActivity extends GateActivity {
 
     private void render() {
         resolveTheme();
-        String destination = page + (messagePage() ? Objects.toString(threadSender, "")
-            : ("Spending".equals(page) || "Daily".equals(page)) ? month.toString() : "");
-        if (root != null && "Home".equals(page) && "Home".equals(renderedDestination) && content != null && currentScroll != null) {
+        if (page.isEmpty()) page = homePageName();
+        String destination = page + ":" + (messagePage() ? Objects.toString(threadSender, "")
+            : ("Spending".equals(page) || "Insights".equals(page) || "Daily".equals(page) || "Activity".equals(page)) ? month.toString() : "");
+        if (root != null && "Today".equals(page) && destination.equals(renderedDestination) && content != null && currentScroll != null) {
             int previousY = currentScroll.getScrollY();
             content.removeAllViews();
-            homeScreen();
+            todayShellScreen();
             updateBusyBar();
             if (previousY != 0) currentScroll.post(() -> currentScroll.scrollTo(0, previousY));
             return;
         }
         int previousY = currentScroll != null && destination.equals(renderedDestination) ? currentScroll.getScrollY() : 0;
         renderedDestination = destination;
-        dailyRowCategoryViews.clear();
-        dailySummaryTotalView = null;
         inboxRows = null;
         inboxCount = null;
         selectionCount = null;
@@ -553,9 +549,16 @@ public final class MainActivity extends GateActivity {
         selectShown = null;
         busyBar = null;
         busyStatus = null;
-        root = column();
-        root.setFocusableInTouchMode(true);
+
+        root = (LinearLayout) getLayoutInflater().inflate(R.layout.shell_main, null);
         root.setBackgroundColor(PAPER);
+        LinearLayout header = root.findViewById(R.id.shell_header);
+        busyBar = root.findViewById(R.id.shell_busy_bar);
+        busyStatus = root.findViewById(R.id.shell_busy_status);
+        ProgressBar shellProgress = root.findViewById(R.id.shell_busy_progress);
+        shellProgress.setIndeterminateTintList(ColorStateList.valueOf(PINE));
+        ScrollView scroll = root.findViewById(R.id.shell_scroll);
+        FrameLayout wrapper = root.findViewById(R.id.shell_scroll_host);
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             if (android.os.Build.VERSION.SDK_INT >= 30) {
                 var bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
@@ -566,19 +569,65 @@ public final class MainActivity extends GateActivity {
         });
         setContentView(root);
 
-        var header = new LinearLayout(this);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(20), dp(8), dp(16), dp(8));
-        root.addView(header);
+        if (!Arrays.asList(TABS).contains(page)) {
+            inboxIcon(header, R.drawable.trip_back, "Back", false, () -> {
+                if ("Balance history".equals(page)) navigate("Accounts");
+                else if ("Appearance".equals(page) || "Backup".equals(page) || "Inbox".equals(page)) navigate("Settings");
+                else navigate("Today");
+            });
+        }
         var title = column();
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        if (demo) text(title, "Sample data", 12, MINT_INK, true);
-        String heading = !offersPage() && messagePage() && threadSender != null ? "Conversation" : page;
-        var screenTitle = text(title, heading, 29, INK, true);
+        if ("Today".equals(page)) {
+            text(title, LocalDate.now(zone).format(DateTimeFormatter.ofPattern("EEEE, d MMMM")), 14, MUTED, false)
+                .setPadding(0, 0, 0, dp(2));
+        }
+        if (demo) text(title, "Sample Data", 12, MINT_INK, true);
+        String heading = !offersPage() && messagePage() && threadSender != null ? "Conversation"
+            : "Inbox".equals(page) ? "Source Messages"
+            : page;
+        var screenTitle = text(title, heading, 28, INK, true);
+        screenTitle.setPadding(0, 0, 0, 0);
         if (android.os.Build.VERSION.SDK_INT >= 28) screenTitle.setAccessibilityHeading(true);
-        if ("Home".equals(page)) {
-            var alerts = control(header, "Alerts", false, "chip", () -> whenUnlocked(() -> startActivity(new Intent(this, AlertsActivity.class))));
-            alerts.setContentDescription("Open alert center");
+        if ("Plan".equals(page)) {
+            text(title, PlanScreenBinder.subtitleFor(daily, messages, adjustments, bankBalances, zone), 14, MUTED, false)
+                .setPadding(0, dp(2), 0, 0);
+        }
+
+        if ("Today".equals(page)) {
+            var bellWrap = new FrameLayout(this);
+            var bellBtn = circularHeaderButton(R.drawable.ic_bell, "Alerts",
+                () -> whenUnlocked(() -> startActivity(new Intent(this, AlertsActivity.class))));
+            bellWrap.addView(bellBtn);
+            boolean hasAttention = hasUnresolvedNeedsYou();
+            if (hasAttention) {
+                var dot = new View(this);
+                dot.setBackground(ThemeAttrs.rounded(this, theme.attention(), 99, 0));
+                var dotLp = new FrameLayout.LayoutParams(dp(9), dp(9), Gravity.TOP | Gravity.END);
+                dotLp.setMargins(0, dp(8), dp(8), 0);
+                bellWrap.addView(dot, dotLp);
+            }
+            var bellLp = new LinearLayout.LayoutParams(-2, -2);
+            bellLp.setMarginEnd(dp(8));
+            header.addView(bellWrap, bellLp);
+            header.addView(circularHeaderButton(R.drawable.nav_settings, "Settings", () -> navigate("Settings")));
+        } else if ("Activity".equals(page) || "Daily".equals(page) || "Transactions".equals(page)) {
+            var searchBtn = circularHeaderButton(R.drawable.finance_search, "Search Payments", this::editDailyFilters);
+            var sLp = new LinearLayout.LayoutParams(dp(ThemeTokens.TOUCH), dp(ThemeTokens.TOUCH));
+            sLp.setMarginEnd(dp(8));
+            header.addView(searchBtn, sLp);
+            boolean filterActive = !dailySearch.isEmpty() || !"All methods".equals(dailyMethod) || oldestFirst;
+            var filterBtn = circularHeaderButton(R.drawable.inbox_filter, "Filter and Sort", this::editDailyFilters);
+            if (filterActive) filterBtn.setColorFilter(theme.accent());
+            header.addView(filterBtn);
+        } else if ("Insights".equals(page) || "Analytics".equals(page) || "Spending".equals(page)) {
+            header.addView(InsightsScreenBinder.createMonthPill(this, theme, month, this::chooseInsightsMonth));
+        } else if ("Accounts".equals(page)) {
+            header.addView(circularHeaderButton(
+                showBalance ? R.drawable.balance_hide : R.drawable.balance_show,
+                showBalance ? "Hide Balances" : "Show Balances",
+                () -> { showBalance = !showBalance; render(); }
+            ));
         }
         if (messagePage() && archiveReady) {
             var overflow = control(header, "⋮", false, "chip", () -> {});
@@ -588,28 +637,8 @@ public final class MainActivity extends GateActivity {
             overflow.setOnClickListener(view -> inboxActions(overflow));
         }
 
-        busyBar = new LinearLayout(this);
-        busyBar.setOrientation(LinearLayout.VERTICAL);
-        busyBar.setPadding(dp(20), 0, dp(20), dp(6));
-        busyStatus = new TextView(this);
-        busyStatus.setTextSize(12);
-        busyStatus.setTextColor(MUTED);
-        busyStatus.setPadding(0, 0, 0, dp(4));
-        busyBar.addView(busyStatus);
-        var progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        progress.setIndeterminate(true);
-        progress.setIndeterminateTintList(ColorStateList.valueOf(PINE));
-        busyBar.addView(progress, new LinearLayout.LayoutParams(-1, dp(4)));
-        root.addView(busyBar);
         updateBusyBar();
-
-        var scroll = new ScrollView(this);
         currentScroll = scroll;
-        scroll.setFillViewport(true);
-        scroll.setClipToPadding(false);
-        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        var wrapper = new FrameLayout(this);
-        scroll.addView(wrapper);
         content = new LinearLayout(this) {
             @Override protected void onMeasure(int widthSpec, int heightSpec) {
                 int width = Math.min(View.MeasureSpec.getSize(widthSpec), dp(680));
@@ -620,53 +649,236 @@ public final class MainActivity extends GateActivity {
         content.setPadding(dim(R.dimen.page_padding_h), 0, dim(R.dimen.page_padding_h), dim(R.dimen.page_padding_v) + dp(8));
         wrapper.addView(content, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
         switch (page) {
-            case "Home": homeScreen(); break;
-            case "Accounts": accountsScreen(); break;
-            case "Balance history":
-                button(content, "Back to Daily", () -> navigate("Daily"));
-                balanceTrend();
+            case "Today":
+            case "Home":
+                todayShellScreen();
                 break;
+            case "Plan": planShellScreen(); break;
+            case "Accounts": accountsScreen(); break;
+            case "Balance history": balanceTrend(); break;
+            case "Insights":
             case "Analytics":
-            case "Spending": spending(); break;
-            case "Transactions": transactionsNavigation(); dailyMonitor(); break;
-            case "Daily": transactionsNavigation(); dailyMonitor(); break;
+            case "Spending":
+                insightsScreen();
+                break;
+            case "Activity":
+            case "Daily":
+            case "Transactions":
+                activityScreen();
+                break;
             case "Settings": workbenchSettings(); break;
             case "Appearance": appearanceScreen(); break;
             case "Backup": backup(); break;
-            default: if (threadSender == null) transactionsNavigation(); inbox();
+            default: inbox();
         }
         if (previousY != 0) scroll.post(() -> scroll.scrollTo(0, previousY));
 
-        var divider = new View(this);
-        divider.setBackgroundColor(OUTLINE);
-        root.addView(divider, new LinearLayout.LayoutParams(-1, dp(1)));
-        var navigation = new LinearLayout(this);
+        LinearLayout undoSlot = root.findViewById(R.id.shell_undo_slot);
+        if (activeUndoLabel != null && activeUndoAction != null) {
+            undoSlot.setVisibility(View.VISIBLE);
+            var undoView = new WorkbenchUndoBarView(this);
+            undoView.bind(activeUndoLabel, theme, activeUndoAction, () -> {
+                activeUndoLabel = null;
+                activeUndoAction = null;
+                render();
+            });
+            undoSlot.addView(undoView);
+        } else {
+            undoSlot.setVisibility(View.GONE);
+        }
+        LinearLayout navigation = root.findViewById(R.id.shell_bottom_nav);
         navigation.setBackgroundColor(SURFACE);
-        navigation.setPadding(dp(2), dp(4), dp(2), dp(5));
-        root.addView(navigation);
+        View divider = root.findViewById(R.id.shell_nav_divider);
+        divider.setBackgroundColor(theme.divider());
         for (int i = 0; i < TABS.length; i++) navigationTab(navigation, TABS[i], TAB_ICONS[i]);
+    }
+
+    private ImageButton circularHeaderButton(int iconRes, String desc, Runnable click) {
+        var btn = new ImageButton(this);
+        btn.setImageResource(iconRes);
+        btn.setColorFilter(INK);
+        btn.setBackground(ThemeAttrs.rounded(this, theme.surfaceRaised(), 99, theme.divider()));
+        btn.setScaleType(ImageView.ScaleType.CENTER);
+        btn.setContentDescription(desc);
+        btn.setTooltipText(desc);
+        btn.setOnClickListener(v -> click.run());
+        int size = dp(ThemeTokens.TOUCH);
+        btn.setLayoutParams(new LinearLayout.LayoutParams(size, size));
+        return btn;
+    }
+
+    private boolean hasUnresolvedNeedsYou() {
+        long nowMs = System.currentTimeMillis();
+        var todayDate = LocalDate.now(zone);
+        var rules = daily != null ? PayeeRule.fromDaily(daily) : Collections.<String, PayeeRule>emptyMap();
+        var spending = SpendingLedger.build(messages, daily, adjustments, rules, null, null, true, zone, nowMs);
+        var pace = PaydayPlan.pace(daily, spending, todayDate, zone, bankBalances, null);
+        if (TodayScreenBinder.hasNeedsYou(this, messages, daily, adjustments, spending, pace, todayDate, zone, nowMs)) {
+            return true;
+        }
+        for (var e : AlertHistory.read(this)) if (!e.read()) return true;
+        return false;
+    }
+
+    private void todayShellScreen() {
+        if (importingSms) importProgressCard();
+        var snapshot = GateActivity.pinEnabled(this) ? null : HomeSnapshot.read(this);
+        freshnessBanner(snapshot);
+        View todayView = TodayScreenBinder.inflateAndBind(
+            this, content, theme, archiveReady, summaryReady, demo, showBalance,
+            selectedHistory(), messages, cardAccounts, daily, adjustments, homeActions, snapshot, zone,
+            new TodayScreenBinder.Callbacks() {
+                @Override public void openAccounts() { navigate("Accounts"); }
+                @Override public void openPaydaySetup() { paydayPlan(); }
+                @Override public void openPlan() { navigate("Plan"); }
+                @Override public void openPauseBeforeBuying() { checkBeforeYouBuy(); }
+                @Override public void openPausedItems() { checkBeforeYouBuy(); }
+                @Override public void openConnectSms() { connectSms(); }
+                @Override public void openImportXml() { choose(IMPORT, false); }
+                @Override public void openDemo() { openDemoData(); }
+                @Override public void openMessage(Ledger.Message message) { showMessage(message); }
+                @Override public void resolveTransferHold(TransferDetector.Suggestion hold, FlowType chosenFlow) {
+                    var debit = hold.debit();
+                    var amt = debit.transaction() == null ? BigDecimal.ZERO : debit.transaction().amount;
+                    String pairFp = chosenFlow == FlowType.TRANSFER && hold.credit() != null ? hold.credit().fingerprint() : null;
+                    if (chosenFlow == FlowType.NOT_ME) recordNotMeAlert(debit, amt);
+                    String label = chosenFlow == FlowType.TRANSFER ? "Marked Pair as Transfer"
+                        : chosenFlow == FlowType.SPEND ? "Kept as Spending" : "Flagged as Not Me";
+                    applyFlowBatchWithUndo(List.of(debit), chosenFlow, pairFp, null, null, label);
+                }
+                @Override public void resolveUnusualDebit(Ledger.Message message, FlowType chosenFlow) {
+                    var amt = message.transaction() == null ? BigDecimal.ZERO : message.transaction().amount;
+                    if (chosenFlow == FlowType.NOT_ME) recordNotMeAlert(message, amt);
+                    String label = chosenFlow == FlowType.TRANSFER ? "Marked as Transfer"
+                        : chosenFlow == FlowType.SPEND ? "Confirmed as Spending" : "Flagged as Not Me";
+                    applyFlowBatchWithUndo(List.of(message), chosenFlow, null, null, null, label);
+                }
+                @Override public void dismissLargeUnlabeled(Ledger.Message message, boolean markNotSpend) {
+                    if (markNotSpend) {
+                        applyFlowBatchWithUndo(List.of(message), FlowType.EXCLUDED, null, null, null, "Marked as Not Spending");
+                    } else {
+                        saveDaily(d -> d.with("needsdismiss:" + message.fingerprint(), "1"), () -> toast("Dismissed Prompt"));
+                    }
+                }
+                @Override public void openTransactionDetails(Ledger.Message message) { showMessage(message); }
+                @Override public void markBillPaid(DueReminder bill) {
+                    saveDaily(d -> d.with("paid:" + bill.id(), "1"), () -> toast("Marked " + bill.label() + " Paid"));
+                }
+                @Override public void dismissBillPrompt(String billId) {
+                    saveDaily(d -> d.with("needsdismiss:" + billId, "1"), () -> toast("Dismissed Reminder Prompt"));
+                }
+            }
+        );
+        content.addView(todayView);
+    }
+
+    private void openDemoData() {
+        openDemo();
+    }
+
+    private void planShellScreen() {
+        var rules = store != null && !demo ? store.allPayeeRules() : PayeeRule.fromDaily(daily);
+        View view = PlanScreenBinder.inflateAndBind(
+            this, content, theme, month, zone, archiveReady, messages, daily, adjustments, rules, bankBalances,
+            new PlanScreenBinder.Callbacks() {
+                @Override public void openSetPace() { paydayPlan(); }
+                @Override public void openReminderOptions(DueReminder bill) {
+                    dailyScreen().reminderOptions(bill, () -> render());
+                }
+                @Override public void openReminderCalendar() { dailyScreen().reminders(); }
+                @Override public void addManualReminder(String title, LocalDate date, long paise) {
+                    saveDaily(d -> DueReminder.addManual(d, title, date, paise), () -> {
+                        toast("Saved Reminder");
+                        render();
+                    });
+                }
+                @Override public void saveCategoryLimit(YearMonth period, String categoryId, long paise) {
+                    saveDaily(d -> d.budget(period, categoryId, paise), () -> {
+                        toast("Saved " + daily.displayName(categoryId) + " Limit");
+                        render();
+                    });
+                }
+                @Override public void openAllBudgets() { dailyScreen().budgets(); }
+                @Override public void openSavingsWhatIf() { savingsScenario(); }
+                @Override public void openTrips() { MainActivity.this.openTrips(); }
+            }
+        );
+        content.addView(view);
+    }
+
+    private void insightsScreen() {
+        long skippedPaise = WaitListStore.skippedTotalPaise(this);
+        boolean canConnect = !demo && (!BuildConfig.FINANCE_ONLY || canReadSms());
+        View view = InsightsScreenBinder.inflateAndBind(
+            this, content, theme, archiveReady, month, zone, spendingByMonth, messages, derivedRows, daily, adjustments,
+            skippedPaise, canConnect,
+            new InsightsScreenBinder.Callbacks() {
+                @Override public void openMonthTransactions(YearMonth m) {
+                    dailyScreen().results(
+                        new DailyLedger.Query("", m.atDay(1), m.atEndOfMonth(), null, null, null, "", ""),
+                        0
+                    );
+                }
+                @Override public void openLabelSpending() { bulkReview(); }
+                @Override public void openCategory(String category) {
+                    new CategoryExpensesPanel(MainActivity.this, category, month, zone).open();
+                }
+                @Override public void openSavingsWhatIf() { savingsScenario(); }
+                @Override public void openMonthlyStatistics(SpendingReport report) { monthlyStatistics(report); }
+                @Override public void openPauseBeforeBuying() { checkBeforeYouBuy(); }
+                @Override public void openMonthPicker() { chooseInsightsMonth(); }
+                @Override public void openConnectSms() { connectSms(); }
+            }
+        );
+        content.addView(view);
+    }
+
+    private void chooseInsightsMonth() {
+        var monthsSet = new TreeSet<YearMonth>(Comparator.reverseOrder());
+        monthsSet.addAll(spendingByMonth.keySet());
+        var now = YearMonth.now(zone);
+        for (int i = 0; i < 6; i++) monthsSet.add(now.minusMonths(i));
+        monthsSet.add(month);
+        var list = new ArrayList<YearMonth>(monthsSet);
+        var labels = new String[list.size()];
+        int checked = 0;
+        for (int i = 0; i < list.size(); i++) {
+            YearMonth m = list.get(i);
+            labels[i] = m.format(MONTH_TITLE);
+            if (m.equals(month)) checked = i;
+        }
+        new AlertDialog.Builder(dialogContext())
+            .setTitle("Choose Month")
+            .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                month = list.get(which);
+                dialog.dismiss();
+                render();
+            })
+            .setNegativeButton("Cancel", null)
+            .show();
     }
 
     private void navigationTab(LinearLayout navigation, String destination, int iconResource) {
         boolean selected = page.equals(destination)
-            || ("Transactions".equals(destination) && (messagePage() || "Daily".equals(page)))
-            || ("Analytics".equals(destination) && "Spending".equals(page))
-            || ("Settings".equals(destination) && ("Appearance".equals(page) || "Backup".equals(page)));
+            || ("Today".equals(destination) && "Home".equals(page))
+            || ("Activity".equals(destination) && ("Daily".equals(page) || "Transactions".equals(page)))
+            || ("Insights".equals(destination) && ("Analytics".equals(page) || "Spending".equals(page)));
         var tab = column();
         tab.setGravity(Gravity.CENTER);
-        tab.setMinimumHeight(dp(60));
-        tab.setPadding(dp(4), dp(3), dp(4), 0);
-        tab.setBackground(touchShape(selected ? PALE : SURFACE, 16));
+        tab.setMinimumHeight(dp(58));
+        tab.setPadding(dp(4), dp(6), dp(4), dp(4));
+        tab.setBackground(touchShape(Color.TRANSPARENT, 16));
         var layout = new LinearLayout.LayoutParams(0, -1, 1);
         layout.setMargins(dp(1), 0, dp(1), 0);
         navigation.addView(tab, layout);
         var icon = new ImageView(this);
         icon.setImageResource(iconResource);
-        icon.setColorFilter(selected ? PINE : MUTED);
-        tab.addView(icon, new LinearLayout.LayoutParams(dp(21), dp(21)));
+        int activeColor = theme.accent();
+        icon.setColorFilter(selected ? activeColor : MUTED);
+        tab.addView(icon, new LinearLayout.LayoutParams(dp(22), dp(22)));
         icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        var label = text(tab, "Transactions".equals(destination) ? "Activity" : destination,
-            11, selected ? PINE : MUTED, selected);
+        var label = text(tab, destination,
+            11, selected ? activeColor : MUTED, selected);
         label.setMaxLines(1);
         label.setEllipsize(android.text.TextUtils.TruncateAt.END);
         label.setGravity(Gravity.CENTER);
@@ -706,8 +918,8 @@ public final class MainActivity extends GateActivity {
         if (("Inbox".equals(destination) || "Offers".equals(destination))
                 && !archiveReady && !demo && store != null) {
             if (pagedMessages.isEmpty()) loadInboxPage(true);
-        } else if (!"Home".equals(destination) && !"Settings".equals(destination) && !"Appearance".equals(destination)
-                && !"Inbox".equals(destination) && !"Offers".equals(destination)
+        } else if (!"Home".equals(destination) && !"Today".equals(destination) && !"Settings".equals(destination)
+                && !"Appearance".equals(destination) && !"Inbox".equals(destination) && !"Offers".equals(destination)
                 && !archiveReady && !demo && store != null) {
             loadFullInboxAsync(android.os.SystemClock.elapsedRealtime(), summaryReady);
         }
@@ -747,14 +959,6 @@ public final class MainActivity extends GateActivity {
         inboxBeforeTrips = WorkbenchStore.inboxRevision();
         reloadAfterTrips = true;
         startActivity(new Intent(this, TripActivity.class));
-    }
-
-    private void transactionsNavigation() {
-        var row = new LinearLayout(this);
-        content.addView(row);
-        splitControl(row, "Daily", "Daily".equals(page) || "Transactions".equals(page), () -> navigate("Daily"));
-        splitControl(row, BuildConfig.FINANCE_ONLY ? "Bank SMS" : "SMS", "Inbox".equals(page), () -> navigate("Inbox"));
-        if (!BuildConfig.FINANCE_ONLY) splitControl(row, "Offers", offersPage(), () -> navigate("Offers"));
     }
 
     private void inboxActions(View anchor) {
@@ -1330,7 +1534,7 @@ public final class MainActivity extends GateActivity {
         });
     }
 
-    private String sender(Ledger.Message message) { return senderName(message.sender); }
+    String sender(Ledger.Message message) { return senderName(message.sender); }
 
     private String senderName(String address) {
         String contact = !demo && contactNames != null ? contactNames.find(address) : null;
@@ -1379,9 +1583,15 @@ public final class MainActivity extends GateActivity {
     }
 
     @Override public void onBackPressed() {
-        if ("Balance history".equals(page)) { navigate("Daily"); }
-        else if ("Backup".equals(page) || "Appearance".equals(page)) { page = "Settings"; render(); }
-        else if (messagePage() && selecting) {
+        if ("Balance history".equals(page)) { navigate("Accounts"); return; }
+        if ("Backup".equals(page) || "Appearance".equals(page)
+                || ("Inbox".equals(page) && threadSender == null && !selecting)) {
+            navigate("Settings"); return;
+        }
+        if ("Accounts".equals(page) || "Settings".equals(page)) {
+            navigate("Today"); return;
+        }
+        if (messagePage() && selecting) {
             clearSelection();
             render();
         } else if (messagePage() && threadSender != null) {
@@ -1458,8 +1668,13 @@ public final class MainActivity extends GateActivity {
 
     private String dailySearch = "";
     private String dailyMethod = "All methods";
+    private String dailyFlowFilter = "All";
     private boolean oldestFirst;
     private int dailyRows = 25;
+    private boolean dailySelecting;
+    private final Set<String> dailySelected = new LinkedHashSet<>();
+    private String activeUndoLabel;
+    private Runnable activeUndoAction;
 
     private static final java.util.regex.Pattern TRANSFER_METHOD = java.util.regex.Pattern.compile("(?i)\\b(?:NEFT|RTGS|IMPS|bank transfer)\\b");
 
@@ -1504,355 +1719,60 @@ public final class MainActivity extends GateActivity {
             }).show();
     }
 
-    private String movementCategory(MonthAnalytics.Movement movement) {
-        if (movement.creditCategory() != null) return movement.creditCategory();
-        var message = movement.message();
-        var names = daily.allocations(adjustments, message).keySet();
-        return names.isEmpty() ? daily.displayName(Ledger.category(message))
-            : names.stream().map(daily::displayName).collect(java.util.stream.Collectors.joining(" · "));
-    }
-
-    private record DayTotals(BigDecimal income, BigDecimal other, BigDecimal expenses) {
-        static DayTotals from(List<MonthAnalytics.Movement> rows) {
-            var income = BigDecimal.ZERO;
-            var other = BigDecimal.ZERO;
-            var expenses = BigDecimal.ZERO;
-            for (var row : rows) {
-                String credit = row.creditCategory();
-                if (credit == null) expenses = expenses.add(row.amount());
-                else if ("Unclassified credits".equals(credit) || "Repayments".equals(credit)) other = other.add(row.amount());
-                else income = income.add(row.amount());
-            }
-            return new DayTotals(income, other, expenses);
-        }
-        BigDecimal net() { return income.add(other).subtract(expenses); }
-    }
-
-    private void reportedDayBalances(LinearLayout host, LocalDate day) {
-        var account = selectedHistory();
-        if (!showBalance || account == null) return;
-        BigDecimal opening = null;
-        BigDecimal closing = null;
-        for (var point : account.points()) {
-            if (point.day().isAfter(day)) break;
-            if (!point.snapshot().dailyReport()) continue;
-            if (point.day().equals(day.minusDays(1))) opening = point.snapshot().amount();
-            if (point.day().equals(day)) closing = point.snapshot().amount();
-        }
-        var balances = new StringJoiner(" · ");
-        if (opening != null) balances.add("Opening " + money(opening));
-        if (closing != null) balances.add("Closing " + money(closing));
-        if (balances.length() > 0) text(host, balanceAccountLabel(account) + " · " + balances, 12, MUTED, false);
-    }
-
-    private void dailyMonitor() {
-        if (!archiveReady) {
-            moneyLoadingPlaceholders();
-            return;
-        }
-        var summary = card(content, DEEP);
-        monthNavigation(summary);
-        var data = analytics.getOrDefault(month, new MonthAnalytics());
-        dailySummaryTotalView = text(summary, money(data.total.expenses), 32, Color.WHITE, true);
-        text(summary, "SMS-detected spending · " + data.expenseByDay.size() + " days with spending", 13, ON_DEEP, false);
-
-        var tools = new LinearLayout(this);
-        tools.setGravity(Gravity.CENTER_VERTICAL);
-        content.addView(tools);
-        text(tools, "Day by day", 19, INK, true).setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-        if (!bankBalances.isEmpty() && showBalance)
-            inboxIcon(tools, R.drawable.nav_spending, "Daily balance trend", false, this::selectBalanceTrend);
-        boolean activeFilter = !dailySearch.isEmpty() || !"All methods".equals(dailyMethod) || oldestFirst;
-        inboxIcon(tools, R.drawable.inbox_filter, "Search, filter and sort", activeFilter, this::editDailyFilters);
-        if (activeFilter) {
-            var filters = new StringJoiner(" · ");
-            if (!dailySearch.isEmpty()) filters.add(dailySearch);
-            if (!"All methods".equals(dailyMethod)) filters.add(dailyMethod);
-            if (oldestFirst) filters.add("Oldest first");
-            text(content, filters.toString(), 13, MUTED, false);
-        }
-        var today = LocalDate.now(zone);
-        int latest = month.equals(YearMonth.from(today)) ? today.getDayOfMonth() : month.lengthOfMonth();
-        boolean filtered = !dailySearch.isEmpty() || !"All methods".equals(dailyMethod);
-        String query = dailySearch.toLowerCase(Locale.ROOT);
-        var repayments = new java.util.HashMap<LocalDate, List<CardAccounts.Charge>>();
-        for (var account : cardAccounts) {
-            for (var payment : account.payments()) {
-                var message = payment.message();
-                var date = Trip.time(message, zone).instant().atZone(zone).toLocalDate();
-                if (!YearMonth.from(date).equals(month)) continue;
-                if (!"All methods".equals(dailyMethod) && !dailyMethod.equals(paymentMethod(message))) continue;
-                String label = "Credit card repayment " + account.id().issuer() + " " + message.body;
-                if (!label.toLowerCase(Locale.ROOT).contains(query)) continue;
-                repayments.computeIfAbsent(date, ignored -> new ArrayList<>()).add(payment);
-            }
-        }
-        boolean found = false;
-        for (int offset = 0; offset < latest; offset++) {
-            int number = oldestFirst ? offset + 1 : latest - offset;
-            var day = month.atDay(number);
-            var movements = data.movementsByDay.getOrDefault(number, Collections.emptyList());
-            var dayPayments = repayments.getOrDefault(day, Collections.emptyList());
-            if (filtered) {
-                var matches = new ArrayList<MonthAnalytics.Movement>();
-                for (var movement : movements) {
-                    var message = movement.message();
-                    if (!"All methods".equals(dailyMethod) && !dailyMethod.equals(paymentMethod(message))) continue;
-                    String searchable = message.body + " " + sender(message) + " " + movementCategory(movement);
-                    if (searchable.toLowerCase(Locale.ROOT).contains(query)) matches.add(movement);
+    private void activityScreen() {
+        var rules = store != null && !demo ? store.allPayeeRules() : PayeeRule.fromDaily(daily);
+        View view = ActivityScreenBinder.inflateAndBind(
+            this, content, theme, month, zone, archiveReady, messages, daily, adjustments, rules,
+            dailySearch, dailyMethod, dailyFlowFilter, oldestFirst, dailySelecting, dailySelected,
+            new ActivityScreenBinder.Callbacks() {
+                @Override public void onMonthSelected(YearMonth selected) { month = selected; dailyRows = 25; render(); }
+                @Override public void onFlowFilterChanged(String f) { dailyFlowFilter = f; dailyRows = 25; render(); }
+                @Override public void openBatchLabeling() { bulkReview(); }
+                @Override public void clearSearchAndMethod() {
+                    dailySearch = "";
+                    dailyMethod = "All methods";
+                    oldestFirst = false;
+                    render();
                 }
-                movements = matches;
-                if (movements.isEmpty() && dayPayments.isEmpty()) continue;
-            }
-            found = true;
-            var totals = DayTotals.from(movements);
-            boolean expanded = day.equals(expandedSpendingDay);
-            var dayCard = card(content, SURFACE);
-            dayCard.setPadding(dp(12), dp(6), dp(12), dp(8));
-            var row = financeRow(dayCard, day.format(DateTimeFormatter.ofPattern("EEE, d MMM")) + (expanded ? " ▴" : " ▾"),
-                "Net cash flow", signedMoney(totals.net()));
-            row.setPadding(0, dp(2), 0, dp(2));
-            ((TextView) row.getChildAt(1)).setTextColor(totals.net().signum() == 0 ? MUTED
-                : totals.net().signum() > 0 ? theme.income() : theme.expense());
-            row.setFocusable(true);
-            row.setOnClickListener(view -> {
-                expandedSpendingDay = expanded ? null : day;
-                dailyRows = 25;
-                render();
-            });
-            var figures = new StringJoiner(" · ").add("Income " + money(totals.income()))
-                .add("Expenses " + money(totals.expenses()));
-            if (totals.other().signum() > 0) figures.add("Other credits " + money(totals.other()));
-            text(dayCard, figures.toString(), 12, MUTED, false);
-            reportedDayBalances(dayCard, day);
-            if (!dayPayments.isEmpty()) {
-                var paid = dayPayments.stream().map(CardAccounts.Charge::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
-                text(dayCard, "Credit card repayments  −" + money(paid), 13, MUTED, false);
-            }
-            if (expanded) {
-                if (!movements.isEmpty() || dayPayments.isEmpty()) dailyTransactions(dayCard, movements);
-                for (var payment : dayPayments) {
-                    var message = payment.message();
-                    var rowPayment = financeRow(dayCard, "Credit card repayment",
-                        "Card ••" + TransactionParties.cardSuffix(message.body) + " · " + transactionWhen(message),
-                        "−" + money(payment.amount()));
-                    rowPayment.setOnClickListener(view -> showMessage(message));
+                @Override public void markSelectionNotSpend(List<Ledger.Message> chosen) {
+                    if (chosen.isEmpty()) { toast("Select Payments First"); return; }
+                    dailySelecting = false;
+                    dailySelected.clear();
+                    applyFlowBatchWithUndo(chosen, FlowType.EXCLUDED, null, null, null,
+                        "Marked " + chosen.size() + (chosen.size() == 1 ? " Payment" : " Payments") + " as Not Spending");
                 }
+                @Override public void changeSelectionCategory(List<Ledger.Message> chosen) {
+                    if (chosen.isEmpty()) { toast("Select Payments First"); return; }
+                    chooseBatchCategory(chosen);
+                }
+                @Override public void cancelSelection() {
+                    dailySelecting = false;
+                    dailySelected.clear();
+                    render();
+                }
+                @Override public void toggleSelection(String fingerprint, boolean enterSelectMode) {
+                    if (enterSelectMode) dailySelecting = true;
+                    if (!dailySelected.add(fingerprint)) dailySelected.remove(fingerprint);
+                    if (dailySelected.isEmpty()) dailySelecting = false;
+                    render();
+                }
+                @Override public void resolveTransferPair(TransferDetector.Suggestion hold) {
+                    String pairFp = hold.credit() == null ? null : hold.credit().fingerprint();
+                    applyFlowBatchWithUndo(List.of(hold.debit()), FlowType.TRANSFER, pairFp, null, null,
+                        "Marked Pair as Transfer");
+                }
+                @Override public void openPayment(Ledger.Message message, BigDecimal displayedAmount) {
+                    showMessage(message, displayedAmount);
+                }
+                @Override public void openConnectSms() { connectSms(); }
             }
-        }
-        if (!found) text(content, "No matching transactions", 14, MUTED, false);
+        );
+        content.addView(view);
     }
-
-    private void selectBalanceTrend() { navigate("Balance history"); }
 
     private boolean showBalance = true;
     private int balanceRange = 30;
     private final Set<String> expandedAccounts = new HashSet<>();
-    private boolean donutView;
-
-    private void openHomeCommitments() {
-        if (!archiveReady && store != null) {
-            runBackground(() -> new InboxData(store.read()), data -> { setInbox(data); archiveReady = true; dailyScreen().reminders(); });
-        } else dailyScreen().reminders();
-    }
-
-    private void homeScreen() {
-        var snapshot = GateActivity.pinEnabled(this) ? null : HomeSnapshot.read(this);
-        if (importingSms) importProgressCard();
-        freshnessBanner(snapshot);
-        if (!archiveReady && !summaryReady) {
-            if (snapshot != null) renderHomeSnapshot(snapshot);
-            else loadingCards();
-            return;
-        }
-        var hero = card(content, SURFACE);
-        var heading = new LinearLayout(this);
-        heading.setGravity(Gravity.CENTER_VERTICAL);
-        hero.addView(heading);
-        var history = selectedHistory();
-        boolean estimated = history != null && history.estimate().movements() > 0;
-        text(heading, estimated ? "Estimated Balance" : "Available Balance", 16, INK, true)
-            .setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-        if (history == null) {
-            text(hero, "No balance SMS detected", 18, MUTED, true);
-            control(hero, smsActionLabel(), true, "mint", this::connectSms);
-        } else {
-            inboxIcon(heading, showBalance ? R.drawable.balance_hide : R.drawable.balance_show,
-                showBalance ? "Hide balance" : "Show balance", false, () -> { showBalance = !showBalance; render(); });
-            text(hero, showBalance ? money(history.estimate().amount()) : "₹ ••••••", 22, INK, true);
-            if (bankBalances.size() > 1) control(hero, balanceAccountLabel(history) + "  ▾", false, "chip", this::chooseBalanceAccount);
-            else text(hero, balanceAccountLabel(history), 14, INK, false);
-            text(hero, currentBalanceTimestamp(history), 12, INK, false);
-        }
-        if (new NotificationPreferences(this).feature("home",true) && homePlan != null) {
-            var payday = card(content, DEEP);
-            AwarenessCards.home(payday,theme,homePlan);
-            button(payday, "Edit Payday Plan", this::paydayPlan);
-        }
-        if (homePlan != null) new HomeScreenController(this, theme).show(content, homePlan, cardAccounts, daily, zone,
-            () -> navigate("Accounts"), this::openHomeCommitments, homeActions, this::bulkReview);
-        if (!homeDetailsReady) {
-            button(content, "Review spending", this::bulkReview);
-            if (!homeDetailsScheduled) {
-                homeDetailsScheduled = true;
-                mainHandler.postDelayed(() -> {
-                    homeDetailsReady = true;
-                    if (!isDestroyed() && "Home".equals(page)) render();
-                }, 700);
-            }
-            return;
-        }
-        var stats = analytics.getOrDefault(month, new MonthAnalytics());
-        var period = card(content, SURFACE);
-        text(period, month.format(MONTH_TITLE) + " · SMS Detected", 16, INK, true);
-        var metrics = new LinearLayout(this);
-        period.addView(metrics);
-        summaryMetric(metrics, "Income", stats.total.income, stats.incomeCount, theme.income());
-        summaryMetric(metrics, "Expenses", stats.total.expenses, stats.expenseCount, theme.expense());
-        var previous = analytics.get(month.minusMonths(1));
-        if (previous != null && month.isBefore(YearMonth.now(zone))
-                && hasPeriodBounds(stats, month) && hasPeriodBounds(previous, month.minusMonths(1))) {
-            text(period, "Previous month · Income " + money(previous.total.income)
-                + " · Expenses " + money(previous.total.expenses), 12, MUTED, false);
-        }
-        if (!demo && new NotificationPreferences(this).feature("review",true))
-            button(content, "Review Uncategorized Spending", this::bulkReview);
-        if (!demo) {
-            int autoCount = 0;
-            if (archiveReady) {
-                for (var r : derivedRows) {
-                    if (r.categorySource() != null && !AutoCategorizer.SOURCE_USER.equals(r.categorySource())
-                            && !AutoCategorizer.SOURCE_RULE.equals(r.categorySource())) {
-                        autoCount++;
-                    }
-                }
-            } else {
-                autoCount = summaryAutoCount;
-            }
-            if (autoCount > 0) {
-                button(content, "Categorized Automatically · " + autoCount + (autoCount == 1 ? " Item" : " Items"),
-                    this::bulkReview);
-            }
-        }
-        if (!demo) mindfulGoalsCard();
-        int msgCount = archiveReady ? messages.size() : summaryMessageCount;
-        if (msgCount == 0 && !demo && !BuildConfig.FINANCE_ONLY) button(content, "Try Sample Data", this::openDemo);
-        var actions = new LinearLayout(this);
-        content.addView(actions);
-        splitControl(actions, "Payments", false, this::openHomeCommitments);
-        splitControl(actions, "Reports", false, this::openMonthlyReport);
-        if (!BuildConfig.FINANCE_ONLY && !demo) supportReminder();
-        if (history != null && showBalance) {
-            var trend = card(content, SURFACE);
-            text(trend, "Daily balance trend", 17, INK, true);
-            var filters = new LinearLayout(this);
-            trend.addView(filters);
-            for (int range : new int[]{7, 30, 90}) {
-                var chip = splitControl(filters, range + "D", balanceRange == range,
-                    () -> { balanceRange = range; render(); });
-                chip.setContentDescription(range + " days");
-                chip.setSelected(balanceRange == range);
-            }
-            var until = history.points().get(history.points().size() - 1).day();
-            var from = until.minusDays(balanceRange - 1L);
-            var points = new ArrayList<BankBalances.Point>();
-            for (var point : history.points()) if (!point.day().isBefore(from)) points.add(point);
-            drawBalanceChart(trend, points, from, until, PINE, OUTLINE);
-            text(trend, "SMS-reported snapshots · " + from.format(MESSAGE_DATE) + " to " + until.format(MESSAGE_DATE),
-                12, MUTED, false);
-        }
-        var totals = spendingByMonth.getOrDefault(month, Collections.emptyMap());
-        if (!totals.isEmpty()) categoryChart(new SpendingReport(month, totals, null, messages, zone, adjustments));
-        derivedInsightsCard();
-    }
-
-    private void derivedInsightsCard() {
-        var rows = derivedRows;
-        if (rows == null || rows.isEmpty()) return;
-        var cardView = card(content, SURFACE);
-        text(cardView, "Derived insights", 18, INK, true);
-        var cmp = DerivedInsights.compareMonths(rows, month, zone);
-        if (cmp.previousPaise() > 0) {
-            String dir = cmp.deltaPercent() >= 0 ? "+" + cmp.deltaPercent() + "%" : cmp.deltaPercent() + "%";
-            financeRow(cardView, "Month comparison", "vs " + month.minusMonths(1).format(MONTH_SHORT) + " (" + Trip.money(cmp.previousPaise()) + ")", dir);
-        }
-        var nw = DerivedInsights.netWorth(bankBalances, cardAccounts);
-        financeRow(cardView, "Net worth estimate", "Bank " + Trip.money(nw.bankPaise()) + " · Card " + Trip.money(nw.cardOutstandingPaise()), Trip.money(nw.netPaise()));
-        var inc = DerivedInsights.detectIncome(rows, zone);
-        if (inc.medianMonthlyPaise() > 0) {
-            financeRow(cardView, "Detected income", "Typical payday: day " + inc.typicalDay(), Trip.money(inc.medianMonthlyPaise()));
-        }
-        var top = DerivedInsights.topMerchants(rows, month, zone, 5);
-        if (!top.isEmpty()) {
-            text(cardView, "Top merchants", 15, INK, true);
-            for (var tm : top) {
-                financeRow(cardView, tm.merchant(), tm.count() + (tm.count() == 1 ? " purchase" : " purchases"), Trip.money(tm.totalPaise()));
-            }
-        }
-        for (var cap : DerivedInsights.merchantCaps(rows, daily, month, zone)) {
-            financeRow(cardView, "Cap · " + cap.merchant(), Trip.money(cap.spentPaise()) + " of " + Trip.money(cap.capPaise()),
-                cap.over() ? "Over cap" : "On track");
-        }
-        String habit = DerivedInsights.habitTimeInsight(rows, LocalDate.now(zone), zone);
-        if (!habit.isEmpty()) {
-            text(cardView, habit, 13, MUTED, false);
-        }
-        button(cardView, "Set merchant cap", () -> {
-            var panel = column();
-            var mInput = planInput(panel, "Merchant name", "", InputType.TYPE_CLASS_TEXT);
-            var cInput = planInput(panel, "Monthly cap ₹", "", InputType.TYPE_CLASS_NUMBER);
-            new AlertDialog.Builder(dialogContext()).setTitle("Merchant group cap").setView(panel)
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Save", (d, w) -> {
-                    String key = DailyLedger.key(mInput.getText().toString().trim());
-                    BigDecimal cap = PaydayPlan.amount(cInput.getText().toString().trim());
-                    if (key.isEmpty()) return;
-                    saveDaily(state -> state.with("merchantcap:" + key, cap.signum() > 0 ? cap.toPlainString() : ""),
-                        () -> toast("Merchant cap updated."));
-                }).show();
-        });
-    }
-
-    private void mindfulGoalsCard() {
-        var today = LocalDate.now(zone);
-        var financial = ParsedSmsIndex.filterFinancial(messages);
-        int streak = MindfulGoals.noSpendStreak(financial, today, zone);
-        long goalPaise = CategorySplit.paise(PaydayPlan.amount(daily.get("payday:goal")));
-        long skippedPaise = WaitListStore.skippedTotalPaise(this);
-        var challenge = MindfulGoalStore.activeChallenge(this);
-        var cardView = card(content, SURFACE);
-        text(cardView, "Goals & challenges", 17, INK, true);
-        if (goalPaise > 0) {
-            text(cardView, "Savings to protect: " + Trip.money(goalPaise), 14, INK, false);
-        }
-        if (skippedPaise > 0) {
-            text(cardView, "Skipped purchases saved: " + Trip.money(skippedPaise), 14, theme.income(), true);
-        }
-        if (challenge != null) {
-            int done = MindfulGoals.challengeCompletedDays(challenge, financial, today, zone);
-            text(cardView, challenge.label() + " · Day " + done + " of " + challenge.targetDays(), 14, PINE, true);
-        }
-        if (streak > 0) {
-            text(cardView, "No-spend streak: " + streak + (streak == 1 ? " day" : " days"), 13, MUTED, false);
-        }
-        String milestone = MindfulGoals.milestoneLabel(goalPaise, skippedPaise, streak);
-        if (!milestone.isEmpty()) {
-            text(cardView, "★ " + milestone, 14, theme.income(), true);
-        }
-        var row = new LinearLayout(this);
-        cardView.addView(row);
-        splitControl(row, challenge == null ? "Start no-spend challenge" : "Change challenge", false, () -> {
-            String[] names = {"1 day", "Weekend (2 days)", "1 week (7 days)", "Clear challenge"};
-            String[] kinds = {"day", "weekend", "week", ""};
-            int[] days = {1, 2, 7, 0};
-            new AlertDialog.Builder(dialogContext()).setTitle("No-spend challenge")
-                .setItems(names, (d, which) -> {
-                    if (days[which] == 0) MindfulGoalStore.clearChallenge(this);
-                    else MindfulGoalStore.startChallenge(this, kinds[which], today, days[which]);
-                    render();
-                }).setNegativeButton("Close", null).show();
-        });
-    }
 
     private record PreparedBulkReview(ReviewBatch batch, List<ReviewBatch.Group> groups,
                                       Map<String, Integer> usage, DailyLedger journal,
@@ -1887,58 +1807,90 @@ public final class MainActivity extends GateActivity {
                 setInbox(prep.loadedInbox());
                 archiveReady = true;
             }
-            new BulkReview(this, prep.batch(), prep.groups(), prep.usage(), prep.journal()).open();
+            new LabelSpendingFlow(this, prep.batch(), prep.groups(), prep.usage(), prep.journal()).open();
+        });
+    }
+
+    void runBatchLabelSave(
+            List<Ledger.Message> items,
+            FlowType flow,
+            String categoryId,
+            PayeeRule rule,
+            long merchantDateSince,
+            String merchantTitle,
+            java.util.function.Consumer<DailyLedger> onDone,
+            Runnable onError
+    ) {
+        if (busy) {
+            onError.run();
+            toast("Please Wait for the Current Operation to Finish.");
+            return;
+        }
+        run(() -> {
+            DailyLedger nextDaily;
+            if (demo || store == null) {
+                DailyLedger d = daily;
+                for (var m : items) {
+                    String fp = m.fingerprint();
+                    d = d.with("flow:" + fp, flow.name()).with("flowsrc:" + fp, FlowTypeSource.USER.name());
+                    if (categoryId != null && !categoryId.isEmpty()) d = d.with("category:" + fp, categoryId);
+                }
+                if (rule != null) d = PayeeRule.writeToDaily(d, rule);
+                if (merchantTitle != null && categoryId != null) {
+                    String vKey = DailyLedger.key(merchantTitle);
+                    if (!vKey.isEmpty()) {
+                        d = d.with("merchant:" + vKey, categoryId).with("merchantdate:" + vKey, Long.toString(merchantDateSince));
+                    }
+                }
+                nextDaily = d;
+            } else {
+                DailyLedger applied = store.applyFlowChange(items, flow, null, rule, zone);
+                if ((categoryId != null && !categoryId.isEmpty()) || merchantTitle != null) {
+                    applied = store.putDailyOnly(cur -> {
+                        DailyLedger d = cur;
+                        if (categoryId != null && !categoryId.isEmpty()) {
+                            for (var m : items) d = d.with("category:" + m.fingerprint(), categoryId);
+                        }
+                        if (merchantTitle != null && categoryId != null) {
+                            String vKey = DailyLedger.key(merchantTitle);
+                            if (!vKey.isEmpty()) {
+                                d = d.with("merchant:" + vKey, categoryId).with("merchantdate:" + vKey, Long.toString(merchantDateSince));
+                            }
+                        }
+                        return d;
+                    });
+                }
+                nextDaily = applied;
+            }
+            return new InboxData(nextDaily);
+        }, result -> {
+            setInbox(result);
+            onDone.accept(result.finance);
+        });
+    }
+
+    void restoreBatchLabelSave(
+            DailyLedger prevDaily,
+            java.util.function.Consumer<DailyLedger> onDone,
+            Runnable onError
+    ) {
+        if (busy) {
+            onError.run();
+            return;
+        }
+        run(() -> {
+            DailyLedger restored = (demo || store == null)
+                ? prevDaily
+                : store.restoreDailyAndSync(prevDaily, new ArrayList<>(PayeeRule.fromDaily(prevDaily).values()), zone);
+            return new InboxData(restored);
+        }, result -> {
+            setInbox(result);
+            onDone.accept(result.finance);
         });
     }
 
     private SharedPreferences supportPreferences() {
         return getSharedPreferences("support_reminders", MODE_PRIVATE);
-    }
-
-    private void supportReminder() {
-        var preferences = supportPreferences();
-        if (!preferences.getBoolean("enabled", true)) return;
-        long now = System.currentTimeMillis();
-        long next = preferences.getLong("eligible_at", 0);
-        long visibleUntil = preferences.getLong("visible_until", 0);
-        if (next == 0) {
-            preferences.edit().putLong("eligible_at", now + java.time.Duration.ofDays(7).toMillis()).apply();
-            return;
-        }
-        if (now >= next) {
-            visibleUntil = now + java.time.Duration.ofDays(1).toMillis();
-            preferences.edit().putLong("visible_until", visibleUntil)
-                .putLong("eligible_at", now + java.time.Duration.ofDays(30).toMillis()).apply();
-        }
-        if (now >= visibleUntil) return;
-
-        var reminder = card(content, SURFACE);
-        text(reminder, "Support SMS Workbench", 17, INK, true);
-        text(reminder, "If Workbench helps you make sense of your spending, an optional contribution helps fund Android compatibility updates and fixes.",
-            14, MUTED, false);
-        var actions = new LinearLayout(this);
-        reminder.addView(actions);
-        splitControl(actions, "Support", false, () -> {
-            dismissSupportReminder(preferences, reminder);
-            new AlertDialog.Builder(dialogContext())
-                .setTitle("Support SMS Workbench")
-                .setItems(new String[]{"Buy me a coffee", "UPI"}, (dialog, option) -> {
-                    if (option == 0) openCoffee();
-                    else openUpiSupport();
-                })
-                .setNegativeButton("Close", null)
-                .show();
-        });
-        splitControl(actions, "Maybe later", false, () -> dismissSupportReminder(preferences, reminder));
-    }
-
-    private void dismissSupportReminder(SharedPreferences preferences, View reminder) {
-        preferences.edit().remove("visible_until").apply();
-        reminder.setVisibility(View.GONE);
-    }
-
-    private boolean hasPeriodBounds(MonthAnalytics report, YearMonth period) {
-        return report.hasDay(1) && report.hasDay(period.lengthOfMonth());
     }
 
     private void placeholderBlock(LinearLayout parent, int widthDp, int heightDp, int bottomDp) {
@@ -2019,7 +1971,7 @@ public final class MainActivity extends GateActivity {
                             importCardTitle = "Optimizing local storage";
                             importProcessed = processed;
                             importTotal = total;
-                            if (!isDestroyed() && "Home".equals(page)) render();
+                            if (!isDestroyed() && ("Home".equals(page) || "Today".equals(page))) render();
                         });
                     }
                     @Override public boolean isPaused() { return importPaused; }
@@ -2031,7 +1983,7 @@ public final class MainActivity extends GateActivity {
                     importingSms = false;
                     importPaused = false;
                     importCardTitle = "Reading your SMS";
-                    if (!isDestroyed() && "Home".equals(page)) render();
+                    if (!isDestroyed() && ("Home".equals(page) || "Today".equals(page))) render();
                 });
             }
         });
@@ -2069,46 +2021,6 @@ public final class MainActivity extends GateActivity {
             importPaused = !importPaused;
             render();
         });
-    }
-
-    private void renderHomeSnapshot(HomeSnapshot snap) {
-        var hero = card(content, SURFACE);
-        text(hero, (snap.estimated() ? "Estimated balance · " : "Available balance · ") + snap.accountLabel(), 14, MUTED, true);
-        text(hero, snap.balanceText(), 28, INK, true);
-        String subtitle = importingSms
-            ? "Partial results · Based on " + java.text.NumberFormat.getIntegerInstance().format(importProcessed) + " SMS"
-            : (snap.estimated() ? "Estimated · " : "") + "Updated " + snap.formattedTime(zone);
-        text(hero, subtitle, 12, MUTED, false);
-
-        var stats = card(content, SURFACE);
-        var row = new LinearLayout(this);
-        stats.addView(row);
-        var sCol = column();
-        sCol.setPadding(dp(6), dp(4), dp(6), dp(4));
-        row.addView(sCol, new LinearLayout.LayoutParams(0, -2, 1));
-        text(sCol, "Spent", 12, MUTED, false);
-        shrinkSingleLine(text(sCol, snap.spentText(), 16, theme.expense(), true), 16, 10);
-        var iCol = column();
-        iCol.setPadding(dp(6), dp(4), dp(6), dp(4));
-        row.addView(iCol, new LinearLayout.LayoutParams(0, -2, 1));
-        text(iCol, "Income", 12, MUTED, false);
-        shrinkSingleLine(text(iCol, snap.incomeText(), 16, theme.income(), true), 16, 10);
-        var tCol = column();
-        tCol.setPadding(dp(6), dp(4), dp(6), dp(4));
-        row.addView(tCol, new LinearLayout.LayoutParams(0, -2, 1));
-        text(tCol, "Transactions", 12, MUTED, false);
-        shrinkSingleLine(text(tCol, Integer.toString(snap.transactionCount()), 16, INK, true), 16, 10);
-
-        if (snap.uncategorizedCount() > 0 && !snap.uncategorizedText().isEmpty()) {
-            var uncat = card(content, 0xFF3A2D18);
-            text(uncat, snap.uncategorizedText() + " to categorize", 15, 0xFFF5C451, true);
-            text(uncat, snap.uncategorizedCount() + " items waiting", 12, MUTED, false);
-        }
-
-        var actions = new LinearLayout(this);
-        content.addView(actions);
-        splitControl(actions, "Payments", false, this::openHomeCommitments);
-        splitControl(actions, "Reports", false, this::openMonthlyReport);
     }
 
     private void saveHomeSnapshot() {
@@ -2170,88 +2082,10 @@ public final class MainActivity extends GateActivity {
         for (int i = 0; i < 3; i++) placeholderBlock(cats, i == 0 ? 180 : i == 1 ? 230 : 150, 14, 10);
     }
 
-    private void moneyLoadingPlaceholders() {
-        var summary = card(content, DEEP);
-        placeholderBlock(summary, 140, 14, 8);
-        placeholderBlock(summary, 170, 24, 4);
-        var chips = new LinearLayout(this);
-        chips.setPadding(0, dp(8), 0, dp(8));
-        content.addView(chips);
-        for (String label : new String[]{"All", "UPI", "Card", "Cash", "Bank"}) {
-            splitControl(chips, label, "All".equals(label), () -> {});
-        }
-        for (int i = 0; i < 4; i++) {
-            var rowCard = card(content, SURFACE);
-            placeholderBlock(rowCard, 160, 14, 8);
-            placeholderBlock(rowCard, 210, 12, 2);
-        }
-    }
-
-    private void insightsLoadingPlaceholders() {
-        var chart = card(content, SURFACE);
-        placeholderBlock(chart, 160, 16, 12);
-        placeholderBlock(chart, -1, 110, 8);
-        for (int r = 0; r < 2; r++) {
-            var row = new LinearLayout(this);
-            content.addView(row);
-            for (int c = 0; c < 2; c++) {
-                var tile = card(row, SURFACE);
-                tile.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-                placeholderBlock(tile, 80, 12, 8);
-                placeholderBlock(tile, 100, 20, 4);
-            }
-        }
-    }
-
-    private void summaryMetric(LinearLayout row, String label, BigDecimal amount, int count, int color) {
-        var metric = column();
-        metric.setPadding(dp(6), dp(4), dp(6), dp(4));
-        row.addView(metric, new LinearLayout.LayoutParams(0, -2, 1));
-        var heading = new LinearLayout(this);
-        heading.setGravity(Gravity.CENTER_VERTICAL);
-        metric.addView(heading);
-        var direction = new ImageView(this);
-        direction.setImageResource("Income".equals(label) ? R.drawable.trip_down : R.drawable.trip_up);
-        direction.setColorFilter(color);
-        direction.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        heading.addView(direction, new LinearLayout.LayoutParams(dp(16), dp(16)));
-        text(heading, label, 13, MUTED, true).setPadding(dp(4), 0, 0, 0);
-        if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
-            direction.setTranslationY(dp("Income".equals(label) ? -3 : 3));
-            direction.animate().translationY(0).setDuration(190).start();
-        }
-        shrinkSingleLine(text(metric, money(amount), 19, color, true), 19, 11);
-        text(metric, count + (count == 1 ? " transaction" : " transactions"), 12, MUTED, false);
-    }
-
-    private void shrinkSingleLine(TextView view, int maxSp, int minSp) {
-        view.setMaxLines(1);
-        view.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        view.setAutoSizeTextTypeUniformWithConfiguration(minSp, maxSp, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
-    }
-
-    private void openMonthlyReport() {
-        var totals = spendingByMonth.getOrDefault(month, Collections.emptyMap());
-        var previous = spendingByMonth.get(month.minusMonths(1));
-        monthlyStatistics(new SpendingReport(month, totals, previous == null ? null : Ledger.total(previous),
-            messages, zone, adjustments));
-    }
-
     private BankBalances.History selectedHistory() {
         if (bankBalances.isEmpty()) return null;
         for (var history : bankBalances) if (balanceAccountLabel(history).equals(selectedBalanceAccount)) return history;
         return bankBalances.get(0);
-    }
-
-    private void chooseBalanceAccount() {
-        var labels = new String[bankBalances.size()];
-        for (int i = 0; i < labels.length; i++) labels[i] = balanceAccountLabel(bankBalances.get(i));
-        new AlertDialog.Builder(dialogContext()).setTitle("Choose bank account")
-            .setSingleChoiceItems(labels, Arrays.asList(labels).indexOf(balanceAccountLabel(selectedHistory())), (dialog, which) -> {
-                selectedBalanceAccount = labels[which];
-                dialog.dismiss();
-                render();
-            }).setNegativeButton("Cancel", null).show();
     }
 
     private String balanceTimestamp(BankBalances.Snapshot balance) {
@@ -2271,11 +2105,22 @@ public final class MainActivity extends GateActivity {
         if (!archiveReady) { loadingCards(); return; }
         if (bankBalances.isEmpty() && cardAccounts.isEmpty()) {
             var empty = card(content, SURFACE);
-            text(empty, "No supported account or card SMS found", 18, INK, true);
+            text(empty, "No Account or Card SMS Found", 18, INK, true);
+            text(empty, "Once bank or card balance SMS arrive, your accounts appear here.", 14, MUTED, false);
             button(empty, smsActionLabel(), this::connectSms);
             return;
         }
-        button(content, showBalance ? "Hide balances" : "Show balances", () -> { showBalance = !showBalance; render(); });
+        var quickRow = new LinearLayout(this);
+        quickRow.setOrientation(LinearLayout.HORIZONTAL);
+        content.addView(quickRow);
+        var toggleBtn = control(quickRow, showBalance ? "Hide Balances" : "Show Balances", false, "chip", () -> { showBalance = !showBalance; render(); });
+        toggleBtn.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        if (!bankBalances.isEmpty()) {
+            var trendLp = new LinearLayout.LayoutParams(0, -2, 1);
+            trendLp.setMarginStart(dp(8));
+            var trendBtn = control(quickRow, "Balance History", false, "chip", () -> navigate("Balance history"));
+            trendBtn.setLayoutParams(trendLp);
+        }
         for (var history : bankBalances) {
             var balance = history.latest();
             String title = balanceAccountLabel(history);
@@ -2286,19 +2131,22 @@ public final class MainActivity extends GateActivity {
             var icon = new ImageView(this);
             icon.setImageResource(R.drawable.nav_accounts);
             icon.setColorFilter(PINE);
+            icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             head.addView(icon, new LinearLayout.LayoutParams(dp(24), dp(24)));
             var name = text(head, title, 16, INK, true);
             name.setPadding(dp(10), 0, 0, 0);
-            if (history.estimate().movements() > 0) text(account, "Estimated balance", 13, MUTED, true);
-            text(account, showBalance ? money(history.estimate().amount()) : "₹ ••••••", 25, INK, true);
+            if (history.estimate().movements() > 0) text(account, "Estimated Balance", 13, MUTED, true);
+            var balText = text(account, showBalance ? money(history.estimate().amount()) : "₹ ••••••", 28, INK, true);
+            balText.setFontFeatureSettings("tnum");
             text(account, currentBalanceTimestamp(history), 13, MUTED, false);
             if (showBalance && history.points().size() > 1) {
                 var points = history.points();
                 var change = balance.amount().subtract(points.get(points.size() - 2).snapshot().amount());
-                text(account, "Since previous report · " + (change.signum() < 0 ? "−" : "+") + money(change.abs()),
+                var chgView = text(account, "Since Previous Report · " + (change.signum() < 0 ? "−" : "+") + money(change.abs()),
                     13, change.signum() < 0 ? theme.expense() : theme.income(), true);
+                chgView.setFontFeatureSettings("tnum");
             }
-            if (showBalance) button(account, expandedAccounts.contains(title) ? "Hide history" : "Balance and transaction history", () -> {
+            if (showBalance) button(account, expandedAccounts.contains(title) ? "Hide History" : "Balance & Transaction History", () -> {
                 if (!expandedAccounts.add(title)) expandedAccounts.remove(title);
                 render();
             });
@@ -2308,7 +2156,7 @@ public final class MainActivity extends GateActivity {
                 var points = new ArrayList<BankBalances.Point>();
                 for (var point : history.points()) if (!point.day().isBefore(from)) points.add(point);
                 drawBalanceChart(account, points, from, until, PINE, OUTLINE);
-                for (var point : points) financeRow(account, point.day().format(MESSAGE_DATE), "Reported balance", money(point.snapshot().amount()));
+                for (var point : points) financeRow(account, point.day().format(MESSAGE_DATE), "Reported Balance", money(point.snapshot().amount()));
                 accountTransactions(account, balance);
             }
         }
@@ -2319,9 +2167,9 @@ public final class MainActivity extends GateActivity {
                 if (cardPrefs().getBoolean("hidden:" + account.id(), false)) hidden.add(account.id());
                 else creditCard(account);
             }
-            if (!hidden.isEmpty()) button(content, "Restore hidden cards (" + hidden.size() + ")", () -> {
+            if (!hidden.isEmpty()) button(content, "Restore Hidden Cards (" + hidden.size() + ")", () -> {
                 String[] names = hidden.stream().map(id -> id.issuer() + " •••• " + id.lastFour()).toArray(String[]::new);
-                new AlertDialog.Builder(this).setTitle("Choose a card to restore").setItems(names, (d, i) -> {
+                new AlertDialog.Builder(dialogContext()).setTitle("Choose a Card to Restore").setItems(names, (d, i) -> {
                     cardPrefs().edit().remove("hidden:" + hidden.get(i)).apply();
                     SpendingWidget.refresh(this);
                     render();
@@ -2379,9 +2227,9 @@ public final class MainActivity extends GateActivity {
         text(form, "Used to deduct card payments from your bank balance when your bank does not send a separate debit SMS.", 12, MUTED, false);
         var payAccountPicker = new OptionPicker(this, "Payment Bank Account", payLabels.toArray(new String[0]), payIdx);
         form.addView(payAccountPicker);
-        var scroll = new ScrollView(this);
+        var scroll = new ScrollView(dialogContext());
         scroll.addView(form);
-        var dialog = new AlertDialog.Builder(this).setTitle("Billing cycle and limit").setView(scroll)
+        var dialog = new AlertDialog.Builder(dialogContext()).setTitle("Billing Cycle & Limit").setView(scroll)
             .setNegativeButton("Cancel", null).setPositiveButton("Save", null).show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             form.clearFocus();
@@ -2436,14 +2284,15 @@ public final class MainActivity extends GateActivity {
         String period = cycle == null ? YearMonth.now(zone).format(MONTH_TITLE)
             : cycle.start().format(MESSAGE_DATE) + " – " + cycle.end().format(MESSAGE_DATE);
         text(account, "Detected spending · " + period, 13, MUTED, true);
-        text(account, showBalance ? debitText(billing.spending()) : "₹ ••••••", 24, theme.expense(), true);
+        var cardSpendView = text(account, showBalance ? debitText(billing.spending()) : "₹ ••••••", 24, theme.expense(), true);
+        cardSpendView.setFontFeatureSettings("tnum");
         if (billing.ccSafeToSpend() != null) {
-            financeRow(account, "Safe to spend on CC", money(billing.ccSafeToSpend()) + " / day",
+            financeRow(account, "Daily Cycle Allowance", money(billing.ccSafeToSpend()) + " / day",
                 billing.daysLeftInCycle() + " days left in cycle · Max limit " + money(billing.limit()));
         }
-        button(account, "Billing cycle", () -> configureCard(id));
-        button(account, "Hide card", () -> new AlertDialog.Builder(this).setTitle("Remove card from Accounts?")
-            .setMessage("Expense history stays available. You can restore this card from Accounts.")
+        button(account, "Billing Cycle", () -> configureCard(id));
+        button(account, "Hide Card", () -> new AlertDialog.Builder(dialogContext()).setTitle("Hide Card from Accounts?")
+            .setMessage("Payment history stays available. You can restore this card any time.")
             .setNegativeButton("Cancel", null).setPositiveButton("Hide", (dialog, which) -> {
                 cardPrefs().edit().putBoolean("hidden:" + id, true).apply();
                 SpendingWidget.refresh(this);
@@ -2558,13 +2407,21 @@ public final class MainActivity extends GateActivity {
 
     private void balanceTrend() {
         var panel = card(content, SURFACE);
-        text(panel, "Daily balance trend", 20, INK, true);
-        if (bankBalances.isEmpty() || !showBalance) return;
+        text(panel, "Daily Balance Trend", 20, INK, true);
+        if (bankBalances.isEmpty()) {
+            text(panel, "No bank balance reports found in SMS yet.", 14, MUTED, false);
+            return;
+        }
+        if (!showBalance) {
+            text(panel, "Balances are hidden right now.", 14, MUTED, false);
+            button(panel, "Show Balances", () -> { showBalance = true; render(); });
+            return;
+        }
         var labels = new String[bankBalances.size()];
         for (int i = 0; i < labels.length; i++) labels[i] = balanceAccountLabel(bankBalances.get(i));
         int index = Math.max(0, Arrays.asList(labels).indexOf(selectedBalanceAccount));
         if (labels.length > 1) button(panel, labels[index] + "  ▾", () ->
-            new AlertDialog.Builder(dialogContext()).setTitle("Choose bank account").setSingleChoiceItems(labels, index, (dialog, which) -> {
+            new AlertDialog.Builder(dialogContext()).setTitle("Choose Bank Account").setSingleChoiceItems(labels, index, (dialog, which) -> {
                 selectedBalanceAccount = labels[which];
                 dialog.dismiss();
                 render();
@@ -2578,7 +2435,7 @@ public final class MainActivity extends GateActivity {
             else if (YearMonth.from(point.day()).equals(month)) points.add(point);
         }
         if (points.isEmpty()) {
-            text(panel, "No reported balances this month", 14, MUTED, false);
+            text(panel, "No reported balances this month.", 14, MUTED, false);
             return;
         }
         drawBalanceChart(panel, points, month.atDay(1), month.atEndOfMonth(), PINE, OUTLINE);
@@ -2601,48 +2458,6 @@ public final class MainActivity extends GateActivity {
             financeRow(panel, point.day().format(MESSAGE_DATE), detail, money(point.snapshot().amount()));
             prior = point;
         }
-    }
-
-    private void dailyTransactions(LinearLayout parent, List<MonthAnalytics.Movement> movements) {
-        if (movements.isEmpty()) {
-            text(parent, "No detected income or expenses", 14, MUTED, false);
-            return;
-        }
-        for (var movement : movements.subList(0, Math.min(dailyRows, movements.size()))) {
-            var message = movement.message();
-            boolean credit = movement.creditCategory() != null;
-            var parties = TransactionParties.from(message, credit);
-            var line = new View(this);
-            line.setBackgroundColor(OUTLINE);
-            parent.addView(line, new LinearLayout.LayoutParams(-1, dp(1)));
-            var row = column();
-            parent.addView(row);
-            row.setPadding(dp(2), dp(5), dp(2), dp(5));
-            row.setMinimumHeight(dp(48));
-            row.setBackground(touchShape(SURFACE, 10));
-            row.setFocusable(true);
-            var heading = new LinearLayout(this);
-            heading.setGravity(Gravity.CENTER_VERTICAL);
-            row.addView(heading);
-            text(heading, credit ? "From " + parties.fromLabel() : "To " + parties.toLabel(), 15, INK, true)
-                .setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-            var value = text(heading, (credit ? "+" : "−") + money(movement.amount()), 15,
-                credit ? theme.income() : theme.expense(), true);
-            value.setGravity(Gravity.END);
-            value.setPadding(dp(8), dp(5), 0, dp(5));
-            value.setMaxWidth(dp(145));
-            text(row, credit ? "To " + parties.toLabel() : "From " + parties.fromLabel(), 13, MUTED, false)
-                .setPadding(0, 0, 0, 0);
-            text(row, transactionWhen(message) + " · Via " + paymentMethod(message), 12, MUTED, false)
-                .setPadding(0, dp(3), 0, 0);
-            var catView = text(row, movementCategory(movement), 12, MUTED, false);
-            catView.setPadding(0, dp(3), 0, dp(3));
-            if (movement.creditCategory() == null) {
-                dailyRowCategoryViews.put(message.fingerprint(), new DailyRowRef(movement, catView));
-            }
-            row.setOnClickListener(view -> showMessage(message, movement.amount()));
-        }
-        if (movements.size() > dailyRows) button(parent, "Show more transactions", () -> { dailyRows += 25; render(); });
     }
 
     private String transactionWhen(Ledger.Message message) {
@@ -2720,133 +2535,90 @@ public final class MainActivity extends GateActivity {
             runBackground(() -> new InboxData(store.read()), data -> { setInbox(data); archiveReady = true; paydayPlan(); });
             return;
         }
-        var panel = column();
-        int numeric = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL;
-        String curBal = daily.get("payday:balance");
-        if (curBal.isEmpty()) {
-            BigDecimal autoB = PaydayWidget.autoBalance(messages, zone);
-            if (autoB.signum() > 0) curBal = autoB.stripTrailingZeros().toPlainString();
-        }
-        var balance = planInput(panel,"Available balance now ₹",curBal,numeric);
-        var target = planInput(panel,"Savings to protect ₹",daily.get("payday:goal"),numeric);
-        var income = planInput(panel,"Monthly take-home income ₹ (optional)",daily.get("payday:income"),numeric);
-        text(panel,"Work time uses 160 working hours per month.",13,MUTED,false);
-        var bills = planInput(panel,"Other confirmed bills before payday ₹",daily.get("payday:bills"),numeric);
-
-        String curDate = daily.get("payday:date");
-        if (curDate.isEmpty()) {
-            LocalDate autoD = PaydayWidget.autoPayday(messages, LocalDate.now(zone), zone);
-            curDate = autoD.toString();
-        }
-        var date = planInput(panel,"Next payday (YYYY-MM-DD)",curDate,InputType.TYPE_CLASS_DATETIME);
-        var cardBudget = planInput(panel,"Card cycle budget ₹ (optional)",daily.get("payday:card_budget"),numeric);
-        var upiShare = planInput(panel,"UPI share % (optional, e.g. 68)",daily.get("payday:upi_share"),InputType.TYPE_CLASS_NUMBER);
-        var confirmed = new LinkedHashMap<String,CheckBox>();
-        for (var m : messages) {
-            var bill = DueReminder.from(m,daily);
-            if (bill == null || bill.paise() <= 0 || bill.closed(daily) || bill.at().toLocalDate().isBefore(LocalDate.now(zone))) continue;
-            var check = new CheckBox(dialogContext());
-            check.setText(bill.label()+" · "+bill.at().toLocalDate()+" · "+Trip.money(bill.paise()));
-            check.setChecked(daily.on("reserve", bill.id()));
-            panel.addView(check);
-            confirmed.put(bill.id(),check);
-        }
-        text(panel,"Checked bills due before payday are reserved automatically. Enter only additional bills above.",13,MUTED,false);
-        text(panel,"Update the balance and unpaid bills together after a reserved bill clears.",13,MUTED,false);
-        var scroller = new ScrollView(dialogContext()); scroller.addView(panel);
-        var dlg = new AlertDialog.Builder(dialogContext()).setTitle("Payday plan").setView(scroller).setPositiveButton("Save",null).setNegativeButton("Cancel",null).show();
-        dlg.getButton(-1).setOnClickListener(v -> {
-            try {
-                var b = planAmount(balance); var g = planAmount(target); var f = planAmount(bills); var salary = planAmount(income);
-                var cb = planAmount(cardBudget);
-                String shareText = upiShare.getText().toString().trim();
-                if (!shareText.isEmpty()) {
-                    int pct = Integer.parseInt(shareText);
-                    if (pct < 0 || pct > 100) throw new IllegalArgumentException();
-                }
-                var payday = LocalDate.parse(date.getText().toString().trim());
-                if (!payday.isAfter(LocalDate.now(zone))) throw new IllegalArgumentException();
+        var screen = new FinancePanel(this, "Set Your Pace");
+        var body = screen.body();
+        screen.scroll().addView(body);
+        View sheetView = SetPaceSheetBinder.inflateAndBind(
+            this, body, screen.theme, daily, messages, bankBalances, zone,
+            (payday, goal, extraBills, overrideBal, income, cardBudget, upiShare, checkedBills, candidateBillIds) -> {
                 long now = System.currentTimeMillis();
-                dlg.dismiss();
-                var checked = new HashSet<String>();
-                confirmed.forEach((id,box)->{if(box.isChecked()) checked.add(id);});
-                saveDaily(d -> { for(String id:confirmed.keySet()) d=d.with("reserve:"+id,checked.contains(id)?"1":""); return d.with("payday:balance",b.toString()).with("payday:goal",g.toString()).with("payday:bills",f.toString())
-                    .with("payday:income",salary.toPlainString()).with("payday:card_budget",cb.signum()>0?cb.toPlainString():"")
-                    .with("payday:upi_share",shareText).with("payday:date",payday.toString()).with("payday:since",Long.toString(now)); },()->SpendingWidget.refresh(this));
-            } catch (RuntimeException invalid) { toast("Enter positive amounts or zero and a future payday"); }
-        });
+                screen.dismiss();
+                saveDaily(d -> {
+                    DailyLedger next = d;
+                    for (String id : candidateBillIds) {
+                        next = next.with("reserve:" + id, checkedBills.contains(id) ? "1" : "");
+                    }
+                    return next.with("payday:balance", overrideBal)
+                        .with("payday:goal", goal.toPlainString())
+                        .with("payday:bills", extraBills.toPlainString())
+                        .with("payday:income", income)
+                        .with("payday:card_budget", cardBudget)
+                        .with("payday:upi_share", upiShare)
+                        .with("payday:date", payday.toString())
+                        .with("payday:since", Long.toString(now));
+                }, () -> {
+                    SpendingWidget.refresh(this);
+                    toast("Saved Plan");
+                });
+            }
+        );
+        body.addView(sheetView);
+        screen.show();
     }
+
+    private record PauseSheetPrep(PaydayPlan.PaceSnapshot snap, List<WaitListStore.Item> waiting) {}
 
     private void checkBeforeYouBuy() {
         var today = LocalDate.now(zone);
-        var cards = CardAccounts.index(messages, zone, adjustments);
-        var settings = getSharedPreferences("card_settings", MODE_PRIVATE);
-        CardAccounts.Account primaryCard = null;
-        CardBillingSummary primarySummary = null;
-        BigDecimal userCardBudget = null;
-        for (var account : cards) {
-            if (!account.credit() || settings.getBoolean("hidden:" + account.id(), false)) continue;
-            primaryCard = account;
-            boolean configured = settings.contains("close:" + account.id());
-            primarySummary = CardBillingSummary.from(account, today, zone, configured,
-                settings.getInt("close:" + account.id(), 19), settings.getInt("due:" + account.id(), 8),
-                settings.getString("limit:" + account.id(), ""));
-            String rawBudget = settings.getString("budget:" + account.id(), "");
-            if (!rawBudget.isEmpty()) {
-                BigDecimal parsed = PaydayPlan.amount(rawBudget);
-                if (parsed.signum() > 0) userCardBudget = parsed;
+        run(() -> {
+            long nowMs = System.currentTimeMillis();
+            var rules = store != null && !demo ? store.allPayeeRules() : PayeeRule.fromDaily(daily);
+            var spending = SpendingLedger.build(messages, daily, adjustments, rules, null, null, true, zone, nowMs);
+            var snap = PaydayPlan.pace(daily, spending, today, zone, bankBalances, null);
+            var waiting = WaitListStore.waiting(this);
+            return new PauseSheetPrep(snap, waiting);
+        }, prep -> PauseBuySheetBinder.open(this, themeTokens(), prep.snap(), prep.waiting(), new PauseBuySheetBinder.Callbacks() {
+            @Override public void onRemindTomorrow(String name, long paise) {
+                worker.execute(() -> {
+                    WaitListStore.add(MainActivity.this, name, paise, System.currentTimeMillis());
+                    runOnUiThread(() -> {
+                        toast("Reminder Set for Tomorrow");
+                        render();
+                    });
+                });
             }
-            break;
-        }
-        var split = PaydayPlan.split(daily, messages, adjustments, today, zone,
-            BankBalances.history(messages, zone, daily), cards, primaryCard, primarySummary, userCardBudget);
-        var panel = column();
-        text(panel, "UPI left today: " + money(split.upi().left()) + " of " + money(split.upi().dayBudget()), 15, INK, true);
-        text(panel, split.card().cardLabel() + " left today: " + money(split.card().left()) + " of " + money(split.card().dayBudget()), 15, INK, true);
-        long skippedPaise = WaitListStore.skippedTotalPaise(this);
-        if (skippedPaise > 0) {
-            text(panel, "Skipped so far: " + Trip.money(skippedPaise), 13, theme.income(), true);
-        }
-        var itemInput = planInput(panel, "Item name (optional)", "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        var amountInput = planInput(panel, "Planned purchase ₹", "", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        var preview = text(panel, "Enter an amount to check if it fits today's UPI or card allowance.", 13, MUTED, false);
-        long pauseLimit = new NotificationPreferences(this).bigSpendPausePaise();
-        amountInput.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
-                BigDecimal amt = PaydayPlan.amount(s.toString().trim());
-                if (amt.signum() <= 0) {
-                    preview.setText("Enter an amount to check if it fits today's UPI or card allowance.");
-                    return;
-                }
-                BigDecimal upiAfter = split.upi().left().subtract(amt);
-                BigDecimal cardAfter = split.card().left().subtract(amt);
-                String upiLine = upiAfter.signum() >= 0 ? "UPI: fits today (" + money(upiAfter) + " left)"
-                    : "UPI: " + money(upiAfter.abs()) + " over today";
-                String cardLine = cardAfter.signum() >= 0 ? "Card: fits today (" + money(cardAfter) + " left)"
-                    : "Card: " + money(cardAfter.abs()) + " over today";
-                String pauseNote = pauseLimit > 0 && CategorySplit.paise(amt) >= pauseLimit
-                    ? "\nAbove your " + Trip.money(pauseLimit) + " pause threshold — consider waiting 24 hours." : "";
-                preview.setText(upiLine + "\n" + cardLine + pauseNote);
+            @Override public void onSkipIt(String name, long paise) {
+                worker.execute(() -> {
+                    var created = WaitListStore.recordSkippedNow(MainActivity.this, name, paise, System.currentTimeMillis());
+                    SpendingWidget.refresh(MainActivity.this);
+                    runOnUiThread(() -> {
+                        activeUndoLabel = "Saved " + MoneyFormat.wholePaise(paise) + " by Waiting";
+                        activeUndoAction = () -> worker.execute(() -> {
+                            WaitListStore.undoSkippedNow(MainActivity.this, created.id());
+                            SpendingWidget.refresh(MainActivity.this);
+                            runOnUiThread(() -> {
+                                activeUndoLabel = null;
+                                activeUndoAction = null;
+                                render();
+                            });
+                        });
+                        toast("Counted " + MoneyFormat.wholePaise(paise) + " as Saved");
+                        render();
+                    });
+                });
             }
-            @Override public void afterTextChanged(Editable s) {}
-        });
-        var dlg = new AlertDialog.Builder(dialogContext())
-            .setTitle("Check Before You Buy")
-            .setView(panel)
-            .setNeutralButton("Wait before buying", null)
-            .setPositiveButton("Close", null)
-            .show();
-        dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
-            BigDecimal amt = PaydayPlan.amount(amountInput.getText().toString().trim());
-            if (amt.signum() <= 0) {
-                toast("Enter an amount to add to your 24-hour wait list.");
-                return;
+            @Override public void onResolveWaiting(WaitListStore.Item item, boolean skipped) {
+                worker.execute(() -> {
+                    if (skipped) WaitListStore.markSkipped(MainActivity.this, item.id());
+                    else WaitListStore.markBought(MainActivity.this, item.id());
+                    SpendingWidget.refresh(MainActivity.this);
+                    runOnUiThread(() -> {
+                        toast(skipped ? "Counted " + MoneyFormat.wholePaise(item.amountPaise()) + " as Saved" : "Marked as Bought");
+                        render();
+                    });
+                });
             }
-            WaitListStore.add(this, itemInput.getText().toString(), CategorySplit.paise(amt), System.currentTimeMillis());
-            dlg.dismiss();
-            toast("Added to 24-hour wait list. We will check in tomorrow.");
-        });
+        }));
     }
 
     private void openPledgeDialog(String category) {
@@ -2950,188 +2722,6 @@ public final class MainActivity extends GateActivity {
         new AlertDialog.Builder(dialogContext()).setTitle("Savings what-if").setView(panel).setPositiveButton("Close",null).show();
     }
 
-    private int analyticsGroup;
-
-    private void spending() {
-        if (!archiveReady) {
-            insightsLoadingPlaceholders();
-            return;
-        }
-        var totals = spendingByMonth.getOrDefault(month, Collections.emptyMap());
-        var selected = analytics.getOrDefault(month, new MonthAnalytics());
-        var summary = card(content, DEEP);
-        monthNavigation(summary);
-        text(summary, "Personal spending", 14, ON_DEEP, false);
-        text(summary, debitText(Ledger.total(totals)), 36, ThemeTokens.accessible(theme.expense(), DEEP, 4.5), true).setOnClickListener(v -> dailyScreen().results(new DailyLedger.Query("",month.atDay(1),month.atEndOfMonth(),null,null,null,"",""),0));
-        var metrics = new LinearLayout(this);
-        metrics.setBaselineAligned(false);
-        summary.addView(metrics);
-        cashFlowMetric(metrics, "Identified income", selected.total.income);
-        cashFlowMetric(metrics, "Net flow", selected.total.bankIn.subtract(selected.total.bankOut));
-        var movement = new LinearLayout(this);
-        movement.setBaselineAligned(false);
-        summary.addView(movement);
-        cashFlowMetric(movement, "Bank cash outflow", selected.total.bankOut.negate());
-        cashFlowMetric(movement, "Other credits", selected.total.otherCredits());
-        if (selected.total.repayments.signum() > 0) {
-            text(summary, "Confirmed SMS repayments  " + money(selected.total.repayments), 13, ON_DEEP, false);
-        }
-        text(summary, "Based on SMS detected for this month.", 13, ON_DEEP, false);
-        var actions = new LinearLayout(this);
-        actions.setGravity(Gravity.CENTER_VERTICAL);
-        content.addView(actions);
-        text(actions, selected.messages + " SMS analyzed", 14, MUTED, false)
-            .setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-        if (!demo && (!BuildConfig.FINANCE_ONLY || canReadSms()))
-            inboxIcon(actions, R.drawable.trip_refresh, smsActionLabel(), false, this::connectSms);
-        if (BuildConfig.FINANCE_ONLY && !demo && !canReadSms()) button(content, smsActionLabel(), this::connectSms);
-        if (archiveReady)
-            inboxIcon(actions, R.drawable.finance_search, "Search expenses", false, () -> dailyScreen().search());
-        if (!month.equals(YearMonth.now(zone))) button(content, "Return to this month", () -> {
-            month = YearMonth.now(zone);
-            render();
-        });
-        if (archiveReady) {
-            var tools = card(content, SURFACE);
-            text(tools, "Money tools", 19, INK, true);
-            var groups = new LinearLayout(this);
-            tools.addView(groups);
-            var shortcuts = new LinearLayout(this);
-            shortcuts.setOrientation(LinearLayout.VERTICAL);
-            tools.addView(shortcuts);
-            String[] labels = {"Plan", "Review", "Records"};
-            for (int i = 0; i < labels.length; i++) {
-                int group = i;
-                var tab = control(groups, labels[i], i == analyticsGroup, "normal", () -> {
-                    analyticsGroup = group;
-                    render();
-                });
-                tab.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-                tab.setSelected(i == analyticsGroup);
-            }
-            switch (analyticsGroup) {
-                case 0:
-                    button(shortcuts, "Expected EMIs", this::emiTracker);
-                    button(shortcuts, "Savings what-if", this::savingsScenario);
-                    button(shortcuts, "Budgets & savings plan", () -> dailyScreen().budgets());
-                    button(shortcuts, "Recurring charges", () -> moneyInsights(false));
-                    button(shortcuts, "Reminder calendar", () -> dailyScreen().reminders());
-                    break;
-                case 1:
-                    button(shortcuts, "Weekly money recap", () -> moneyInsights(true));
-                    button(shortcuts, "Payment links & spending review", this::spendingReview);
-                    if (!messages.isEmpty() || canReadSms()) button(shortcuts, "Analyze and apply categories", this::applyAllCategories);
-                    break;
-                default:
-                    button(shortcuts, "Original expense SMS", () -> dailyScreen().originalMessages());
-                    button(shortcuts, "Owed to me", this::showOwed);
-                    button(shortcuts, "Reconcile statement CSV", () -> {
-                        if (ProBilling.enabled(this)) choose(STATEMENT_CSV, false);
-                        else ProBilling.show(this);
-                    });
-            }
-        }
-        if (totals.isEmpty()) {
-            var empty = card(content, SURFACE);
-            text(empty, "No expenses detected this month", 17, INK, true);
-            spendingCharts(selected);
-            financialActivity();
-            return;
-        }
-        var prior = spendingByMonth.get(month.minusMonths(1));
-        var snapshot = new SpendingReport(month, totals, prior == null ? null : Ledger.total(prior), messages, zone, adjustments);
-        categoryChart(snapshot);
-        var report = card(content, SURFACE);
-        text(report, "Expense report", 19, INK, true);
-        text(report, "View your monthly spending totals and category counts on your phone.", 14, MUTED, false);
-        button(report, "View monthly statistics", () -> monthlyStatistics(snapshot));
-        spendingCharts(selected);
-        financialActivity();
-    }
-
-    private void applyAllCategories() {
-        if (busy || !archiveReady) return;
-        List<Ledger.Message> current = messages;
-        boolean sample = demo;
-        boolean readPhone = !sample && canReadSms();
-        Set<String> deleted = deletedMessages;
-        toast("Analyzing all available SMS…");
-        run(() -> {
-            List<Ledger.Message> merged = readPhone ? Archive.merge(current, PhoneInbox.read(getContentResolver()), deleted) : current;
-            var result = BulkCategorizer.apply(merged);
-            var refreshed = new InboxData(result.messages());
-            if (!sample && (result.changed() > 0 || merged.size() != current.size())) save(result.messages());
-            return new BulkUpdate(refreshed, result.changed(), result.unresolved());
-        }, result -> {
-            setInbox(result.data());
-            render();
-            var dialog = new AlertDialog.Builder(dialogContext()).setTitle("SMS analysis complete")
-                .setMessage(messages.size() + " SMS checked across all months.\n"
-                    + result.changed() + " expense categories updated.\n"
-                    + result.unresolved() + " expenses still need review.")
-                .setPositiveButton("Done", null);
-            if (result.unresolved() > 0) {
-                dialog.setNeutralButton("Review expenses", (view, choice) -> openLatestUnresolvedMonth());
-            }
-            dialog.show();
-        });
-    }
-
-    private record BulkUpdate(InboxData data, int changed, int unresolved) {}
-
-    private void openLatestUnresolvedMonth() {
-        for (var item : messages) {
-            if (Ledger.expense(item) == null) continue;
-            String category = Ledger.category(item);
-            if (!"Other".equals(category) && !"Payments".equals(category)) continue;
-            page = "Spending";
-            month = YearMonth.from(Instant.ofEpochMilli(item.date).atZone(zone));
-            render();
-            categoryExpenses(category, 0);
-            return;
-        }
-    }
-
-    private void cashFlowMetric(LinearLayout row, String label, BigDecimal value) {
-        var metric = column();
-        var size = new LinearLayout.LayoutParams(0, -1, 1);
-        size.setMargins(0, dp(6), dp(6), dp(6));
-        row.addView(metric, size);
-        metric.setBackground(shape(SURFACE, 12));
-        metric.setPadding(dp(10), dp(7), dp(10), dp(7));
-        text(metric, label, 13, MUTED, false);
-        text(metric, value.signum() < 0 ? debitText(value.abs()) : money(value), 17, value.signum() < 0 ? theme.expense() : INK, true);
-    }
-
-    private void spendingCharts(MonthAnalytics selected) {
-        if (!analytics.isEmpty()) trendChart();
-        if (selected.messages > 0) monthlyCharts(selected);
-    }
-
-    private void financialActivity() {
-        var linked = usedRepaymentSms();
-        var entries = new ArrayList<Ledger.Message>();
-        for (var message : messages) {
-            if (message.transaction() == null || !month.equals(YearMonth.from(Instant.ofEpochMilli(message.date).atZone(zone)))) continue;
-            entries.add(message);
-            if (entries.size() == 8) break;
-        }
-        if (entries.isEmpty()) return;
-        var activity = card(content, SURFACE);
-        text(activity, "Recent financial SMS", 19, INK, true);
-        for (var message : entries) {
-            var transaction = message.transaction();
-            boolean repayment = transaction.kind == FinanceSms.Kind.CREDIT && !linked.isEmpty()
-                && linked.contains(CategoryReview.fingerprint(message));
-            var row = text(activity, android.text.TextUtils.concat((repayment ? "Repayment" : transaction.kind.label) + "  ·  ", AmountStyle.amount(this, transaction.kind, money(transaction.amount)),
-                "  ·  " + MESSAGE_DATE.format(Instant.ofEpochMilli(message.date).atZone(zone))), 15, INK, false);
-            row.setMinHeight(dp(48));
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setBackground(touchShape(SURFACE, 8));
-            row.setOnClickListener(view -> showMessage(message));
-        }
-    }
-
     void showMessage(Ledger.Message message) {
         showMessage(message, null);
     }
@@ -3176,101 +2766,7 @@ public final class MainActivity extends GateActivity {
     }
 
     private void showTransaction(Ledger.Message message, FinanceSms.Transaction transaction, BigDecimal displayedAmount) {
-        boolean credit = transaction.kind == FinanceSms.Kind.CREDIT || transaction.kind == FinanceSms.Kind.REFUND;
-        boolean expense = transaction.kind == FinanceSms.Kind.EXPENSE;
-        var amount = displayedAmount == null ? transaction.amount : displayedAmount;
-        var screen = new FinancePanel(this, "Transaction details");
-        screen.menu(anchor -> transactionActions(screen, anchor, message));
-        var body = screen.body();
-        screen.scroll().addView(body);
-        var palette = screen.theme;
-
-        var parties = TransactionParties.from(message, credit);
-        String party = credit ? parties.from() : expense ? parties.to() : "";
-        var summary = screen.card(body, palette.hero());
-        String kindLabel = transaction.kind.label;
-        boolean isCardBillPayment = FinanceSms.cardPayment(message.body) && transaction.kind == FinanceSms.Kind.TRANSFER;
-        if (isCardBillPayment) kindLabel = "Card Bill Payment";
-        else if (CardAccounts.isCreditCard(message.body)) {
-            if (expense) kindLabel = "Card purchase";
-            else if (transaction.kind == FinanceSms.Kind.BILL) kindLabel = "Card bill";
-        }
-        screen.text(summary, kindLabel, 13, palette.onHero(), true);
-        screen.gap(summary, 4);
-        screen.text(summary, party.isEmpty() ? sender(message) : party, 20, palette.onHero(), true);
-        screen.gap(summary, 4);
-        int amountColor = credit ? palette.income() : expense ? palette.expense() : palette.onHero();
-        screen.text(summary, (credit ? "+" : expense ? "−" : "") + money(amount), 30,
-            ThemeTokens.accessible(amountColor, palette.hero(), 4.5), true);
-        screen.gap(summary, 6);
-        screen.text(summary, paymentMethod(message) + " · " + transactionWhen(message), 13, palette.onHero(), false);
-
-        var details = screen.card(body, palette.surface());
-        if (credit || expense) {
-            screen.text(details, (credit ? "To " + parties.toLabel() : "From " + parties.fromLabel()),
-                15, palette.ink(), true);
-            if (party.isEmpty()) {
-                screen.gap(details, 4);
-                screen.text(details, credit ? "From " + parties.fromLabel() : "To " + parties.toLabel(),
-                    14, palette.muted(), false);
-            }
-        }
-        if (expense) {
-            screen.gap(details, 6);
-            String category = daily.category(message);
-            screen.text(details, "Category · " + daily.displayName(category.isEmpty() ? Ledger.category(message) : category),
-                14, palette.muted(), false);
-        }
-        if (isCardBillPayment) {
-            String suffix = TransactionParties.cardSuffix(message.body);
-            if (!suffix.isEmpty()) screen.text(details, "Card · •••• " + suffix, 15, palette.ink(), true);
-            var avlLimit = CardAccounts.availableLimit(message.body);
-            if (avlLimit != null) {
-                screen.gap(details, 4);
-                screen.text(details, "Available Limit · " + money(avlLimit), 14, palette.muted(), false);
-            }
-            screen.gap(details, 6);
-            screen.text(details, "This is a payment to your credit card, so it is not counted as spending.", 14, palette.muted(), false);
-        }
-        if (amount.compareTo(transaction.amount) != 0) {
-            screen.gap(details, 6);
-            screen.text(details, "Amount in original SMS · " + money(transaction.amount), 14, palette.muted(), false);
-        }
-
-        var original = screen.card(body, palette.surface());
-        screen.text(original, message.type == StatementCsv.TYPE ? "Imported statement entry" : "Original SMS", 17, palette.ink(), true);
-        var smsHeader = screen.row();
-        original.addView(smsHeader);
-        smsActions(smsHeader, message);
-        screen.gap(original, 8);
-        if (!message.sender.isEmpty()) {
-            screen.text(original, message.sender, 12, palette.muted(), true);
-            screen.gap(original, 6);
-        }
-        var sms = screen.text(original, message.body, 15, palette.ink(), false);
-        sms.setTextIsSelectable(true);
-        sms.setLineSpacing(dp(3), 1f);
-
-        if (expense) {
-            String place = ExpenseLocation.read(this, message);
-            var location = screen.card(body, palette.surface());
-            var locationHeader = screen.row();
-            location.addView(locationHeader);
-            screen.text(locationHeader, ExpenseLocation.manualPin(this, message) != null || BuildConfig.FINANCE_ONLY
-                ? "Saved expense pin" : "Expense location", 15, palette.ink(), true)
-                .setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-            if (place != null) screen.icon(locationHeader, R.drawable.finance_pin, "Open map", () -> ExpenseLocation.openMap(this, message));
-            screen.icon(locationHeader, R.drawable.trip_edit, "Edit map pin", () -> editMapPin(screen, message, displayedAmount));
-            screen.gap(location, 5);
-            if (place == null) {
-                screen.text(location, "No location saved for this SMS.", 13, palette.muted(), false);
-            } else {
-                screen.text(location, place, 13, palette.muted(), false);
-
-            }
-        }
-        if (details.getChildCount() == 0) body.removeView(details);
-        screen.show();
+        showRedesignedPayment(message, transaction, displayedAmount);
     }
 
     private void editMapPin(FinancePanel screen, Ledger.Message message, BigDecimal amount) {
@@ -3295,9 +2791,265 @@ public final class MainActivity extends GateActivity {
         });
     }
 
+    private String resolveDisplayCategory(Ledger.Message message, Map<String, PayeeRule> rules) {
+        String explicit = daily.category(message);
+        if (!explicit.isEmpty()) return explicit;
+        if (message.categoryOverride != null && !message.categoryOverride.isEmpty()) return message.categoryOverride;
+        String key = PayeeRule.normalizeKey(CategoryReview.merchant(message));
+        if (!key.isEmpty() && rules != null) {
+            var r = rules.get(key);
+            if (r != null && r.category() != null && !r.category().isEmpty()) return r.category();
+        }
+        return Ledger.category(message);
+    }
+
+    private void showRedesignedPayment(Ledger.Message message, FinanceSms.Transaction transaction, BigDecimal displayedAmount) {
+        var screen = new FinancePanel(this, "Payment");
+        screen.menu(anchor -> transactionActions(screen, anchor, message));
+        var body = screen.body();
+        screen.scroll().addView(body);
+        var rules = store != null && !demo ? store.allPayeeRules() : PayeeRule.fromDaily(daily);
+        BigDecimal amt = displayedAmount == null ? transaction.amount : displayedAmount;
+        View sheetView = PaymentSheetBinder.inflateAndBind(
+            this, body, screen.theme, message, transaction, amt, messages, daily, adjustments, rules, zone,
+            activeUndoLabel,
+            activeUndoAction == null ? null : () -> {
+                Runnable undo = activeUndoAction;
+                screen.dismiss();
+                if (undo != null) undo.run();
+            },
+            () -> {
+                activeUndoLabel = null;
+                activeUndoAction = null;
+            },
+            new PaymentSheetBinder.Callbacks() {
+                @Override public void onFlowChanged(FlowType nextFlow, String pairedFp, PayeeRule optionalRule, String undoMsg) {
+                    if (nextFlow == FlowType.NOT_ME) recordNotMeAlert(message, amt);
+                    applyFlowBatchWithUndo(List.of(message), nextFlow, pairedFp, optionalRule, null, undoMsg, () -> {
+                        if (!isDestroyed()) {
+                            screen.dismiss();
+                            showRedesignedPayment(message, transaction, displayedAmount);
+                        }
+                    });
+                }
+                @Override public void onCategoryChanged(String categoryId, PayeeRule optionalRule) {
+                    applyFlowBatchWithUndo(List.of(message), FlowType.SPEND, null, optionalRule, categoryId,
+                        "Category: " + daily.displayName(categoryId), () -> {
+                            if (!isDestroyed()) {
+                                screen.dismiss();
+                                showRedesignedPayment(message, transaction, displayedAmount);
+                            }
+                        });
+                }
+                @Override public void onCreateCategoryAndApply(String newCategoryName, PayeeRule optionalRule) {
+                    try {
+                        DailyLedger testAdded = daily.addCategory(newCategoryName);
+                        String createdName = Trip.cleanName(newCategoryName);
+                        final DailyLedger prevDaily = daily;
+                        final List<PayeeRule> prevRules = store != null && !demo ? new ArrayList<>(store.allPayeeRules().values()) : Collections.emptyList();
+                        run(() -> {
+                            DailyLedger next = prevDaily.addCategory(createdName)
+                                .with("category:" + message.fingerprint(), createdName)
+                                .with("flow:" + message.fingerprint(), FlowType.SPEND.name())
+                                .with("flowsrc:" + message.fingerprint(), FlowTypeSource.USER.name());
+                            if (optionalRule != null) next = PayeeRule.writeToDaily(next, optionalRule);
+                            if (demo || store == null) return new InboxData(next);
+                            DailyLedger applied = store.putDailyOnly(cur -> {
+                                DailyLedger u = cur.addCategory(createdName)
+                                    .with("category:" + message.fingerprint(), createdName);
+                                if (optionalRule != null) u = PayeeRule.writeToDaily(u, optionalRule);
+                                return u;
+                            });
+                            if (optionalRule != null) store.savePayeeRule(optionalRule);
+                            return new InboxData(applied);
+                        }, result -> {
+                            setInbox(result);
+                            activeUndoLabel = "Created " + createdName;
+                            activeUndoAction = () -> {
+                                if (busy) return;
+                                run(() -> new InboxData(demo || store == null ? prevDaily : store.restoreDailyAndSync(prevDaily, prevRules, zone)),
+                                    restored -> { activeUndoLabel = null; activeUndoAction = null; setInbox(restored); render(); });
+                            };
+                            toast("Saved Category: " + createdName);
+                            render();
+                            if (!isDestroyed()) {
+                                screen.dismiss();
+                                showRedesignedPayment(message, transaction, displayedAmount);
+                            }
+                        });
+                    } catch (IllegalArgumentException invalid) {
+                        toast(invalid.getMessage());
+                    }
+                }
+                @Override public void onSaveNoteAndTag(String note, String tripTag) {
+                    final DailyLedger prevDaily = daily;
+                    final List<PayeeRule> prevRules = store != null && !demo ? new ArrayList<>(store.allPayeeRules().values()) : Collections.emptyList();
+                    run(() -> {
+                        DailyLedger updated;
+                        if (demo || store == null) {
+                            updated = prevDaily.with("note:" + message.fingerprint(), note)
+                                .with("tags:" + message.fingerprint(), tripTag)
+                                .with("triptag:" + message.fingerprint(), tripTag);
+                        } else {
+                            updated = store.putDailyOnly(cur -> cur.with("note:" + message.fingerprint(), note)
+                                .with("tags:" + message.fingerprint(), tripTag)
+                                .with("triptag:" + message.fingerprint(), tripTag));
+                        }
+                        return new InboxData(updated);
+                    }, result -> {
+                        setInbox(result);
+                        activeUndoLabel = "Saved Note & Tag";
+                        activeUndoAction = () -> {
+                            if (busy) return;
+                            run(() -> new InboxData(demo || store == null ? prevDaily : store.restoreDailyAndSync(prevDaily, prevRules, zone)),
+                                restored -> { activeUndoLabel = null; activeUndoAction = null; setInbox(restored); render(); });
+                        };
+                        toast("Saved Note & Tag");
+                        render();
+                        if (!isDestroyed()) {
+                            screen.dismiss();
+                            showRedesignedPayment(message, transaction, displayedAmount);
+                        }
+                    });
+                }
+                @Override public void openSplitByCategory() {
+                    screen.dismiss();
+                    editCategorySplit(message, () -> showTransaction(message, transaction, displayedAmount));
+                }
+                @Override public void openSplitWithPeople() {
+                    screen.dismiss();
+                    openPeopleExpense(message, () -> showTransaction(message, transaction, displayedAmount));
+                }
+                @Override public void openMapPin() {
+                    editMapPin(screen, message, displayedAmount);
+                }
+                @Override public void attachSmsActions(LinearLayout actionsHost) {
+                    smsActions(actionsHost, message);
+                }
+            }
+        );
+        body.addView(sheetView);
+        screen.show();
+    }
+
+    private void recordNotMeAlert(Ledger.Message message, BigDecimal amount) {
+        if (demo) return;
+        var phones = SmsNumbers.phoneNumbers(message.body);
+        String detail = "Unrecognized payment of " + money(amount)
+            + ". Block UPI in your bank app and call your bank."
+            + (phones.isEmpty() ? "" : " Numbers in SMS: " + String.join(", ", phones));
+        AlertHistory.add(this, "not_me:" + message.fingerprint(), "Smart", "Flagged as Not Me", detail, message.fingerprint());
+    }
+
+    private void applyFlowFromSheet(FinancePanel screen, LinearLayout inlineUndoSlot, Ledger.Message message,
+            FinanceSms.Transaction tx, BigDecimal displayedAmount, FlowType nextFlow, String pairedFp,
+            PayeeRule rule, String toastLabel) {
+        applyFlowFromSheet(screen, inlineUndoSlot, message, tx, displayedAmount, nextFlow, pairedFp, rule, toastLabel, null);
+    }
+
+    private void applyFlowFromSheet(FinancePanel screen, LinearLayout inlineUndoSlot, Ledger.Message message,
+            FinanceSms.Transaction tx, BigDecimal displayedAmount, FlowType nextFlow, String pairedFp,
+            PayeeRule rule, String toastLabel, String explicitCategory) {
+        applyFlowBatchWithUndo(List.of(message), nextFlow, pairedFp, rule, explicitCategory, toastLabel, () -> {
+            if (!isDestroyed()) {
+                screen.dismiss();
+                showTransaction(message, tx, displayedAmount);
+            }
+        });
+    }
+
+    private void chooseBatchCategory(List<Ledger.Message> chosen) {
+        var cats = daily.categories();
+        String[] labels = new String[cats.size()];
+        for (int i = 0; i < cats.size(); i++) labels[i] = daily.displayName(cats.get(i));
+        new AlertDialog.Builder(dialogContext()).setTitle("Choose Category")
+            .setItems(labels, (d, which) -> {
+                String catId = cats.get(which);
+                dailySelecting = false;
+                dailySelected.clear();
+                applyFlowBatchWithUndo(chosen, FlowType.SPEND, null, null, catId,
+                    "Updated Category for " + chosen.size() + (chosen.size() == 1 ? " Payment" : " Payments"));
+            }).setNegativeButton("Cancel", null).show();
+    }
+
+    private void applyFlowBatchWithUndo(List<Ledger.Message> targets, FlowType nextFlow, String pairedFp,
+            PayeeRule rule, String explicitCategory, String undoLabel) {
+        applyFlowBatchWithUndo(targets, nextFlow, pairedFp, rule, explicitCategory, undoLabel, null);
+    }
+
+    private void applyFlowBatchWithUndo(List<Ledger.Message> targets, FlowType nextFlow, String pairedFp,
+            PayeeRule rule, String explicitCategory, String undoLabel, Runnable afterApply) {
+        if (targets == null || targets.isEmpty() || busy) return;
+        final DailyLedger prevDaily = daily;
+        final List<PayeeRule> prevRules = store != null && !demo ? new ArrayList<>(store.allPayeeRules().values()) : Collections.emptyList();
+        run(() -> {
+            DailyLedger updatedDaily;
+            if (demo || store == null) {
+                DailyLedger d = prevDaily;
+                for (var m : targets) {
+                    String fp = m.fingerprint();
+                    d = d.with("flow:" + fp, nextFlow.name())
+                        .with("flowsrc:" + fp, FlowTypeSource.USER.name())
+                        .with("flowdismiss:" + fp, nextFlow == FlowType.SPEND ? "1" : "");
+                    if (pairedFp != null && !pairedFp.isEmpty() && targets.size() == 1) {
+                        d = d.with("flowpair:" + fp, pairedFp)
+                            .with("flow:" + pairedFp, FlowType.TRANSFER.name())
+                            .with("flowsrc:" + pairedFp, FlowTypeSource.USER.name())
+                            .with("flowpair:" + pairedFp, fp);
+                    }
+                    if (explicitCategory != null && !explicitCategory.isEmpty()) {
+                        d = d.with("category:" + fp, explicitCategory);
+                    }
+                }
+                if (rule != null && nextFlow != FlowType.NOT_ME) d = PayeeRule.writeToDaily(d, rule);
+                updatedDaily = d;
+            } else {
+                DailyLedger applied = store.applyFlowChange(targets, nextFlow, pairedFp, rule, zone);
+                if (explicitCategory != null && !explicitCategory.isEmpty()) {
+                    applied = store.putDailyOnly(cur -> {
+                        DailyLedger n = cur;
+                        for (var m : targets) n = n.with("category:" + m.fingerprint(), explicitCategory);
+                        return n;
+                    });
+                }
+                updatedDaily = applied;
+            }
+            return new InboxData(updatedDaily);
+        }, result -> {
+            setInbox(result);
+            activeUndoLabel = undoLabel;
+            activeUndoAction = () -> {
+                if (busy) return;
+                run(() -> {
+                    DailyLedger reverted = (demo || store == null)
+                        ? prevDaily
+                        : store.restoreDailyAndSync(prevDaily, prevRules, zone);
+                    return new InboxData(reverted);
+                }, restored -> {
+                    activeUndoLabel = null;
+                    activeUndoAction = null;
+                    setInbox(restored);
+                    toast("Undid Change");
+                    render();
+                });
+            };
+            toast(undoLabel);
+            render();
+            if (afterApply != null) afterApply.run();
+        });
+    }
+
     private void transactionActions(FinancePanel screen, View anchor, Ledger.Message message) {
         var menu = new PopupMenu(dialogContext(), anchor);
         var actions = menu.getMenu();
+        var tx = message.transaction();
+        if (tx != null && tx.kind != FinanceSms.Kind.BILL) {
+            actions.add("Not a Spend").setOnMenuItemClickListener(item -> {
+                screen.dismiss();
+                applyFlowBatchWithUndo(List.of(message), FlowType.EXCLUDED, null, null, null, "Marked as Not Spending");
+                return true;
+            });
+        }
         actions.add(message.starred ? "Unstar message" : "Star message").setOnMenuItemClickListener(item -> {
             screen.dismiss();
             star(message);
@@ -3460,42 +3212,39 @@ public final class MainActivity extends GateActivity {
 
     private void updateAppearance(Runnable change) {
         change.run();
-        render();
-        if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
-            content.setAlpha(.88f);
-            content.animate().alpha(1f).setDuration(140).start();
-        }
+        renderedDestination = null;
+        recreate();
     }
 
     private void appearanceScreen() {
-        button(content, "Back to Settings", () -> navigate("Settings"));
         var prefs = appearance();
-        var preview = card(content, DEEP);
-        text(preview, "Dashboard preview", 14, ON_DEEP, true);
-        text(preview, balanceHiddenPreview ? "₹ ••••••" : "Available balance", 26, Color.WHITE, true);
+        var preview = card(content, SURFACE);
+        text(preview, "Dashboard Preview", 14, MUTED, true);
+        var previewBal = text(preview, balanceHiddenPreview ? "₹ ••••••" : "₹72,324.11", 28, INK, true);
+        previewBal.setFontFeatureSettings("tnum");
         var example = new LinearLayout(this);
         preview.addView(example);
-        splitControl(example, balanceHiddenPreview ? "Show balance" : "Hide balance", false,
+        splitControl(example, balanceHiddenPreview ? "Show Balance" : "Hide Balance", false,
             () -> { balanceHiddenPreview = !balanceHiddenPreview; render(); });
-        splitControl(example, previewWeekly ? "7 days" : "30 days", false,
+        splitControl(example, previewWeekly ? "7 Days" : "30 Days", false,
             () -> { previewWeekly = !previewWeekly; render(); });
         var track = new View(this);
-        track.setBackground(shape(theme.secondary(), 5));
+        track.setBackground(shape(theme.accentSurface(), 5));
         preview.addView(track, new LinearLayout.LayoutParams(dp(previewWeekly ? 112 : 196), dp(5)));
 
         var display = card(content, SURFACE);
-        text(display, "Display mode", ThemeTokens.HEADING, INK, true);
+        text(display, "Display Mode", ThemeTokens.HEADING, INK, true);
         String mode = prefs.mode();
         String modeLabel = switch (mode) { case "light" -> "Light"; case "dark" -> "Dark";
             case "amoled" -> "AMOLED"; default -> "System"; };
         button(display, modeLabel + "  ▾", () -> {
             String[] keys = {"system", "light", "dark", "amoled"};
-            new AlertDialog.Builder(dialogContext()).setTitle("Display mode")
+            new AlertDialog.Builder(dialogContext()).setTitle("Display Mode")
                 .setSingleChoiceItems(new String[]{"System", "Light", "Dark", "AMOLED"}, Arrays.asList(keys).indexOf(mode),
                     (dialog, which) -> { dialog.dismiss(); updateAppearance(() -> prefs.setMode(keys[which])); })
                 .setNegativeButton("Cancel", null).show();
         });
-        rowsHeading(content, "Color themes");
+        rowsHeading(content, "Color Themes");
         var palettes = ThemePalette.values();
         for (int i = 0; i < palettes.length; i += 2) {
             var row = new LinearLayout(this);
@@ -3504,11 +3253,13 @@ public final class MainActivity extends GateActivity {
                 var palette = palettes[j];
                 boolean selected = "preset".equals(prefs.source()) && prefs.palette() == palette;
                 var tile = column();
-                tile.setPadding(dp(12), dp(12), dp(12), dp(12));
+                tile.setPadding(dp(14), dp(14), dp(14), dp(14));
                 tile.setMinimumHeight(dp(92));
-                tile.setBackground(touchShape(selected ? PALE : SURFACE, ThemeTokens.CARD_RADIUS));
+                var tileBg = shape(selected ? theme.surfaceRaised() : SURFACE, ThemeTokens.CARD_RADIUS);
+                tileBg.setStroke(dp(selected ? 2 : 1), selected ? theme.accentSurface() : OUTLINE);
+                tile.setBackground(new RippleDrawable(ColorStateList.valueOf((PINE & 0x00FFFFFF) | 0x24000000), tileBg, null));
                 var dimensions = new LinearLayout.LayoutParams(0, -2, 1);
-                dimensions.setMargins(dp(3), dp(4), dp(3), dp(4));
+                dimensions.setMargins(dp(4), dp(4), dp(4), dp(4));
                 row.addView(tile, dimensions);
                 var swatches = new LinearLayout(this);
                 tile.addView(swatches);
@@ -3520,7 +3271,7 @@ public final class MainActivity extends GateActivity {
                     swatches.addView(swatch, size);
                 }
                 text(tile, palette.label, 14, INK, true);
-                if (selected) text(tile, "Selected", 12, PINE, true);
+                if (selected) text(tile, "Selected", 12, theme.accentSurface(), true);
                 tile.setSelected(selected);
                 tile.setFocusable(true);
                 tile.setContentDescription(palette.label + (selected ? ", selected" : ""));
@@ -3531,8 +3282,8 @@ public final class MainActivity extends GateActivity {
             }
         }
         var extra = card(content, SURFACE);
-        var wallpaper = new Switch(this);
-        wallpaper.setText("Material You wallpaper colors");
+        var wallpaper = new Switch(dialogContext());
+        wallpaper.setText("Material You Wallpaper Colors");
         wallpaper.setTextColor(INK);
         wallpaper.setMinHeight(dp(ThemeTokens.TOUCH));
         wallpaper.setEnabled(android.os.Build.VERSION.SDK_INT >= 31);
@@ -3540,8 +3291,8 @@ public final class MainActivity extends GateActivity {
         extra.addView(wallpaper);
         if (!wallpaper.isEnabled()) text(extra, "Available on Android 12 and later", 12, MUTED, false);
         wallpaper.setOnCheckedChangeListener((view, checked) -> updateAppearance(() -> prefs.setDynamic(checked)));
-        button(extra, "Custom accent" + ("custom".equals(prefs.source()) ? " · Selected" : ""), () -> customAccent(prefs));
-        button(extra, "Reset appearance", () -> updateAppearance(prefs::reset));
+        button(extra, "Custom Accent" + ("custom".equals(prefs.source()) ? " · Selected" : ""), () -> customAccent(prefs));
+        button(extra, "Reset Appearance", () -> updateAppearance(prefs::reset));
     }
 
     private boolean balanceHiddenPreview;
@@ -3595,7 +3346,7 @@ public final class MainActivity extends GateActivity {
 
         var icon = new ImageView(this);
         icon.setImageResource(iconRes);
-        icon.setColorFilter(MINT_INK);
+        icon.setColorFilter(theme.accentSurface());
         icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         var iconParams = new LinearLayout.LayoutParams(dp(22), dp(22));
         iconParams.setMarginEnd(dp(12));
@@ -3605,13 +3356,18 @@ public final class MainActivity extends GateActivity {
         text(texts, title, 15, INK, true);
         if (description != null && !description.isEmpty()) {
             var sub = text(texts, description, 12, MUTED, false);
-            sub.setMaxLines(1);
+            sub.setMaxLines(2);
             sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
         }
         row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
 
-        var chevron = text(row, "›", 20, MUTED, false);
-        chevron.setPadding(dp(8), 0, 0, 0);
+        var chevron = new ImageView(this);
+        chevron.setImageResource(R.drawable.ic_chevron_right);
+        chevron.setColorFilter(MUTED);
+        chevron.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        var chevLp = new LinearLayout.LayoutParams(dp(16), dp(16));
+        chevLp.setMarginStart(dp(8));
+        row.addView(chevron, chevLp);
         group.addView(row);
     }
 
@@ -3625,7 +3381,7 @@ public final class MainActivity extends GateActivity {
 
         var icon = new ImageView(this);
         icon.setImageResource(iconRes);
-        icon.setColorFilter(MINT_INK);
+        icon.setColorFilter(theme.accentSurface());
         icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         var iconParams = new LinearLayout.LayoutParams(dp(22), dp(22));
         iconParams.setMarginEnd(dp(12));
@@ -3635,13 +3391,14 @@ public final class MainActivity extends GateActivity {
         text(texts, title, 15, INK, true);
         if (description != null && !description.isEmpty()) {
             var sub = text(texts, description, 12, MUTED, false);
-            sub.setMaxLines(1);
+            sub.setMaxLines(2);
             sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
         }
         row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
 
-        var toggle = new Switch(this);
+        var toggle = new Switch(dialogContext());
         toggle.setChecked(checked);
+        toggle.setContentDescription(title);
         toggle.setOnCheckedChangeListener(onChange);
         row.addView(toggle);
         group.addView(row);
@@ -3649,7 +3406,7 @@ public final class MainActivity extends GateActivity {
 
     private void workbenchSettings() {
         var accountGroup = card(content, SURFACE);
-        text(accountGroup, "Account & Data", 16, MINT_INK, true);
+        text(accountGroup, "Data & Accounts", 16, theme.accentSurface(), true);
         if (BuildConfig.FINANCE_ONLY) {
             settingsRow(accountGroup, R.drawable.nav_accounts, "Workbench Pro",
                 "Manage subscription and unlocked features.", () -> ProBilling.show(this));
@@ -3658,13 +3415,16 @@ public final class MainActivity extends GateActivity {
             "Export or restore encrypted .swb archives.", () -> { page = "Backup"; render(); });
         settingsRow(accountGroup, R.drawable.nav_spending, "Manage Categories",
             "Create, rename, reassign, or merge spending categories.", () -> dailyScreen().manageCategories());
+        settingsRow(accountGroup, R.drawable.nav_inbox, "Source Messages (SMS Inbox)",
+            BuildConfig.FINANCE_ONLY ? "Inspect imported bank SMS messages." : "Inspect raw imported SMS messages.",
+            () -> navigate("Inbox"));
         if (BuildConfig.FINANCE_ONLY) {
             settingsRow(accountGroup, R.drawable.nav_inbox, "Clear Imported Bank SMS",
                 "Remove imported bank alerts and alert history.", this::clearBankSms);
         }
 
         var appearanceGroup = card(content, SURFACE);
-        text(appearanceGroup, "Appearance", 16, MINT_INK, true);
+        text(appearanceGroup, "Appearance", 16, theme.accentSurface(), true);
         settingsRow(appearanceGroup, R.drawable.nav_settings, "Theme & Palette",
             "Choose System, Light, Dark, or AMOLED colors.", () -> { page = "Appearance"; render(); });
         settingsSwitchRow(appearanceGroup, R.drawable.balance_show, "Allow Screenshots",
@@ -3672,7 +3432,7 @@ public final class MainActivity extends GateActivity {
             (view, enabled) -> setScreenshotsAllowed(enabled));
 
         var mindfulGroup = card(content, SURFACE);
-        text(mindfulGroup, "Mindful Spending", 16, MINT_INK, true);
+        text(mindfulGroup, "Mindful Spending", 16, theme.accentSurface(), true);
         var mindfulness = new NotificationPreferences(this);
         String[] levels = {"Gentle", "Balanced", "Strict"};
         settingsRow(mindfulGroup, R.drawable.nav_home, "Mindful Spending Level · " + levels[mindfulness.level()],
@@ -3705,7 +3465,7 @@ public final class MainActivity extends GateActivity {
                     }).show();
             });
         settingsSwitchRow(mindfulGroup, R.drawable.nav_spending, "Days & Work Hours on Alerts",
-            "Show spending in days of Safe to Spend and work hours.", mindfulness.feature("comparison", true),
+            "Show spending in days of daily pace and work hours.", mindfulness.feature("comparison", true),
             (v, enabled) -> mindfulness.feature("comparison", enabled));
         settingsSwitchRow(mindfulGroup, R.drawable.nav_accounts, "Bill Reminders",
             "Remind ahead of upcoming credit card and EMI due dates.", mindfulness.feature("reminders", FinanceAlerts.optedIn(this, false)),
@@ -3714,7 +3474,7 @@ public final class MainActivity extends GateActivity {
             "Warn when bank balance is below upcoming bills or EMIs.", mindfulness.feature("shortfall", true),
             (v, enabled) -> mindfulness.feature("shortfall", enabled));
         settingsSwitchRow(mindfulGroup, R.drawable.nav_inbox, "Bulk Category Review",
-            "Show uncategorized spending review prompts on Home.", mindfulness.feature("review", true),
+            "Show label prompts for unlabelled spending on Today and Insights.", mindfulness.feature("review", true),
             (v, enabled) -> { mindfulness.feature("review", enabled); render(); });
         settingsSwitchRow(mindfulGroup, R.drawable.nav_inbox, "Auto-Categorize",
             "Automatically categorize common Indian merchants and UPI debits on-device.",
@@ -3744,8 +3504,8 @@ public final class MainActivity extends GateActivity {
                 ? "Exclude transfers to your own accounts or UPI IDs."
                 : "Configured · " + daily.get("self_ids").trim(),
             this::configureSelfIds);
-        settingsSwitchRow(mindfulGroup, R.drawable.nav_home, "Safe To Spend on Home",
-            "Show the Safe to Spend payday card at the top of Home.", mindfulness.feature("home", true),
+        settingsSwitchRow(mindfulGroup, R.drawable.nav_home, "Pace Card on Today",
+            "Show today's daily pace card at the top of Today.", mindfulness.feature("home", true),
             (v, enabled) -> { mindfulness.feature("home", enabled); render(); });
         settingsSwitchRow(mindfulGroup, R.drawable.nav_spending, "Monthly Category Total on Debits",
             "Include adjusted category totals on debit notifications.", mindfulness.feature("totals", true),
@@ -3757,7 +3517,7 @@ public final class MainActivity extends GateActivity {
             "View 30-day device-local alert history.", () -> startActivity(new Intent(this, AlertsActivity.class)));
 
         var privacyGroup = card(content, SURFACE);
-        text(privacyGroup, "Privacy & Security", 16, MINT_INK, true);
+        text(privacyGroup, "Privacy & Security", 16, theme.accentSurface(), true);
         settingsRow(privacyGroup, R.drawable.balance_hide, "Workbench PIN Lock",
             GateActivity.pinEnabled(this) ? "6-digit PIN enabled; widgets and OTPs protected." : "Protect app launch, widgets, and OTP copy with a PIN.",
             this::configureLock);
@@ -3774,7 +3534,7 @@ public final class MainActivity extends GateActivity {
         if (!BuildConfig.FINANCE_ONLY) locationSettings();
 
         var widgetGroup = card(content, SURFACE);
-        text(widgetGroup, "Widgets", 16, MINT_INK, true);
+        text(widgetGroup, "Widgets", 16, theme.accentSurface(), true);
         settingsSwitchRow(widgetGroup, R.drawable.nav_spending, getString(R.string.widget_show_amounts),
             getString(R.string.widget_privacy), SpendingWidget.showAmounts(this, false),
             (view, enabled) -> SpendingWidget.setShowAmounts(this, false, enabled));
@@ -3782,7 +3542,7 @@ public final class MainActivity extends GateActivity {
             "Show credit card due and spend figures on home-screen widgets.", SpendingWidget.showAmounts(this, true),
             (view, enabled) -> SpendingWidget.setShowAmounts(this, true, enabled));
         settingsRow(widgetGroup, R.drawable.nav_home, getString(R.string.payday_label),
-            "Add Safe to Spend combined, UPI, or Card widget.", () -> addSpendingWidget(PaydayWidget.class, R.string.payday_label));
+            "Add Payday Pace combined, UPI, or Card widget.", () -> addSpendingWidget(PaydayWidget.class, R.string.payday_label));
         settingsRow(widgetGroup, R.drawable.nav_spending, getString(R.string.widget_add),
             getString(R.string.widget_description), () -> addSpendingWidget(SpendingWidget.class, R.string.widget_label));
         settingsRow(widgetGroup, R.drawable.nav_spending, getString(R.string.widget_daily_add),
@@ -3795,7 +3555,7 @@ public final class MainActivity extends GateActivity {
             getString(R.string.widget_cc_description), () -> addSpendingWidget(CreditCardWidget.class, R.string.widget_cc_label));
 
         var advancedGroup = card(content, SURFACE);
-        text(advancedGroup, "Advanced", 16, MINT_INK, true);
+        text(advancedGroup, "Advanced", 16, theme.accentSurface(), true);
         if (!BuildConfig.FINANCE_ONLY) {
             settingsRow(advancedGroup, R.drawable.nav_home, "Buy Me a Coffee",
                 "Support independent SMS Workbench development.", this::openCoffee);
@@ -3992,138 +3752,6 @@ public final class MainActivity extends GateActivity {
         return button;
     }
 
-    private void trendChart() {
-        var chart = card(content, SURFACE);
-        text(chart, "Six-month cash flow", 19, INK, true);
-        flowLegend(chart);
-        YearMonth current = YearMonth.now(zone);
-        YearMonth end = month.isBefore(current.minusMonths(5)) ? month : current;
-        var periods = new ArrayList<YearMonth>();
-        var flows = new ArrayList<MonthAnalytics.Flow>();
-        for (int offset = 5; offset >= 0; offset--) {
-            YearMonth period = end.minusMonths(offset);
-            periods.add(period);
-            flows.add(analytics.getOrDefault(period, new MonthAnalytics()).total);
-        }
-        BigDecimal peak = flowPeak(flows);
-        var row = new LinearLayout(this);
-        chart.addView(row);
-        for (int index = 0; index < periods.size(); index++) {
-            YearMonth period = periods.get(index);
-            boolean selected = period.equals(month);
-            var column = flowColumn(row, period.format(MONTH_SHORT), flows.get(index), peak, selected);
-            column.setOnClickListener(view -> {
-                if (!selected) { month = period; render(); }
-            });
-        }
-    }
-
-    private void monthlyCharts(MonthAnalytics selected) {
-        var weekly = card(content, SURFACE);
-        text(weekly, "Cash flow by week", 19, INK, true);
-        flowLegend(weekly);
-        var row = new LinearLayout(this);
-        weekly.addView(row);
-        int days = month.equals(YearMonth.now(zone)) ? LocalDate.now(zone).getDayOfMonth() : month.lengthOfMonth();
-        var shown = Arrays.asList(selected.weeks).subList(0, (days + 6) / 7);
-        BigDecimal peak = flowPeak(shown);
-        for (int index = 0; index < shown.size(); index++) {
-            int start = index * 7 + 1;
-            var flow = shown.get(index);
-            String period = start + "–" + Math.min(days, start + 6);
-            var week = flowColumn(row, period, flow, peak, false);
-            week.setOnClickListener(view -> new AlertDialog.Builder(dialogContext()).setTitle(period + " " + month.format(MONTH_SHORT))
-                .setMessage("Income " + money(flow.income) + "\nExpenses " + money(flow.expenses)
-                    + "\nOther credits " + money(flow.otherCredits()) + "\nRepayments " + money(flow.repayments))
-                .setPositiveButton("Done", null).show());
-        }
-
-        if (!selected.incomingSources.isEmpty()) {
-            var income = card(content, SURFACE);
-            text(income, "Sources of incoming credits", 19, INK, true);
-            rankedRows(selected.incomingSources).forEach(entry ->
-                distributionBar(income, entry.getKey(), money(entry.getValue()),
-                    ratio(entry.getValue(), selected.total.incoming), PINE));
-        }
-
-        var inbox = card(content, SURFACE);
-        text(inbox, "SMS by category", 19, INK, true);
-        text(inbox, selected.messages + " messages analyzed in " + month.format(MONTH_TITLE), 14, MUTED, false);
-        var counts = new ArrayList<>(selected.inboxCounts.entrySet());
-        counts.sort(Map.Entry.<String, Integer>comparingByValue().reversed());
-        counts.forEach(entry -> distributionBar(inbox, entry.getKey(), Integer.toString(entry.getValue()),
-            (double) entry.getValue() / selected.messages, CHART_MUTED));
-    }
-
-    private List<Map.Entry<String, BigDecimal>> rankedRows(Map<String, BigDecimal> values) {
-        var entries = new ArrayList<>(values.entrySet());
-        entries.sort(Map.Entry.<String, BigDecimal>comparingByValue().reversed());
-        return entries;
-    }
-
-    private void distributionBar(LinearLayout chart, String label, String value, double share, int color) {
-        var line = new LinearLayout(this);
-        chart.addView(line);
-        text(line, label, 14, INK, true).setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-        text(line, value, 13, MUTED, false);
-        var bar = new LinearLayout(this);
-        bar.setBackground(shape(PALE, 5));
-        chart.addView(bar, new LinearLayout.LayoutParams(-1, dp(7)));
-        var fill = new View(this);
-        fill.setBackground(shape(color, 5));
-        bar.addView(fill, new LinearLayout.LayoutParams(0, -1, (float) share));
-        if (share < 1) bar.addView(new View(this), new LinearLayout.LayoutParams(0, -1, (float) (1 - share)));
-    }
-
-    private void flowLegend(LinearLayout chart) {
-        text(chart, "● Identified income", 13, theme.income(), true);
-        text(chart, "● Other incoming credits", 13, MUTED, true);
-        if (analytics.values().stream().anyMatch(value -> value.total.repayments.signum() > 0)) {
-            text(chart, "● Repayments", 13, CHART_MUTED, true);
-        }
-        text(chart, "● Cash outflow", 13, EXPENSE_BAR, true);
-    }
-
-    private BigDecimal flowPeak(List<MonthAnalytics.Flow> flows) {
-        BigDecimal peak = BigDecimal.ZERO;
-        for (var flow : flows) peak = peak.max(flow.income).max(flow.otherCredits()).max(flow.repayments).max(flow.expenses);
-        return peak;
-    }
-
-    private LinearLayout flowColumn(LinearLayout row, String caption, MonthAnalytics.Flow flow,
-                                    BigDecimal peak, boolean selected) {
-        var column = column();
-        column.setGravity(Gravity.CENTER_HORIZONTAL);
-        column.setPadding(dp(4), dp(4), dp(4), 0);
-        row.addView(column, new LinearLayout.LayoutParams(0, -2, 1));
-        if (selected) column.setBackground(shape(PALE, 10));
-        var pair = new LinearLayout(this);
-        pair.setGravity(Gravity.BOTTOM);
-        column.addView(pair, new LinearLayout.LayoutParams(-1, dp(92)));
-        addFlowBar(pair, flow.income, peak, theme.income());
-        addFlowBar(pair, flow.otherCredits(), peak, MUTED);
-        if (analytics.values().stream().anyMatch(value -> value.total.repayments.signum() > 0)) {
-            addFlowBar(pair, flow.repayments, peak, CHART_MUTED);
-        }
-        addFlowBar(pair, flow.expenses, peak, EXPENSE_BAR);
-        text(column, caption, 11, INK, selected).setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        String values = caption + ", income " + money(flow.income) + ", other credits " + money(flow.otherCredits())
-            + ", repayments " + money(flow.repayments) + ", cash outflow " + money(flow.expenses);
-        column.setContentDescription(values);
-        column.setFocusable(true);
-        column.setOnLongClickListener(view -> { toast(values); return true; });
-        return column;
-    }
-
-    private void addFlowBar(LinearLayout pair, BigDecimal value, BigDecimal peak, int color) {
-        var bar = new View(this);
-        bar.setBackground(shape(value.signum() == 0 ? PALE : color, 5));
-        int height = Math.max(2, (int) Math.round(86 * ratio(value, peak)));
-        var dimensions = new LinearLayout.LayoutParams(0, dp(height), 1);
-        dimensions.setMargins(dp(1), 0, dp(1), 0);
-        pair.addView(bar, dimensions);
-    }
-
     void expenseForecast() {
         LocalDate today = LocalDate.now(zone);
         var rows = messages;
@@ -4255,94 +3883,6 @@ public final class MainActivity extends GateActivity {
             });
             panel.setNegativeButton("Close",null).show();
         });
-    }
-
-    private void spendingReview() {
-        var items = messages;
-        var period = month;
-        run(() -> SpendingReview.scan(items, period, zone), matches -> {
-            String[] labels = matches.stream().map(m -> m.type() + " · " + DailyLedger.vendor(m.first()) + " · " +
-                money(m.first().transaction().amount) + (daily.get(m.key()).isEmpty() ? "" : " · " + daily.get(m.key()))).toArray(String[]::new);
-            var list = new AlertDialog.Builder(dialogContext()).setTitle("Spending review · " + period.format(MONTH_SHORT));
-            if (matches.isEmpty()) list.setMessage("No matches for this month.");
-            else list.setItems(labels, (dlg,index) -> {
-                var m = matches.get(index);
-                var detail = new AlertDialog.Builder(dialogContext()).setTitle(m.type()).setMessage(m.evidence() + "\n\n" + m.first().body
-                    + (m.first()==m.second() ? "" : "\n\n" + m.second().body));
-                if (!daily.get(m.key()).isEmpty()) detail.setPositiveButton("Undo", (v,w) -> saveDaily(s -> s.with(m.key(),""),this::spendingReview));
-                else {
-                    if (m.type().equals("Category")) detail.setPositiveButton("Choose category",(v,w) -> editCategory(m.first(),this::spendingReview));
-                    else detail.setPositiveButton("Confirm",(v,w) -> saveDaily(s -> s.with(m.key(),"confirmed"),this::spendingReview));
-                    detail.setNeutralButton("Keep separate",(v,w) -> saveDaily(s -> s.with(m.key(),"separate"),this::spendingReview));
-                }
-                detail.setNegativeButton("Close",null).show();
-            });
-            list.setNegativeButton("Close",null).show();
-        });
-    }
-
-    private void menuAction(PopupMenu menu, String label, Runnable action) {
-        menu.getMenu().add(label).setOnMenuItemClickListener(item -> {
-            action.run();
-            return true;
-        });
-    }
-
-    private void categoryChart(SpendingReport report) {
-        var chart = card(content, SURFACE);
-        var heading = new LinearLayout(this);
-        heading.setGravity(Gravity.CENTER_VERTICAL);
-        chart.addView(heading);
-        text(heading, "Spending by category", 19, INK, true)
-            .setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-        var options = inboxIcon(heading, R.drawable.finance_more, "Category chart options", false, () -> {});
-        options.setOnClickListener(anchor -> {
-            var menu = new PopupMenu(dialogContext(), anchor);
-            menuAction(menu, donutView ? "Show category bars" : "Show category donut", () -> { donutView = !donutView; render(); });
-            menu.show();
-        });
-        String largest = report.largestKnownCategory();
-        if (largest != null) text(chart, "Largest identified category: " + daily.displayName(largest), 14, MINT_INK, true);
-        text(chart, "Tap any category, then tap an expense to change its category.", 13, MUTED, false);
-        var unresolved = report.totals.getOrDefault("Other", BigDecimal.ZERO)
-            .add(report.totals.getOrDefault("Payments", BigDecimal.ZERO));
-        distributionBar(chart, "Assigned to spending categories",
-            SpendingReport.percent(report.total.subtract(unresolved), report.total),
-            ratio(report.total.subtract(unresolved), report.total), PINE);
-        if (unresolved.signum() > 0) text(chart, money(unresolved) + " in Other and Payments to review.", 13, MUTED, false);
-        int slice = 0;
-        if (donutView && report.total.signum() > 0 && !report.ranked.isEmpty())
-            chart.addView(new SpendingPie(this, report, name -> categoryExpenses(name, 0), PINE, SURFACE), new LinearLayout.LayoutParams(-1, dp(190)));
-        for (var entry : report.ranked) {
-            String name = entry.getKey();
-            var line = new LinearLayout(this);
-            line.setGravity(Gravity.CENTER_VERTICAL);
-            line.setMinimumHeight(dp(48));
-            line.setBackground(touchShape(SURFACE, 8));
-            line.setOnClickListener(view -> categoryExpenses(name, 0));
-            line.setFocusable(true);
-            chart.addView(line);
-            var swatch = new View(this);
-            swatch.setBackground(shape(SpendingPie.color(PINE, slice++), 5));
-            var dot = new LinearLayout.LayoutParams(dp(10), dp(10));
-            dot.setMarginEnd(dp(8));
-            line.addView(swatch, dot);
-            TextView category = text(line, daily.displayName(name), 14, INK, true);
-            category.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-            double share = ratio(entry.getValue(), report.total);
-            text(line, money(entry.getValue()) + "  ·  " + SpendingReport.percent(entry.getValue(), report.total) + "  ›",
-                13, MUTED, false);
-            text(chart, report.counts.getOrDefault(name, 0) + " TXN", 11, MUTED, false);
-            var spacing = new LinearLayout.LayoutParams(-1, dp(6));
-            spacing.bottomMargin = dp(8);
-            chart.addView(new BreakdownBar(this, share,
-                "Other".equals(name) || "Payments".equals(name) ? EXPENSE_BAR : PINE, PALE), spacing);
-        }
-    }
-
-
-    private void categoryExpenses(String category, int offset) {
-        new CategoryExpensesPanel(this, category, month, zone).open();
     }
 
     private void editCategory(Ledger.Message message) {
@@ -5049,7 +4589,7 @@ public final class MainActivity extends GateActivity {
         setInbox(data);
         if (deferRender) {
             pendingUnderlyingRefresh = true;
-        } else if (!tryUpdateSingleRow(editedMessage)) {
+        } else {
             render();
         }
         toast("Spending category saved.");
@@ -5061,14 +4601,11 @@ public final class MainActivity extends GateActivity {
     }
 
     private String signedMoney(BigDecimal value) {
-        return (value.signum() < 0 ? "−" : value.signum() > 0 ? "+" : "") + money(value.abs());
+        return MoneyFormat.signedCompact(value);
     }
 
     private String money(BigDecimal value) {
-        var format = java.text.NumberFormat.getNumberInstance(new Locale("en", "IN"));
-        format.setMinimumFractionDigits(2);
-        format.setMaximumFractionDigits(2);
-        return "₹" + format.format(value);
+        return MoneyFormat.compact(value);
     }
 
     private void backup() {
@@ -5216,7 +4753,7 @@ public final class MainActivity extends GateActivity {
     }
 
     private boolean liveFinancePage() {
-        return messagePage() || Arrays.asList("Home", "Transactions", "Daily", "Accounts", "Analytics", "Spending").contains(page);
+        return messagePage() || Arrays.asList("Home", "Today", "Transactions", "Activity", "Daily", "Accounts", "Plan", "Analytics", "Spending", "Insights").contains(page);
     }
 
     private void scheduleRecentSms() {
@@ -5373,7 +4910,7 @@ public final class MainActivity extends GateActivity {
                     runOnUiThread(() -> {
                         importProcessed = processed;
                         importTotal = total;
-                        if (!isDestroyed() && "Home".equals(page)) render();
+                        if (!isDestroyed() && ("Home".equals(page) || "Today".equals(page))) render();
                     });
                 }
                 @Override public boolean isPaused() { return importPaused; }
@@ -5427,15 +4964,17 @@ public final class MainActivity extends GateActivity {
                 ? financialMessagesCache
                 : ParsedSmsIndex.filterFinancial(items);
             this.financial = financialItems;
+            long nowMs = System.currentTimeMillis();
+            var rules = store != null && !demo ? store.allPayeeRules() : PayeeRule.fromDaily(nextDaily);
+            var spending = SpendingLedger.build(financialItems, nextDaily, adjusted, rules, null, null, true, zone, nowMs);
             this.totals = new TreeMap<>();
-            for (var m : financialItems) {
-                var parts = nextDaily.allocations(adjusted, m);
-                if (parts.isEmpty()) continue;
-                var period = YearMonth.from(Instant.ofEpochMilli(m.date).atZone(zone));
+            for (var r : spending.allRows()) {
+                if (!r.countsAsSpend(nowMs)) continue;
+                var period = YearMonth.from(Instant.ofEpochMilli(r.message().date).atZone(zone));
                 var buckets = totals.computeIfAbsent(period, k -> new HashMap<>());
-                parts.forEach((k, v) -> buckets.merge(k, v, BigDecimal::add));
+                r.categoryPaise().forEach((k, paise) -> buckets.merge(k, CategorySplit.rupees(paise), BigDecimal::add));
             }
-            this.analytics = MainActivity.this.analytics;
+            this.analytics = MonthAnalytics.index(financialItems, zone, adjusted, nextDaily);
             this.balances = cardPayLinksChanged(MainActivity.this.daily, nextDaily)
                 ? BankBalances.history(financialItems, zone, nextDaily)
                 : MainActivity.this.bankBalances;
@@ -5501,22 +5040,10 @@ public final class MainActivity extends GateActivity {
             done.run();
             if (deferRender) {
                 pendingUnderlyingRefresh = true;
-            } else if (!tryUpdateSingleRow(editedMessage)) {
+            } else {
                 render();
             }
         });
-    }
-
-    private boolean tryUpdateSingleRow(Ledger.Message editedMessage) {
-        if (editedMessage == null) return false;
-        var ref = dailyRowCategoryViews.get(editedMessage.fingerprint());
-        if (ref == null || ref.movement().message() != editedMessage) return false;
-        ref.categoryView().setText(movementCategory(ref.movement()));
-        if (dailySummaryTotalView != null) {
-            var data = analytics.getOrDefault(month, new MonthAnalytics());
-            dailySummaryTotalView.setText(money(data.total.expenses));
-        }
-        return true;
     }
 
     void flushPendingRefresh() {
@@ -5995,7 +5522,7 @@ public final class MainActivity extends GateActivity {
     }
 
     private GradientDrawable outlinedSurface() {
-        var surface = shape(SURFACE, 16);
+        var surface = shape(SURFACE, ThemeTokens.CARD_RADIUS);
         surface.setStroke(dp(1), OUTLINE);
         return surface;
     }
@@ -6038,14 +5565,14 @@ public final class MainActivity extends GateActivity {
     }
 
     private void styleControl(Button button, boolean selected, String style) {
-        int background = selected ? PINE : PALE;
-        int foreground = selected ? (SURFACE == Color.WHITE ? Color.WHITE : 0xFF17382E) : MINT_INK;
+        int background = selected ? theme.accentSurface() : theme.chip();
+        int foreground = selected ? theme.textOnAccent() : theme.ink();
         if (style.equals("mint")) { background = MINT; foreground = MINT_INK; }
-        if (style.equals("month")) { background = 0xFF245348; foreground = Color.WHITE; }
+        if (style.equals("month")) { background = theme.surfaceRaised(); foreground = theme.ink(); }
         if (style.equals("nav")) { background = selected ? MINT : SURFACE; foreground = MINT_INK; }
-        button.setBackground(touchShape(background, style.equals("chip") ? 24 : 12));
+        button.setBackground(touchShape(background, style.equals("chip") ? ThemeTokens.CHIP_RADIUS : 16));
         button.setTextColor(new ColorStateList(new int[][]{new int[]{-android.R.attr.state_enabled}, new int[]{}},
-            new int[]{style.equals("month") ? 0xFF94B7A8 : MUTED, foreground}));
+            new int[]{MUTED, foreground}));
     }
 
     private EditText secret(String hint) {

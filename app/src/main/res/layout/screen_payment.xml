@@ -1,0 +1,342 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingBottom="24dp">
+
+    <!-- Undo Bar Slot -->
+    <LinearLayout
+        android:id="@+id/payment_undo_slot"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:layout_marginBottom="10dp"
+        android:visibility="gone" />
+
+    <!-- Hero Summary Card -->
+    <app.smsworkbench.WorkbenchCardView
+        android:id="@+id/payment_hero_card"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="14dp">
+
+        <app.smsworkbench.SectionLabelView
+            android:id="@+id/payment_hero_kicker"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            android:id="@+id/payment_hero_party"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:textSize="20sp"
+            android:textStyle="bold"
+            android:textColor="?attr/wbText" />
+
+        <app.smsworkbench.MoneyTextView
+            android:id="@+id/payment_hero_amount"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:gravity="start"
+            android:textSize="34sp"
+            android:textStyle="bold"
+            android:textColor="?attr/wbText" />
+
+        <TextView
+            android:id="@+id/payment_hero_meta"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:textSize="13sp"
+            android:textColor="?attr/wbTextMuted" />
+    </app.smsworkbench.WorkbenchCardView>
+
+    <!-- What Was This? Section -->
+    <app.smsworkbench.SectionLabelView
+        android:id="@+id/payment_flow_label"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="What Was This?"
+        android:layout_marginBottom="8dp" />
+
+    <LinearLayout
+        android:id="@+id/payment_flow_row"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:layout_marginBottom="8dp" />
+
+    <TextView
+        android:id="@+id/payment_transfer_hint"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="12dp"
+        android:textSize="13sp"
+        android:visibility="gone" />
+
+    <app.smsworkbench.WorkbenchCardView
+        android:id="@+id/payment_not_me_card"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="14dp"
+        android:visibility="gone" />
+
+    <!-- Category Section -->
+    <LinearLayout
+        android:id="@+id/payment_category_section"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:layout_marginBottom="14dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginBottom="8dp">
+
+            <app.smsworkbench.SectionLabelView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Category" />
+
+            <TextView
+                android:id="@+id/payment_category_now"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textSize="13sp"
+                android:textColor="?attr/wbTextMuted" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/payment_category_grid"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+    </LinearLayout>
+
+    <!-- Note or Trip Tag Card -->
+    <app.smsworkbench.WorkbenchCardView
+        android:id="@+id/payment_note_card"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="12dp"
+        android:minHeight="52dp"
+        android:focusable="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <ImageView
+                android:id="@+id/payment_note_icon"
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:layout_marginEnd="12dp"
+                android:src="@drawable/ic_edit_note"
+                android:contentDescription="@null" />
+
+            <TextView
+                android:id="@+id/payment_note_text"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:textSize="15sp"
+                android:textColor="?attr/wbTextMuted" />
+        </LinearLayout>
+    </app.smsworkbench.WorkbenchCardView>
+
+    <!-- Remember for Payee Switch Card -->
+    <app.smsworkbench.WorkbenchCardView
+        android:id="@+id/payment_remember_card"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="12dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:paddingEnd="12dp">
+
+                <TextView
+                    android:id="@+id/payment_remember_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textSize="15sp"
+                    android:textStyle="bold"
+                    android:textColor="?attr/wbText" />
+
+                <TextView
+                    android:id="@+id/payment_remember_sub"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:textSize="13sp"
+                    android:textColor="?attr/wbTextMuted" />
+            </LinearLayout>
+
+            <Switch
+                android:id="@+id/payment_remember_switch"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minWidth="48dp"
+                android:minHeight="48dp" />
+        </LinearLayout>
+    </app.smsworkbench.WorkbenchCardView>
+
+    <!-- Two-Column Splits Row -->
+    <LinearLayout
+        android:id="@+id/payment_splits_row"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:layout_marginBottom="12dp"
+        android:visibility="gone">
+
+        <app.smsworkbench.WorkbenchCardView
+            android:id="@+id/payment_split_category_card"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginEnd="6dp"
+            android:minHeight="68dp"
+            android:focusable="true">
+
+            <ImageView
+                android:id="@+id/payment_split_category_icon"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:src="@drawable/nav_plan"
+                android:contentDescription="@null" />
+
+            <TextView
+                android:id="@+id/payment_split_category_label"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Split by Category"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:textColor="?attr/wbText" />
+        </app.smsworkbench.WorkbenchCardView>
+
+        <app.smsworkbench.WorkbenchCardView
+            android:id="@+id/payment_split_people_card"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="6dp"
+            android:minHeight="68dp"
+            android:focusable="true">
+
+            <ImageView
+                android:id="@+id/payment_split_people_icon"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:src="@drawable/trip_people"
+                android:contentDescription="@null" />
+
+            <TextView
+                android:id="@+id/payment_split_people_label"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Split With People"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:textColor="?attr/wbText" />
+        </app.smsworkbench.WorkbenchCardView>
+    </LinearLayout>
+
+    <!-- Location Card (Optional) -->
+    <app.smsworkbench.WorkbenchCardView
+        android:id="@+id/payment_location_card"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="12dp"
+        android:visibility="gone" />
+
+    <!-- Collapsible Original SMS Card -->
+    <app.smsworkbench.WorkbenchCardView
+        android:id="@+id/payment_sms_card"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="14dp"
+        android:focusable="true">
+
+        <LinearLayout
+            android:id="@+id/payment_sms_header"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <TextView
+                android:id="@+id/payment_sms_title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:textSize="14sp"
+                android:textColor="?attr/wbText" />
+
+            <ImageView
+                android:id="@+id/payment_sms_chev"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:src="@drawable/ic_chevron_down"
+                android:contentDescription="Expand Original SMS" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/payment_sms_body_container"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingTop="8dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/payment_sms_body"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textIsSelectable="true"
+                android:lineSpacingExtra="4dp"
+                android:textSize="14sp"
+                android:textColor="?attr/wbText" />
+
+            <LinearLayout
+                android:id="@+id/payment_sms_actions"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:paddingTop="8dp" />
+        </LinearLayout>
+    </app.smsworkbench.WorkbenchCardView>
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:text="Changes Save Automatically"
+        android:textSize="12sp"
+        android:textColor="?attr/wbTextMuted" />
+
+</LinearLayout>

@@ -19,6 +19,8 @@ final class FinancialProjection {
     final List<Ledger.Message> financial;
     private final ZoneId zone;
 
+    final SpendingLedger spending;
+
     FinancialProjection(Archive.State state, FinanceAdjustments adjusted, DailyLedger finance,
             WorkbenchStore store, boolean demo, ZoneId zone) {
         this.zone = zone;
@@ -35,22 +37,33 @@ final class FinancialProjection {
             : ParsedSmsIndex.filterFinancial(items);
         this.financial = financialItems;
         long t1 = System.nanoTime();
+        long nowMs = System.currentTimeMillis();
+        var payeeRules = canQueryStore ? store.allPayeeRules() : PayeeRule.fromDaily(finance);
+        this.spending = SpendingLedger.build(financialItems, finance, adjusted, payeeRules, null, null, true, zone, nowMs);
         this.totals = new TreeMap<>();
-        for (var m : financialItems) {
-            var parts = finance.allocations(adjusted,m);
-            if (parts.isEmpty()) continue;
-            var period = YearMonth.from(Instant.ofEpochMilli(m.date).atZone(zone));
-            var buckets = totals.computeIfAbsent(period,k -> new HashMap<>());
-            parts.forEach((k,v) -> buckets.merge(k,v,BigDecimal::add));
+        if (canQueryStore && store.hasTransactionIndex()) {
+            var months = new LinkedHashSet<YearMonth>();
+            for (var m : financialItems) months.add(YearMonth.from(Instant.ofEpochMilli(m.date).atZone(zone)));
+            for (var ym : months) {
+                var catMap = store.spendCategoryTotals(ym, zone);
+                if (!catMap.isEmpty()) totals.put(ym, catMap);
+            }
+        } else {
+            for (var r : spending.allRows()) {
+                if (!r.countsAsSpend(nowMs)) continue;
+                var period = YearMonth.from(Instant.ofEpochMilli(r.message().date).atZone(zone));
+                var buckets = totals.computeIfAbsent(period, k -> new HashMap<>());
+                r.categoryPaise().forEach((k, p) -> buckets.merge(k, CategorySplit.rupees(p), BigDecimal::add));
+            }
         }
         long t2 = System.nanoTime();
-        this.analytics = MonthAnalytics.index(financialItems, zone, adjusted);
+        this.analytics = MonthAnalytics.index(financialItems, zone, adjusted, finance);
         long t3 = System.nanoTime();
         this.balances = BankBalances.history(financialItems, zone, finance);
         long t4 = System.nanoTime();
-        this.plan = PaydayPlan.today(finance,financialItems,adjusted,LocalDate.now(zone),zone,balances);
+        this.plan = PaydayPlan.today(finance, financialItems, adjusted, LocalDate.now(zone), zone, balances);
         long t5 = System.nanoTime();
-        this.cards = CardAccounts.index(financialItems, zone, adjusted);
+        this.cards = CardAccounts.index(financialItems, zone, adjusted, finance);
         this.derived = canQueryStore
             ? store.derivedFinancialRows(financialItems, finance, adjusted, zone)
             : parseDerived(financialItems, finance, adjusted);

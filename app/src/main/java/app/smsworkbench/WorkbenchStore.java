@@ -5,7 +5,7 @@ import android.util.AtomicFile;
 import java.io.*;
 import java.util.*;
 
-final class WorkbenchStore {
+final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
     private static final Object LOCK = new Object();
     // All store instances serialize writes under LOCK. A successful write invalidates other snapshots.
     private static volatile long generation;
@@ -79,6 +79,13 @@ final class WorkbenchStore {
         e.balancePaise = r.balancePaise();
         e.balanceDailyReport = r.balanceDailyReport();
         e.creditCard = r.creditCard();
+        e.flowType = r.flowType();
+        e.flowTypeSource = r.flowTypeSource();
+        e.pairedTransactionId = r.pairedTransactionId();
+        e.effectiveSpendPaise = r.effectiveSpendPaise();
+        e.heldUntil = r.heldUntil();
+        e.note = r.note();
+        e.tripTag = r.tripTag();
         return e;
     }
 
@@ -159,15 +166,24 @@ final class WorkbenchStore {
         boolean autoEnabled = autoCategorizeEnabled();
         int rulesVer = ParsedSmsIndex.rulesVersion(daily, adjusted, autoEnabled);
         var dictionary = dictionary();
+        long nowMs = System.currentTimeMillis();
         synchronized (LOCK) {
             db.runInTransaction(() -> {
                 var userRows = new HashMap<String, WorkbenchDatabase.TransactionRow>();
                 for (var u : db.parts().userCategorizedRows()) userRows.put(u.fingerprint, u);
+                var userFlows = loadPersistedUserFlowsLocked();
+                var dbRules = loadPayeeRulesLocked();
+                var ledger = SpendingLedger.build(messages, daily, adjusted, dbRules, userFlows, dictionary, autoEnabled, zone, nowMs);
+                syncPayeeRulesToRoomLocked(daily, dbRules);
+
                 db.parts().clearTransactions();
+                db.spending().clearAllocations();
                 var batch = new ArrayList<WorkbenchDatabase.TransactionRow>(250);
+                var allocBatch = new ArrayList<WorkbenchDatabase.TransactionAllocationRow>(250);
                 for (var m : messages) {
+                    var resolved = ledger.rowFor(m.fingerprint());
                     var entity = toEntity(ParsedSmsIndex.parse(m, daily, adjusted, zone,
-                        ParsedSmsIndex.PARSER_VERSION, rulesVer, dictionary, autoEnabled));
+                        ParsedSmsIndex.PARSER_VERSION, rulesVer, dictionary, autoEnabled, resolved));
                     var preserved = userRows.get(entity.fingerprint);
                     if (preserved != null && preserved.category != null && !preserved.category.isEmpty()) {
                         entity.category = preserved.category;
@@ -175,17 +191,242 @@ final class WorkbenchStore {
                         entity.confidence = AutoCategorizer.CONF_HIGH;
                     }
                     batch.add(entity);
+                    if (resolved != null && resolved.flowType() == FlowType.SPEND && resolved.effectiveSpendPaise() > 0L) {
+                        addAllocationRows(allocBatch, resolved);
+                    }
                     if (batch.size() >= 250) {
                         db.parts().saveTransactions(batch);
                         batch.clear();
                     }
+                    if (allocBatch.size() >= 250) {
+                        db.spending().saveAllocations(allocBatch);
+                        allocBatch.clear();
+                    }
                 }
                 if (!batch.isEmpty()) db.parts().saveTransactions(batch);
+                if (!allocBatch.isEmpty()) db.spending().saveAllocations(allocBatch);
                 return null;
             });
             pageCache.clear();
         }
         return messages.size();
+    }
+
+    private Map<String, SpendingLedger.WorkbenchStoreFlowOverride> loadPersistedUserFlowsLocked() {
+        var map = new HashMap<String, SpendingLedger.WorkbenchStoreFlowOverride>();
+        for (var u : db.spending().userFlowRows()) {
+            FlowType ft = FlowType.fromStored(u.flowType, null);
+            if (ft != null) {
+                map.put(u.fingerprint, new SpendingLedger.WorkbenchStoreFlowOverride(ft, FlowTypeSource.USER, u.pairedTransactionId));
+            }
+        }
+        return map;
+    }
+
+    private Map<String, PayeeRule> loadPayeeRulesLocked() {
+        var map = new LinkedHashMap<String, PayeeRule>();
+        for (var r : db.spending().allPayeeRules()) {
+            FlowType ft = FlowType.fromStored(r.flowType, null);
+            if (ft != null) map.put(r.payeeKey, new PayeeRule(r.payeeKey, ft, r.category, r.createdAt));
+        }
+        return map;
+    }
+
+    private void syncPayeeRulesToRoomLocked(DailyLedger daily, Map<String, PayeeRule> existingRoomRules) {
+        if (daily == null) return;
+        var dailyRules = PayeeRule.fromDaily(daily);
+        for (var rule : dailyRules.values()) {
+            var old = existingRoomRules.get(rule.payeeKey());
+            if (old == null || old.flowType() != rule.flowType() || !Objects.equals(old.category(), rule.category())) {
+                var row = new WorkbenchDatabase.PayeeRuleRow();
+                row.payeeKey = rule.payeeKey();
+                row.flowType = rule.flowType().name();
+                row.category = rule.category();
+                row.createdAt = rule.createdAt();
+                db.spending().upsertPayeeRule(row);
+            }
+        }
+    }
+
+    private static void addAllocationRows(List<WorkbenchDatabase.TransactionAllocationRow> out, SpendingLedger.ResolvedRow resolved) {
+        for (var e : resolved.categoryPaise().entrySet()) {
+            if (e.getValue() <= 0L) continue;
+            var ar = new WorkbenchDatabase.TransactionAllocationRow();
+            ar.fingerprint = resolved.message().fingerprint();
+            ar.category = e.getKey();
+            ar.amountPaise = e.getValue();
+            ar.timestamp = resolved.message().date;
+            ar.flowType = resolved.flowType().name();
+            ar.heldUntil = resolved.heldUntilMs();
+            out.add(ar);
+        }
+    }
+
+    // ---- Canonical SpendingDao Queries (single SQL source of truth) ----
+
+    @Override public long spendTotalBetween(long startMs, long endMs) {
+        return db.spending().sumSpendBetween(startMs, endMs, System.currentTimeMillis());
+    }
+
+    int spendCountBetween(long startMs, long endMs) {
+        return db.spending().countSpendBetween(startMs, endMs, System.currentTimeMillis());
+    }
+
+    Map<String, java.math.BigDecimal> spendCategoryTotals(java.time.YearMonth month, java.time.ZoneId zone) {
+        long start = month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
+        long end = month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
+        return spendCategoryTotalsBetween(start, end);
+    }
+
+    @Override public Map<String, java.math.BigDecimal> spendCategoryTotalsBetween(long startMs, long endMs) {
+        var out = new java.util.TreeMap<String, java.math.BigDecimal>();
+        for (var row : db.spending().categorySumsBetween(startMs, endMs, System.currentTimeMillis())) {
+            out.put(row.category, CategorySplit.rupees(row.totalPaise));
+        }
+        return out;
+    }
+
+    List<WorkbenchDatabase.MerchantSum> spendTopMerchants(long startMs, long endMs, int limit) {
+        return db.spending().topMerchantsBetween(startMs, endMs, System.currentTimeMillis(), limit);
+    }
+
+    long spendMerchantTotal(String merchant, long startMs, long endMs) {
+        return db.spending().merchantTotalBetween(merchant, startMs, endMs, System.currentTimeMillis());
+    }
+
+    DailyWidgetTotals spendDailyMethodTotals(java.time.LocalDate day, java.time.ZoneId zone) {
+        long start = day.atStartOfDay(zone).toInstant().toEpochMilli();
+        long end = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli();
+        var card = java.math.BigDecimal.ZERO;
+        var upi = java.math.BigDecimal.ZERO;
+        for (var row : db.spending().methodSumsBetween(start, end, System.currentTimeMillis())) {
+            var amt = CategorySplit.rupees(row.totalPaise);
+            if (row.creditCard || Trip.Method.CARD.name().equals(row.method)) card = card.add(amt);
+            else if (Trip.Method.UPI.name().equals(row.method)) upi = upi.add(amt);
+        }
+        return new DailyWidgetTotals(card, upi);
+    }
+
+    Set<java.time.LocalDate> spendDaysBetween(long startMs, long endMs, java.time.ZoneId zone) {
+        var days = new HashSet<java.time.LocalDate>();
+        for (long ts : db.spending().spendTimestampsBetween(startMs, endMs, System.currentTimeMillis())) {
+            days.add(java.time.Instant.ofEpochMilli(ts).atZone(zone).toLocalDate());
+        }
+        return days;
+    }
+
+    Map<String, PayeeRule> allPayeeRules() {
+        synchronized (LOCK) {
+            return loadPayeeRulesLocked();
+        }
+    }
+
+    void savePayeeRule(PayeeRule rule) {
+        if (rule == null || rule.payeeKey().isEmpty() || rule.flowType() == FlowType.NOT_ME) return;
+        synchronized (LOCK) {
+            var row = new WorkbenchDatabase.PayeeRuleRow();
+            row.payeeKey = rule.payeeKey();
+            row.flowType = rule.flowType().name();
+            row.category = rule.category();
+            row.createdAt = rule.createdAt();
+            db.spending().upsertPayeeRule(row);
+        }
+    }
+
+    void deletePayeeRule(String payeeKey) {
+        if (payeeKey == null || payeeKey.isEmpty()) return;
+        synchronized (LOCK) {
+            db.spending().deletePayeeRule(PayeeRule.normalizeKey(payeeKey));
+        }
+    }
+
+    record FlowUndoSnapshot(DailyLedger previousDaily, List<PayeeRule> previousRules, List<WorkbenchDatabase.TransactionRow> previousUserFlowRows) {}
+
+    DailyLedger applyFlowChange(
+            List<Ledger.Message> targetMessages,
+            FlowType newFlow,
+            String pairedFingerprint,
+            PayeeRule optionalRule,
+            java.time.ZoneId zone
+    ) throws Exception {
+        synchronized (LOCK) {
+            byte[] raw = db.get("daily");
+            DailyLedger current = raw == null ? DailyLedger.EMPTY : DailyLedger.decode(raw);
+            DailyLedger next = current;
+            long now = System.currentTimeMillis();
+            for (var m : targetMessages) {
+                String fp = m.fingerprint();
+                next = next.with("flow:" + fp, newFlow.name())
+                    .with("flowsrc:" + fp, FlowTypeSource.USER.name())
+                    .with("flowdismiss:" + fp, newFlow == FlowType.SPEND ? "1" : "");
+                if (pairedFingerprint != null && !pairedFingerprint.isEmpty() && targetMessages.size() == 1) {
+                    next = next.with("flowpair:" + fp, pairedFingerprint)
+                        .with("flow:" + pairedFingerprint, FlowType.TRANSFER.name())
+                        .with("flowsrc:" + pairedFingerprint, FlowTypeSource.USER.name())
+                        .with("flowpair:" + pairedFingerprint, fp);
+                } else if (newFlow != FlowType.TRANSFER) {
+                    String oldPair = next.get("flowpair:" + fp);
+                    next = next.with("flowpair:" + fp, "");
+                    if (!oldPair.isEmpty()) {
+                        next = next.with("flowpair:" + oldPair, "")
+                            .with("flow:" + oldPair, "")
+                            .with("flowsrc:" + oldPair, "");
+                    }
+                }
+            }
+            if (optionalRule != null && newFlow != FlowType.NOT_ME && !optionalRule.payeeKey().isEmpty()) {
+                next = PayeeRule.writeToDaily(next, optionalRule);
+            }
+            final DailyLedger finalDaily = next;
+            db.runInTransaction(() -> {
+                db.put("daily", finalDaily.encode());
+                db.put("summary/dirty", new byte[]{1});
+                db.put("summary/all", new byte[]{1});
+                if (optionalRule != null && newFlow != FlowType.NOT_ME && !optionalRule.payeeKey().isEmpty()) {
+                    var row = new WorkbenchDatabase.PayeeRuleRow();
+                    row.payeeKey = optionalRule.payeeKey();
+                    row.flowType = optionalRule.flowType().name();
+                    row.category = optionalRule.category();
+                    row.createdAt = optionalRule.createdAt() > 0 ? optionalRule.createdAt() : now;
+                    db.spending().upsertPayeeRule(row);
+                }
+                return null;
+            });
+            if (cached != null) cached = new WorkbenchData(cached.inbox(), cached.trips(), finalDaily);
+            var full = cached != null ? cached : readLocked();
+            rebuildParsedIndex(full.inbox().messages(), finalDaily, full.adjustments(), zone);
+            bumpRevisions(false);
+            SpendingWidget.refresh(context);
+            return finalDaily;
+        }
+    }
+
+    DailyLedger restoreDailyAndSync(DailyLedger previousDaily, List<PayeeRule> previousRules, java.time.ZoneId zone) throws Exception {
+        synchronized (LOCK) {
+            db.runInTransaction(() -> {
+                db.put("daily", previousDaily.encode());
+                db.put("summary/dirty", new byte[]{1});
+                db.put("summary/all", new byte[]{1});
+                db.spending().clearPayeeRules();
+                if (previousRules != null) {
+                    for (var r : previousRules) {
+                        var row = new WorkbenchDatabase.PayeeRuleRow();
+                        row.payeeKey = r.payeeKey();
+                        row.flowType = r.flowType().name();
+                        row.category = r.category();
+                        row.createdAt = r.createdAt();
+                        db.spending().upsertPayeeRule(row);
+                    }
+                }
+                return null;
+            });
+            if (cached != null) cached = new WorkbenchData(cached.inbox(), cached.trips(), previousDaily);
+            var full = cached != null ? cached : readLocked();
+            rebuildParsedIndex(full.inbox().messages(), previousDaily, full.adjustments(), zone);
+            bumpRevisions(false);
+            SpendingWidget.refresh(context);
+            return previousDaily;
+        }
     }
 
     List<Ledger.Message> financialMessages(List<Ledger.Message> allMessages, DailyLedger daily, FinanceAdjustments adjusted, java.time.ZoneId zone) {
@@ -209,7 +450,8 @@ final class WorkbenchStore {
                 int kind = "DEBIT".equals(e.direction) ? 1 : "CREDIT".equals(e.direction) ? 2 : "REFUND".equals(e.direction) ? 3 : "TRANSFER".equals(e.direction) ? 4 : "BILL".equals(e.direction) ? 5 : 0;
                 out.add(new ParsedSmsIndex.Row(e.fingerprint, e.timestamp, 1, e.isFinancial, e.parserVersion, e.rulesVersion,
                     kind, e.amount, e.method, e.bank, e.accountSuffix, e.creditCard, e.category, e.merchant, e.balancePaise, e.balanceDailyReport,
-                    e.categorySource, e.confidence, e.merchantDisplay));
+                    e.categorySource, e.confidence, e.merchantDisplay,
+                    e.flowType, e.flowTypeSource, e.pairedTransactionId, e.effectiveSpendPaise, e.heldUntil, e.note, e.tripTag));
                 if (e.merchantDisplay != null) displayByFp.put(e.fingerprint, e.merchantDisplay);
             }
             if (!displayByFp.isEmpty()) {
@@ -276,7 +518,7 @@ final class WorkbenchStore {
         }
     }
 
-    boolean hasTransactionIndex() {
+    @Override public boolean hasTransactionIndex() {
         return db.parts().transactionCount() > 0;
     }
 
@@ -662,9 +904,13 @@ final class WorkbenchStore {
                 db.put("daily", next.encode());
                 db.put("summary/dirty", new byte[]{1});
                 db.put("summary/all", new byte[]{1});
+                syncPayeeRulesToRoomLocked(next, loadPayeeRulesLocked());
                 return next;
             });
-            if (cached != null) cached = new WorkbenchData(cached.inbox(), cached.trips(), next);
+            if (cached != null) {
+                cached = new WorkbenchData(cached.inbox(), cached.trips(), next);
+                rebuildParsedIndex(cached.inbox().messages(), next, cached.adjustments(), java.time.ZoneId.systemDefault());
+            }
             bumpRevisions(false);
             return next;
         }
@@ -736,6 +982,7 @@ final class WorkbenchStore {
         for (String id : prior.keySet()) {
             db.parts().remove("sms:" + id);
             db.parts().deleteTransaction(id);
+            db.spending().deleteAllocationsFor(id);
         }
         boolean autoEnabled = autoCategorizeEnabled();
         var dictionary = dictionary();
@@ -744,23 +991,63 @@ final class WorkbenchStore {
         int rulesVer = ParsedSmsIndex.rulesVersion(curDaily, curAdj, autoEnabled);
         var userRows = new HashMap<String, WorkbenchDatabase.TransactionRow>();
         for (var u : db.parts().userCategorizedRows()) userRows.put(u.fingerprint, u);
+        var userFlows = loadPersistedUserFlowsLocked();
+        var dbRules = loadPayeeRulesLocked();
+        var zone = java.time.ZoneId.systemDefault();
+        var ledger = SpendingLedger.build(next.messages(), curDaily, curAdj, dbRules, userFlows, dictionary, autoEnabled, zone, System.currentTimeMillis());
+        var changedIds = new HashSet<String>(changed.size() * 2 + 1);
+        for (var m : changed) changedIds.add(m.fingerprint());
+        var extraIds = new HashSet<String>();
+        for (var hold : ledger.suggestions().values()) {
+            String dFp = hold.debit().fingerprint();
+            String cFp = hold.credit() == null ? "" : hold.credit().fingerprint();
+            if (changedIds.contains(dFp) || (!cFp.isEmpty() && changedIds.contains(cFp))) {
+                extraIds.add(dFp);
+                if (!cFp.isEmpty()) extraIds.add(cFp);
+            }
+        }
+        var toUpdate = new ArrayList<Ledger.Message>(changed);
+        if (!extraIds.isEmpty()) {
+            for (var m : next.messages()) {
+                String fp = m.fingerprint();
+                if (extraIds.contains(fp) && !changedIds.contains(fp)) toUpdate.add(m);
+            }
+        }
         var parsedBatch = new ArrayList<WorkbenchDatabase.TransactionRow>();
-        for (var m : changed) {
+        var allocBatch = new ArrayList<WorkbenchDatabase.TransactionAllocationRow>();
+        for (var m : toUpdate) {
+            db.spending().deleteAllocationsFor(m.fingerprint());
+            var resolved = ledger.rowFor(m.fingerprint());
             var entity = toEntity(ParsedSmsIndex.parse(m, curDaily, curAdj,
-                java.time.ZoneId.systemDefault(), ParsedSmsIndex.PARSER_VERSION, rulesVer, dictionary, autoEnabled));
+                zone, ParsedSmsIndex.PARSER_VERSION, rulesVer, dictionary, autoEnabled, resolved));
             var preserved = userRows.get(entity.fingerprint);
             if (preserved != null && preserved.category != null && !preserved.category.isEmpty()) {
                 entity.category = preserved.category;
                 entity.categorySource = AutoCategorizer.SOURCE_USER;
                 entity.confidence = AutoCategorizer.CONF_HIGH;
             }
+            var preservedFlow = userFlows.get(entity.fingerprint);
+            if (preservedFlow != null && preservedFlow.flowTypeSource() == FlowTypeSource.USER) {
+                entity.flowType = preservedFlow.flowType().name();
+                entity.flowTypeSource = FlowTypeSource.USER.name();
+                entity.pairedTransactionId = preservedFlow.pairedTransactionId();
+                if (preservedFlow.flowType() != FlowType.SPEND) entity.effectiveSpendPaise = 0L;
+            }
             parsedBatch.add(entity);
+            if (resolved != null && resolved.flowType() == FlowType.SPEND && resolved.effectiveSpendPaise() > 0L) {
+                addAllocationRows(allocBatch, resolved);
+            }
             if (parsedBatch.size() >= 250) {
                 db.parts().saveTransactions(parsedBatch);
                 parsedBatch.clear();
             }
+            if (allocBatch.size() >= 250) {
+                db.spending().saveAllocations(allocBatch);
+                allocBatch.clear();
+            }
         }
         if (!parsedBatch.isEmpty()) db.parts().saveTransactions(parsedBatch);
+        if (!allocBatch.isEmpty()) db.spending().saveAllocations(allocBatch);
         db.put("sms-index", bytes.toByteArray());
         if (old == null || !old.deleted().equals(next.deleted()))
             db.put("sms-deleted", Archive.encode(new Archive.State(Collections.emptyList(),next.deleted())));
@@ -903,8 +1190,12 @@ final class WorkbenchStore {
     private void writeSections(WorkbenchData previous, WorkbenchData data) throws Exception {
         if (previous == null || previous.inbox() != data.inbox())
             writeInboxRows(previous == null ? null : previous.inbox(), data.inbox());
-        if (previous == null || previous.daily() != data.daily())
+        if (previous == null || previous.daily() != data.daily()) {
             db.put("daily", data.daily().encode());
+            if (previous != null && previous.inbox() == data.inbox()) {
+                syncPayeeRulesToRoomLocked(data.daily(), loadPayeeRulesLocked());
+            }
+        }
         var old = new LinkedHashMap<String, Trip>();
         if (previous != null) previous.trips().forEach(trip -> old.put(trip.id(), trip));
         var oldOrder = new ArrayList<>(old.keySet());
@@ -953,6 +1244,9 @@ final class WorkbenchStore {
             if (providerId != null) saveProviderId(providerId);
             return next;
         });
+        if (previous != null && previous.daily() != next.daily() && previous.inbox() == next.inbox()) {
+            rebuildParsedIndex(next.inbox().messages(), next.daily(), next.adjustments(), java.time.ZoneId.systemDefault());
+        }
         bumpRevisions(previous.inbox() != data.inbox());
         cached = data;
         pageCache.clear();

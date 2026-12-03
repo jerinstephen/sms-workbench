@@ -33,10 +33,21 @@ final class HomeSummaryController {
             else {
                 totals = partial ? new TreeMap<>(saved.totals()) : new TreeMap<>();
                 if (partial) changedMonths.forEach(totals::remove);
+                var touchedMonths = new LinkedHashSet<YearMonth>();
                 for (var message : affected) {
-                    var period = YearMonth.from(Instant.ofEpochMilli(message.date).atZone(zone));
-                    var bucket = totals.computeIfAbsent(period, key -> new HashMap<>());
-                    journal.allocations(adjusted, message).forEach((key, value) -> bucket.merge(key, value, BigDecimal::add));
+                    touchedMonths.add(YearMonth.from(Instant.ofEpochMilli(message.date).atZone(zone)));
+                }
+                if (store.hasTransactionIndex()) {
+                    for (var ym : touchedMonths) {
+                        var catMap = store.spendCategoryTotals(ym, zone);
+                        if (!catMap.isEmpty()) totals.put(ym, catMap);
+                    }
+                } else {
+                    for (var message : affected) {
+                        var period = YearMonth.from(Instant.ofEpochMilli(message.date).atZone(zone));
+                        var bucket = totals.computeIfAbsent(period, key -> new HashMap<>());
+                        journal.allocations(adjusted, message).forEach((key, value) -> bucket.merge(key, value, BigDecimal::add));
+                    }
                 }
             }
             Map<YearMonth, MonthAnalytics> analytics;
@@ -44,10 +55,10 @@ final class HomeSummaryController {
             else {
                 analytics = partial ? new TreeMap<>(saved.analytics()) : new TreeMap<>();
                 if (partial) changedMonths.forEach(analytics::remove);
-                analytics.putAll(MonthAnalytics.index(affected, zone, adjusted));
+                analytics.putAll(MonthAnalytics.index(affected, zone, adjusted, journal));
             }
             var balances = reuse ? saved.balances() : BankBalances.history(rows, zone, journal);
-            var cards = reuse ? saved.cards() : CardAccounts.index(rows, zone, adjusted);
+            var cards = reuse ? saved.cards() : CardAccounts.index(rows, zone, adjusted, journal);
             var plan = PaydayPlan.today(journal, rows, adjusted, LocalDate.now(zone), zone, balances);
             if (revision != WorkbenchStore.revision()) continue;
             var summary = store.computeHomeSummary(state.messageCount(), store.autoCategorizedCount(),

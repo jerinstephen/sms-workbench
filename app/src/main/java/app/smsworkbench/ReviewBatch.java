@@ -8,7 +8,9 @@ final class ReviewBatch {
 
     ReviewBatch(List<Ledger.Message> rows, DailyLedger data, FinanceAdjustments adjusted) {
         var seen = new HashSet<String>();
+        var payeeRules = PayeeRule.fromDaily(data);
         for (var row : rows) {
+            if (data != null && !data.countsAsSpend(row, payeeRules)) continue;
             var payee = row.payee();
             if (payee.kind() == VendorExtractor.Kind.CARD_PAYMENT) continue;
             String vendor = payee.name().isEmpty() ? merchant(row) : DailyLedger.key(payee.name());

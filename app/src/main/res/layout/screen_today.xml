@@ -1,0 +1,354 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingBottom="16dp">
+
+    <!-- Loading / Empty Card -->
+    <app.smsworkbench.WorkbenchCardView
+        android:id="@+id/today_empty_card"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="12dp"
+        android:visibility="gone" />
+
+    <!-- Balance Line (Tappable -> Accounts) -->
+    <LinearLayout
+        android:id="@+id/today_balance_row"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minHeight="48dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingTop="4dp"
+        android:paddingBottom="10dp"
+        android:focusable="true">
+
+        <app.smsworkbench.MoneyTextView
+            android:id="@+id/today_balance_text"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:textSize="14sp"
+            android:textStyle="normal"
+            android:textColor="?attr/wbText" />
+
+        <ImageView
+            android:id="@+id/today_balance_chevron"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_marginStart="6dp"
+            android:src="@drawable/ic_chevron_right"
+            android:contentDescription="@null" />
+    </LinearLayout>
+
+    <!-- Pace Hero Card -->
+    <app.smsworkbench.WorkbenchCardView
+        android:id="@+id/today_pace_card"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="12dp">
+
+        <!-- No Payday Setup State -->
+        <LinearLayout
+            android:id="@+id/today_pace_setup_container"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <app.smsworkbench.SectionLabelView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Today's Pace" />
+
+            <TextView
+                android:id="@+id/today_pace_setup_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="Set Up Your Pace"
+                android:textSize="20sp"
+                android:textStyle="bold"
+                android:textColor="?attr/wbText" />
+
+            <TextView
+                android:id="@+id/today_pace_setup_body"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:layout_marginBottom="14dp"
+                android:text="Answer three quick questions to see what you can safely spend each day until payday."
+                android:textSize="14sp"
+                android:textColor="?attr/wbTextMuted" />
+
+            <app.smsworkbench.WorkbenchPrimaryButton
+                android:id="@+id/today_pace_setup_btn"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Set Your Pace" />
+        </LinearLayout>
+
+        <!-- Active Pace State -->
+        <LinearLayout
+            android:id="@+id/today_pace_live_container"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <app.smsworkbench.PaceRingView
+                    android:id="@+id/today_pace_ring"
+                    android:layout_width="132dp"
+                    android:layout_height="132dp"
+                    android:layout_marginEnd="18dp" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <app.smsworkbench.SectionLabelView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Today's Pace" />
+
+                    <app.smsworkbench.MoneyTextView
+                        android:id="@+id/today_pace_amount"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:textSize="32sp"
+                        android:textStyle="bold"
+                        android:textColor="?attr/wbText" />
+
+                    <app.smsworkbench.MoneyTextView
+                        android:id="@+id/today_pace_spent"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:textSize="14sp"
+                        android:textStyle="normal"
+                        android:textColor="?attr/wbTextMuted" />
+
+                    <TextView
+                        android:id="@+id/today_pace_status_note"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:textSize="14sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <View
+                android:id="@+id/today_pace_divider"
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="14dp"
+                android:layout_marginBottom="10dp"
+                android:background="?attr/wbDivider" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <TextView
+                    android:id="@+id/today_pace_footer"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:textSize="13sp"
+                    android:textColor="?attr/wbTextMuted" />
+
+                <Button
+                    android:id="@+id/today_pace_edit"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="48dp"
+                    android:minHeight="48dp"
+                    android:text="Edit"
+                    android:textAllCaps="false"
+                    android:textSize="14sp"
+                    android:textStyle="bold"
+                    android:textColor="?attr/wbAccent"
+                    android:background="@android:color/transparent"
+                    android:stateListAnimator="@null" />
+            </LinearLayout>
+        </LinearLayout>
+    </app.smsworkbench.WorkbenchCardView>
+
+    <!-- Single Needs You Prompt (at most 1 visible) -->
+    <app.smsworkbench.NeedsYouCardView
+        android:id="@+id/today_needs_you"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="12dp"
+        android:visibility="gone" />
+
+    <!-- Pause Before Buying Primary Action Card -->
+    <app.smsworkbench.WorkbenchCardView
+        android:id="@+id/today_pause_card"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="12dp"
+        android:minHeight="68dp"
+        android:focusable="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <ImageView
+                android:id="@+id/today_pause_icon"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:layout_marginEnd="14dp"
+                android:src="@drawable/ic_clock"
+                android:contentDescription="@null" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/today_pause_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Thinking of buying something?"
+                    android:textSize="16sp"
+                    android:textStyle="bold"
+                    android:textColor="?attr/wbTextOnAccent" />
+
+                <TextView
+                    android:id="@+id/today_pause_sub"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="Check it against today's pace first"
+                    android:textSize="13sp"
+                    android:textColor="?attr/wbTextOnAccent" />
+            </LinearLayout>
+
+            <ImageView
+                android:id="@+id/today_pause_chevron"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:layout_marginStart="8dp"
+                android:src="@drawable/ic_chevron_right"
+                android:contentDescription="@null" />
+        </LinearLayout>
+    </app.smsworkbench.WorkbenchCardView>
+
+    <!-- Saved by Waiting Pill (shown only when > 0) -->
+    <app.smsworkbench.WorkbenchCardView
+        android:id="@+id/today_saved_card"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="12dp"
+        android:visibility="gone"
+        android:focusable="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <TextView
+                android:id="@+id/today_saved_label"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Saved by waiting"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:textColor="?attr/wbText" />
+
+            <app.smsworkbench.MoneyTextView
+                android:id="@+id/today_saved_amount"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textSize="16sp"
+                android:textColor="?attr/wbOk" />
+        </LinearLayout>
+    </app.smsworkbench.WorkbenchCardView>
+
+    <!-- Next Upcoming Bill Row (Tappable -> Plan) -->
+    <app.smsworkbench.WorkbenchCardView
+        android:id="@+id/today_next_bill_card"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minHeight="68dp"
+        android:focusable="true"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <FrameLayout
+                android:id="@+id/today_bill_badge"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginEnd="14dp">
+
+                <ImageView
+                    android:id="@+id/today_bill_icon"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:layout_gravity="center"
+                    android:src="@drawable/nav_plan"
+                    android:contentDescription="@null" />
+            </FrameLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <app.smsworkbench.MoneyTextView
+                    android:id="@+id/today_bill_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textSize="16sp"
+                    android:textStyle="bold"
+                    android:textColor="?attr/wbText" />
+
+                <TextView
+                    android:id="@+id/today_bill_subtitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:textSize="13sp"
+                    android:textColor="?attr/wbTextMuted" />
+            </LinearLayout>
+
+            <ImageView
+                android:id="@+id/today_bill_chevron"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:layout_marginStart="8dp"
+                android:src="@drawable/ic_chevron_right"
+                android:contentDescription="@null" />
+        </LinearLayout>
+    </app.smsworkbench.WorkbenchCardView>
+
+</LinearLayout>

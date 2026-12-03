@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="WorkbenchTheme.Dark" parent="android:style/Theme.Material.NoActionBar">
+        <item name="wbBackground">#131216</item>
+        <item name="wbSurface">#1D1B21</item>
+        <item name="wbSurfaceRaised">#26222B</item>
+        <item name="wbChip">#2A2630</item>
+        <item name="wbDivider">#2C2831</item>
+        <item name="wbText">#F4EFF3</item>
+        <item name="wbTextMuted">#A9A2AF</item>
+        <item name="wbAccent">#F29BB5</item>
+        <item name="wbAccentSurface">#F29BB5</item>
+        <item name="wbTextOnAccent">#1A0F14</item>
+        <item name="wbOk">#7FD1B0</item>
+        <item name="wbAttention">#F2C26B</item>
+        <item name="wbAttentionSurface">#241E17</item>
+        <item name="wbAttentionBorder">#4B3B22</item>
+        <item name="wbLavender">#B79CED</item>
+        <item name="android:colorAccent">?attr/wbAccent</item>
+        <item name="android:windowBackground">?attr/wbBackground</item>
+        <item name="android:statusBarColor">?attr/wbBackground</item>
+        <item name="android:navigationBarColor">?attr/wbSurface</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+
+    <style name="WorkbenchTheme.Amoled" parent="WorkbenchTheme.Dark">
+        <item name="wbBackground">#000000</item>
+        <item name="wbSurface">#121116</item>
+        <item name="wbSurfaceRaised">#1B1920</item>
+        <item name="wbChip">#221F28</item>
+        <item name="wbDivider">#24222A</item>
+        <item name="wbAttentionSurface">#1D1710</item>
+        <item name="wbAttentionBorder">#3F311C</item>
+    </style>
+
+    <style name="WorkbenchTheme.Light" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="wbBackground">#FAF8FB</item>
+        <item name="wbSurface">#FFFFFF</item>
+        <item name="wbSurfaceRaised">#F2EDF5</item>
+        <item name="wbChip">#EAE4EE</item>
+        <item name="wbDivider">#E4DCE8</item>
+        <item name="wbText">#17141C</item>
+        <item name="wbTextMuted">#5E5666</item>
+        <item name="wbAccent">#B93E67</item>
+        <item name="wbAccentSurface">#F29BB5</item>
+        <item name="wbTextOnAccent">#1A0F14</item>
+        <item name="wbOk">#0E7C52</item>
+        <item name="wbAttention">#9A5B00</item>
+        <item name="wbAttentionSurface">#FFF6E5</item>
+        <item name="wbAttentionBorder">#E8CA91</item>
+        <item name="wbLavender">#6A4BB0</item>
+        <item name="android:colorAccent">?attr/wbAccent</item>
+        <item name="android:windowBackground">?attr/wbBackground</item>
+        <item name="android:statusBarColor">?attr/wbBackground</item>
+        <item name="android:navigationBarColor">?attr/wbSurface</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>

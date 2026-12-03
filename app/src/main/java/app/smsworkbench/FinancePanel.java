@@ -30,7 +30,7 @@ final class FinancePanel {
     FinancePanel(MainActivity host, String title) {
         this.host = host;
         theme = host.themeTokens();
-        dialog = new Dialog(host.dialogContext());
+        dialog = new Dialog(host, ThemeAttrs.themeResId(host));
         dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         root = column();
         root.setBackgroundColor(theme.background());
@@ -100,8 +100,10 @@ final class FinancePanel {
 
     LinearLayout card(LinearLayout parent, int color) {
         var card = column();
-        card.setPadding(dp(14), dp(12), dp(14), dp(12));
-        card.setBackground(shape(color, 16));
+        card.setPadding(dp(16), dp(14), dp(16), dp(14));
+        var bg = shape(color, ThemeTokens.CARD_RADIUS);
+        if (color == theme.surface()) bg.setStroke(dp(1), theme.divider());
+        card.setBackground(bg);
         var dimensions = new LinearLayout.LayoutParams(-1, -2);
         dimensions.topMargin = dp(8);
         parent.addView(card, dimensions);
@@ -113,11 +115,11 @@ final class FinancePanel {
         button.setText(label);
         button.setTextSize(14);
         button.setAllCaps(false);
-        button.setTextColor(theme.accent());
-        button.setMinHeight(dp(48));
-        button.setMinimumHeight(dp(48));
-        button.setPadding(dp(10), dp(5), dp(10), dp(5));
-        button.setBackground(touch(theme.tint(), 12));
+        button.setTextColor(theme.ink());
+        button.setMinHeight(dp(ThemeTokens.TOUCH));
+        button.setMinimumHeight(dp(ThemeTokens.TOUCH));
+        button.setPadding(dp(14), dp(5), dp(14), dp(5));
+        button.setBackground(touch(theme.chip(), ThemeTokens.CHIP_RADIUS));
         button.setStateListAnimator(null);
         button.setOnClickListener(view -> action.run());
         parent.addView(button, new LinearLayout.LayoutParams(-2, -2));

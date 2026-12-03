@@ -207,15 +207,22 @@ record Trip(String id, String name, LocalDate from, LocalDate through, ZoneId zo
     }
 
     Scan scan(Iterable<Ledger.Message> messages) {
+        return scan(messages, DailyLedger.EMPTY);
+    }
+
+    Scan scan(Iterable<Ledger.Message> messages, DailyLedger daily) {
         var entries = new ArrayList<Entry>();
         var byReference = new HashMap<String, String>();
         var possible = new LinkedHashMap<String, Set<String>>();
         var byMerchant = new HashMap<String, List<Candidate>>();
         var seen = new HashSet<String>();
+        var payeeRules = PayeeRule.fromDaily(daily);
         Instant start = from.atStartOfDay(zone).toInstant();
         Instant end = through.plusDays(1).atStartOfDay(zone).toInstant();
         for (var message : messages) {
             if(!extras.findSms()) break;
+            if (Ledger.expense(message, daily) == null) continue;
+            if (daily != null && !daily.countsAsSpend(message, payeeRules)) continue;
             var transaction = message.transaction();
             if (transaction == null || transaction.kind != FinanceSms.Kind.EXPENSE) continue;
             var parsed = time(message, zone);
@@ -450,11 +457,6 @@ record Trip(String id, String name, LocalDate from, LocalDate through, ZoneId zo
 
     String reportTraveler(String name) { return YOU.equals(name) ? "Trip organizer" : name; }
 
-    static String money(long paise) { return money(BigInteger.valueOf(paise)); }
-    static String money(BigInteger paise) {
-        var format = NumberFormat.getNumberInstance(new Locale("en", "IN"));
-        format.setMinimumFractionDigits(2);
-        format.setMaximumFractionDigits(2);
-        return "₹" + format.format(new BigDecimal(paise, 2));
-    }
+    static String money(long paise) { return MoneyFormat.longFormPaise(paise); }
+    static String money(BigInteger paise) { return MoneyFormat.longFormPaise(paise); }
 }

@@ -40,7 +40,7 @@ public final class WaitListReceiver extends BroadcastReceiver {
         }
         WaitListStore.Item target = null;
         for (var item : WaitListStore.read(context)) {
-            if (item.id().equals(id) && "waiting".equals(item.status())) {
+            if (item.id().equals(id) && "waiting".equalsIgnoreCase(item.status())) {
                 target = item;
                 break;
             }
@@ -52,7 +52,7 @@ public final class WaitListReceiver extends BroadcastReceiver {
             new Intent(context, MainActivity.class).setAction(PaydayWidgetRenderer.ACTION_CHECK_BEFORE_BUY)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        String body = target.name() + " · " + Trip.money(target.amountPaise());
+        String body = target.name() + " · " + MoneyFormat.compactPaise(target.amountPaise());
         var builder = new Notification.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.nav_spending)
             .setContentTitle("Still want it?")

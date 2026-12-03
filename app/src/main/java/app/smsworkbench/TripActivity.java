@@ -383,8 +383,9 @@ public final class TripActivity extends GateActivity {
         }
         if (trips.isEmpty()) {
             var empty = card(page);
-            text(empty, "No trips yet", 16, ink, true);
-            text(empty, "Use the + button to pick your trip dates.", 14, muted, false);
+            text(empty, "No Trips Yet", 18, ink, true);
+            text(empty, "Group SMS expenses around trip dates and split them fairly with travel companions.", 14, muted, false);
+            button(empty, "Create a Trip", null, true, this::newTrip);
         }
         for (var saved : trips) {
             var tile = card(page);
@@ -399,10 +400,11 @@ public final class TripActivity extends GateActivity {
             glyph(row, R.drawable.trip_next);
             clickableRow(row, saved.name() + ", open trip", () -> loadTrip(saved, Screen.OVERVIEW));
             var today = LocalDate.now(saved.zone());
-            text(tile, today.isBefore(saved.from()) ? "Upcoming" : today.isAfter(saved.through()) ? "Past trip" : "Active · Day " + (today.toEpochDay() - saved.from().toEpochDay() + 1), 12, accent, true);
+            text(tile, today.isBefore(saved.from()) ? "Upcoming" : today.isAfter(saved.through()) ? "Past Trip" : "Active · Day " + (today.toEpochDay() - saved.from().toEpochDay() + 1), 12, accent, true);
             var totals = directorySummaries.get(saved.id());
             if (totals != null) {
-                text(tile, Trip.money(totals.total()), 28, ink, true);
+                var totView = text(tile, Trip.money(totals.total()), 28, ink, true);
+                totView.setFontFeatureSettings("tnum");
                 var you = totals.balances().get(Trip.YOU);
                 text(tile, "Total spend · Your share " + Trip.money(you.share()), 13, muted, false);
                 var shortcuts = new LinearLayout(this);
@@ -1739,8 +1741,10 @@ public final class TripActivity extends GateActivity {
 
     private LinearLayout card(LinearLayout host) {
         var panel = column();
-        panel.setBackground(shape(surface));
-        panel.setPadding(dp(12), dp(8), dp(12), dp(8));
+        var bg = shape(surface);
+        bg.setStroke(dp(1), outline);
+        panel.setBackground(bg);
+        panel.setPadding(dp(16), dp(12), dp(16), dp(12));
         var params = new LinearLayout.LayoutParams(-1, -2);
         params.setMargins(0, dp(6), 0, dp(6));
         host.addView(panel, params);
@@ -1750,7 +1754,7 @@ public final class TripActivity extends GateActivity {
     private GradientDrawable shape(int color) {
         var drawable = new GradientDrawable();
         drawable.setColor(color);
-        drawable.setCornerRadius(dp(20));
+        drawable.setCornerRadius(dp(ThemeTokens.CARD_RADIUS));
         return drawable;
     }
 

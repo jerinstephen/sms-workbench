@@ -9,23 +9,51 @@ record WidgetSpendingInsights(BigDecimal today, BigDecimal yesterday, BigDecimal
         List<Category> daily, List<Category> monthly, List<Category> overBudget, BigDecimal categoryBudget, BigDecimal budgetedSpend, BigDecimal planLimit) {
     record Category(String name, BigDecimal amount) {}
 
+    interface SpendSource {
+        boolean hasTransactionIndex();
+        Map<String, BigDecimal> spendCategoryTotalsBetween(long startMs, long endMs);
+        long spendTotalBetween(long startMs, long endMs);
+    }
+
     static WidgetSpendingInsights from(WorkbenchData data, FinanceAdjustments adjustments, LocalDate today, ZoneId zone) {
+        return from(data, adjustments, today, zone, null);
+    }
+
+    static WidgetSpendingInsights from(WorkbenchData data, FinanceAdjustments adjustments, LocalDate today, ZoneId zone, SpendSource store) {
         LocalDate yesterday = today.minusDays(1);
         YearMonth month = YearMonth.from(today);
-        long start = (yesterday.isBefore(month.atDay(1)) ? yesterday : month.atDay(1))
-            .atStartOfDay(zone).toInstant().toEpochMilli();
-        long end = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli();
         var journal = data.daily();
-        var daily = new HashMap<String, BigDecimal>();
-        var monthly = new HashMap<String, BigDecimal>();
-        BigDecimal previous = BigDecimal.ZERO;
-        for (var message : data.inbox().messages()) {
-            if (message.date < start || message.date >= end) continue;
-            var day = Instant.ofEpochMilli(message.date).atZone(zone).toLocalDate();
-            for (var allocation : journal.allocations(adjustments, message).entrySet()) {
-                if (day.equals(today)) daily.merge(allocation.getKey(), allocation.getValue(), BigDecimal::add);
-                if (YearMonth.from(day).equals(month)) monthly.merge(allocation.getKey(), allocation.getValue(), BigDecimal::add);
-                if (day.equals(yesterday)) previous = previous.add(allocation.getValue());
+        Map<String, BigDecimal> daily;
+        Map<String, BigDecimal> monthly;
+        BigDecimal previous;
+        if (store != null && store.hasTransactionIndex()) {
+            long todayStart = today.atStartOfDay(zone).toInstant().toEpochMilli();
+            long todayEnd = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli();
+            long yestStart = yesterday.atStartOfDay(zone).toInstant().toEpochMilli();
+            long monthStart = month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
+            long monthEnd = month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
+            daily = store.spendCategoryTotalsBetween(todayStart, todayEnd);
+            monthly = store.spendCategoryTotalsBetween(monthStart, monthEnd);
+            previous = CategorySplit.rupees(store.spendTotalBetween(yestStart, todayStart));
+        } else {
+            long start = (yesterday.isBefore(month.atDay(1)) ? yesterday : month.atDay(1))
+                .atStartOfDay(zone).toInstant().toEpochMilli();
+            long end = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli();
+            long nowMs = System.currentTimeMillis();
+            var spending = SpendingLedger.build(data.inbox().messages(), journal, adjustments, null, null, null, true, zone, nowMs);
+            daily = new HashMap<>();
+            monthly = new HashMap<>();
+            previous = BigDecimal.ZERO;
+            for (var r : spending.allRows()) {
+                var message = r.message();
+                if (message.date < start || message.date >= end || !r.countsAsSpend(nowMs)) continue;
+                var day = Instant.ofEpochMilli(message.date).atZone(zone).toLocalDate();
+                for (var entry : r.categoryPaise().entrySet()) {
+                    var rupees = CategorySplit.rupees(entry.getValue());
+                    if (day.equals(today)) daily.merge(entry.getKey(), rupees, BigDecimal::add);
+                    if (YearMonth.from(day).equals(month)) monthly.merge(entry.getKey(), rupees, BigDecimal::add);
+                    if (day.equals(yesterday)) previous = previous.add(rupees);
+                }
             }
         }
         var over = new ArrayList<Category>();

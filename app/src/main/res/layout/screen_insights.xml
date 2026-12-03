@@ -1,0 +1,244 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingBottom="24dp">
+
+    <!-- Loading skeleton -->
+    <LinearLayout
+        android:id="@+id/insights_loading_container"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <app.smsworkbench.WorkbenchCardView
+            android:id="@+id/insights_loading_hero"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="14dp">
+
+            <View
+                android:id="@+id/insights_skel_1"
+                android:layout_width="130dp"
+                android:layout_height="12dp"
+                android:layout_marginBottom="12dp" />
+
+            <View
+                android:id="@+id/insights_skel_2"
+                android:layout_width="190dp"
+                android:layout_height="34dp"
+                android:layout_marginBottom="8dp" />
+
+            <View
+                android:id="@+id/insights_skel_3"
+                android:layout_width="150dp"
+                android:layout_height="14dp" />
+        </app.smsworkbench.WorkbenchCardView>
+
+        <app.smsworkbench.WorkbenchCardView
+            android:id="@+id/insights_loading_body"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <View
+                android:id="@+id/insights_skel_4"
+                android:layout_width="120dp"
+                android:layout_height="12dp"
+                android:layout_marginBottom="14dp" />
+
+            <View
+                android:id="@+id/insights_skel_5"
+                android:layout_width="match_parent"
+                android:layout_height="96dp" />
+        </app.smsworkbench.WorkbenchCardView>
+    </LinearLayout>
+
+    <!-- Loaded Insights content -->
+    <LinearLayout
+        android:id="@+id/insights_loaded_container"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <!-- Hero Card -->
+        <app.smsworkbench.WorkbenchCardView
+            android:id="@+id/insights_hero_card"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="14dp"
+            android:clickable="true"
+            android:focusable="true">
+
+            <app.smsworkbench.SectionLabelView
+                android:id="@+id/insights_hero_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="6dp"
+                android:text="Spent This Month" />
+
+            <app.smsworkbench.MoneyTextView
+                android:id="@+id/insights_hero_total"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textSize="36sp" />
+
+            <TextView
+                android:id="@+id/insights_hero_count"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:textColor="?attr/wbTextMuted"
+                android:textSize="14sp" />
+        </app.smsworkbench.WorkbenchCardView>
+
+        <!-- Low-Coverage Amber Clarity Card -->
+        <app.smsworkbench.WorkbenchCardView
+            android:id="@+id/insights_clarity_card"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="14dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/insights_clarity_text"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp"
+                android:textColor="?attr/wbText"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="14dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:id="@+id/insights_clarity_track"
+                    android:layout_width="0dp"
+                    android:layout_height="6dp"
+                    android:layout_marginEnd="10dp"
+                    android:layout_weight="1"
+                    android:orientation="horizontal">
+
+                    <View
+                        android:id="@+id/insights_clarity_fill"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent" />
+
+                    <View
+                        android:id="@+id/insights_clarity_rest"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/insights_clarity_pct"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="?attr/wbTextMuted"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <app.smsworkbench.WorkbenchPrimaryButton
+                android:id="@+id/insights_label_btn"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Label the Biggest Groups · 2 Min" />
+        </app.smsworkbench.WorkbenchCardView>
+
+        <!-- Where It Went Category Breakdown -->
+        <app.smsworkbench.WorkbenchCardView
+            android:id="@+id/insights_categories_card"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="14dp">
+
+            <app.smsworkbench.SectionLabelView
+                android:id="@+id/insights_categories_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="10dp"
+                android:text="Where It Went" />
+
+            <LinearLayout
+                android:id="@+id/insights_categories_list"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+
+            <LinearLayout
+                android:id="@+id/insights_empty_container"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/insights_empty_text"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textColor="?attr/wbTextMuted"
+                    android:textSize="15sp" />
+
+                <app.smsworkbench.WorkbenchChipView
+                    android:id="@+id/insights_empty_action"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:visibility="gone" />
+            </LinearLayout>
+        </app.smsworkbench.WorkbenchCardView>
+
+        <!-- Single Contextual Observation Card -->
+        <app.smsworkbench.WorkbenchCardView
+            android:id="@+id/insights_callout_card"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="14dp">
+
+            <app.smsworkbench.SectionLabelView
+                android:id="@+id/insights_callout_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="6dp"
+                android:text="Worth a Look" />
+
+            <TextView
+                android:id="@+id/insights_callout_body"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="?attr/wbText"
+                android:textSize="15sp" />
+        </app.smsworkbench.WorkbenchCardView>
+
+        <!-- Secondary Tools Row -->
+        <LinearLayout
+            android:id="@+id/insights_actions_row"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <app.smsworkbench.WorkbenchChipView
+                android:id="@+id/insights_whatif_chip"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="10dp"
+                android:layout_weight="1"
+                android:text="Savings What-If" />
+
+            <app.smsworkbench.WorkbenchChipView
+                android:id="@+id/insights_stats_chip"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Monthly Statistics" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

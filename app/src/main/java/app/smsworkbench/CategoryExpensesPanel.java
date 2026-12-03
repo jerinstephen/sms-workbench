@@ -248,14 +248,17 @@ final class CategoryExpensesPanel {
             long t0 = System.nanoTime();
             List<Ledger.Message> msgs = host.ensureMessagesLoadedForPanel();
             host.warmMonthMerchantsOffMain(msgs, startMs, endMs);
+            long nowMs = System.currentTimeMillis();
+            var spending = SpendingLedger.build(msgs, data, adj, null, null, null, true, zone, nowMs);
             var entries = new ArrayList<Entry>();
             var validSet = Collections.newSetFromMap(new IdentityHashMap<Ledger.Message, Boolean>());
             BigDecimal sum = BigDecimal.ZERO;
-            for (var m : msgs) {
-                if (m.date < startMs || m.date >= endMs) continue;
-                var alloc = data.allocations(adj, m);
-                BigDecimal amt = alloc.get(category);
-                if (amt == null) continue;
+            for (var r : spending.allRows()) {
+                var m = r.message();
+                if (m.date < startMs || m.date >= endMs || !r.countsAsSpend(nowMs)) continue;
+                Long paise = r.categoryPaise().get(category);
+                if (paise == null || paise <= 0L) continue;
+                BigDecimal amt = CategorySplit.rupees(paise);
                 String merchant = CategoryReview.merchant(m);
                 String payee = !merchant.isEmpty() ? merchant : SenderHeader.bankLabel(m.sender);
                 String dateStr = SHORT_DATE.format(Instant.ofEpochMilli(m.date).atZone(zone));
@@ -281,7 +284,9 @@ final class CategoryExpensesPanel {
 
     private void onSingleEntryEdited(Entry edited) {
         var alloc = host.daily.allocations(host.adjustments, edited.message());
-        BigDecimal nextAmt = alloc.get(category);
+        boolean held = TransferDetector.activeHolds(host.messages, host.daily, host.adjustments, System.currentTimeMillis())
+            .containsKey(edited.message().fingerprint());
+        BigDecimal nextAmt = held ? null : alloc.get(category);
         if (nextAmt == null) {
             allEntries.remove(edited);
             visibleEntries.remove(edited);
@@ -636,6 +641,6 @@ final class CategoryExpensesPanel {
     }
 
     private String money(BigDecimal amount) {
-        return Trip.money(CategorySplit.paise(amount));
+        return MoneyFormat.compact(amount);
     }
 }

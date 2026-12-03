@@ -72,10 +72,15 @@ final class SmartAlerts {
                     }
                 }
             }
-            var monthly = new HashMap<String, BigDecimal>();
+            var store = new WorkbenchStore(c);
             var adjustments = data.adjustments();
-            for (var message : messages) if (YearMonth.from(Instant.ofEpochMilli(message.date).atZone(zone)).equals(YearMonth.from(today)))
-                data.daily().allocations(adjustments, message).forEach((category, amount) -> monthly.merge(category, amount, BigDecimal::add));
+            var monthly = store.hasTransactionIndex()
+                ? store.spendCategoryTotals(YearMonth.from(today), zone)
+                : new HashMap<String, BigDecimal>();
+            if (monthly.isEmpty() && !messages.isEmpty()) {
+                for (var message : messages) if (YearMonth.from(Instant.ofEpochMilli(message.date).atZone(zone)).equals(YearMonth.from(today)))
+                    data.daily().allocations(adjustments, message).forEach((category, amount) -> monthly.merge(category, amount, BigDecimal::add));
+            }
             int threshold = prefs.budgetThreshold();
             monthly.forEach((category, spent) -> {
                 long budget = data.daily().budget(YearMonth.from(today), category);
@@ -83,21 +88,25 @@ final class SmartAlerts {
                 long percent = spent.multiply(BigDecimal.valueOf(100)).divide(BigDecimal.valueOf(budget, 2), 0, java.math.RoundingMode.DOWN).longValue();
                 emit(c, "budget:" + category + ":" + YearMonth.from(today), "Smart", data.daily().displayName(category) + " is at " + percent + "% of budget", "Monthly total based on SMS detected", "pledge:" + category, "");
             });
-            // A debit is unusual only relative to at least five earlier recognized purchases.
-            var recent = messages.stream().filter(m -> m.date >= System.currentTimeMillis()-86_400_000L && m.date <= System.currentTimeMillis())
-                .filter(m -> m.transaction()!=null && m.transaction().kind==FinanceSms.Kind.EXPENSE)
+            // A debit is unusual only relative to at least five earlier recognized SPEND purchases.
+            var spendingLedger = SpendingLedger.build(messages, data.daily(), adjustments, null, null, null, true, zone, System.currentTimeMillis());
+            long nowMs = System.currentTimeMillis();
+            var recent = spendingLedger.allRows().stream()
+                .filter(r -> r.countsAsSpend(nowMs) && r.message().date >= nowMs - 86_400_000L && r.message().date <= nowMs)
+                .map(SpendingLedger.ResolvedRow::message)
                 .sorted(java.util.Comparator.comparingLong((Ledger.Message m) -> m.date).reversed()).limit(5)
                 .collect(java.util.stream.Collectors.toList());
             for (var message : recent) {
                 var tx = message.transaction();
-                if (tx == null || tx.kind != FinanceSms.Kind.EXPENSE || System.currentTimeMillis() - message.date > 86_400_000L || message.date > System.currentTimeMillis()) continue;
-                var prior = messages.stream().filter(m -> m.date < message.date && m.date >= message.date - 30L * 86_400_000
-                    && m.transaction() != null && m.transaction().kind == FinanceSms.Kind.EXPENSE).map(m -> m.transaction().amount).sorted().collect(java.util.stream.Collectors.toList());
+                if (tx == null || !data.daily().countsAsSpend(message)) continue;
+                var prior = spendingLedger.allRows().stream()
+                    .filter(r -> r.countsAsSpend(nowMs) && r.message().date < message.date && r.message().date >= message.date - 30L * 86_400_000L)
+                    .map(r -> CategorySplit.rupees(r.effectiveSpendPaise())).sorted().collect(java.util.stream.Collectors.toList());
                 if (prior.size() < 5 || tx.amount.compareTo(new BigDecimal("1000")) < 0 || tx.amount.compareTo(prior.get(prior.size()/2).multiply(BigDecimal.valueOf(3))) < 0) continue;
                 emit(c, "unusual:" + message.fingerprint(), "Smart", "Unusual debit · −" + NotificationFactory.money(tx.amount),
                     "Based on SMS detected · Tap to review", message.fingerprint(), CategoryReview.merchant(message));
             }
-            var derived = new WorkbenchStore(c).derivedFinancialRows(messages, data.daily(), adjustments, zone);
+            var derived = store.derivedFinancialRows(messages, data.daily(), adjustments, zone);
             for (var cap : DerivedInsights.merchantCaps(derived, data.daily(), YearMonth.from(today), zone)) {
                 if (cap.over()) {
                     emit(c, "mcap:" + cap.merchant() + ":" + YearMonth.from(today), "Smart",
@@ -112,22 +121,30 @@ final class SmartAlerts {
         }
         if (prefs.enabled("Trips")) for (var trip : data.trips()) {
             if (today.isBefore(trip.from()) || today.isAfter(trip.through())) continue;
-            for (var entry : trip.scan(messages).entries()) {
+            for (var entry : trip.scan(messages, data.daily()).entries()) {
                 if (entry.isManual() || trip.choices().containsKey(entry.id()) || !trip.day(entry).equals(today)) continue;
                 emit(c, "trip:" + trip.id() + ":" + entry.id(), "Trips", trip.name() + " · " + Trip.money(entry.amount()) + " at " + entry.reportName(), "Review this expense for your trip", "trip:"+trip.id(), CategoryReview.merchant(entry.sms()));
             }
         }
         if (prefs.enabled("Weekly") && today.getDayOfWeek() == DayOfWeek.SUNDAY && LocalTime.now().getHour() >= 9) {
+            var store = new WorkbenchStore(c);
             var adjusted = data.adjustments();
-            BigDecimal spend = BigDecimal.ZERO; int count = 0;
             long start = today.minusDays(6).atStartOfDay(zone).toInstant().toEpochMilli();
             long end = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli();
-            for (var message : messages) if (message.date >= start && message.date < end) {
-                var amount = adjusted.expense(message);
-                if (amount != null) { spend = spend.add(amount); count++; }
+            BigDecimal spend;
+            int count;
+            if (store.hasTransactionIndex()) {
+                spend = CategorySplit.rupees(store.spendTotalBetween(start, end));
+                count = store.spendCountBetween(start, end);
+            } else {
+                spend = BigDecimal.ZERO; count = 0;
+                for (var message : messages) if (message.date >= start && message.date < end && data.daily().countsAsSpend(message)) {
+                    var amount = adjusted.expense(message);
+                    if (amount != null) { spend = spend.add(amount); count++; }
+                }
             }
             var financial = ParsedSmsIndex.filterFinancial(messages);
-            int streak = MindfulGoals.noSpendStreak(financial, today, zone);
+            int streak = MindfulGoals.noSpendStreak(financial, data.daily(), adjusted, today, zone);
             long skipped = WaitListStore.skippedTotalPaise(c);
             String progress = "";
             if (streak > 0) progress += " · " + streak + "d no-spend streak";

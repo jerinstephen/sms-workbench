@@ -22,10 +22,15 @@ final class Awareness {
             this.month=month;
             this.zone=zone;
             adjustments=source.adjustments();
-            for (var row:source.inbox().messages()) {
+            long nowMs = System.currentTimeMillis();
+            var spending = SpendingLedger.build(source.inbox().messages(), source.daily(), adjustments, null, null, null, true, zone, nowMs);
+            for (var r : spending.allRows()) {
+                var row = r.message();
                 if (!month.equals(YearMonth.from(Instant.ofEpochMilli(row.date).atZone(zone)))) continue;
-                rows.put(row.fingerprint(),row);
-                source.daily().allocations(adjustments,row).forEach((k,v)->totals.merge(k,v,BigDecimal::add));
+                rows.put(row.fingerprint(), row);
+                if (r.countsAsSpend(nowMs)) {
+                    r.categoryPaise().forEach((k, v) -> totals.merge(k, CategorySplit.rupees(v), BigDecimal::add));
+                }
             }
         }
 
@@ -64,8 +69,8 @@ final class Awareness {
         var parts = new ArrayList<String>();
         totals.forEach((category,total) -> {
             var budget = journal.budget(month,category);
-            parts.add(journal.displayName(category) + ": " + Trip.money(CategorySplit.paise(total))
-                + (budget > 0 ? " of " + Trip.money(budget) : ""));
+            parts.add(journal.displayName(category) + ": " + MoneyFormat.compact(total)
+                + (budget > 0 ? " of " + MoneyFormat.compactPaise(budget) : ""));
         });
         return parts.isEmpty() ? "" : String.join(" · ", parts) + " · based on SMS detected";
     }

@@ -117,6 +117,11 @@ final class CardAccounts {
     }
 
     static List<Account> index(Iterable<Ledger.Message> messages, ZoneId zone, FinanceAdjustments adjustments) {
+        return index(messages, zone, adjustments, DailyLedger.EMPTY);
+    }
+
+    static List<Account> index(Iterable<Ledger.Message> messages, ZoneId zone, FinanceAdjustments adjustments, DailyLedger daily) {
+        var payeeRules = PayeeRule.fromDaily(daily);
         var byId = new LinkedHashMap<Id, Running>();
         var sorted = new ArrayList<Ledger.Message>();
         for (var item : messages) {
@@ -156,6 +161,7 @@ final class CardAccounts {
             }
             if (tx.kind != FinanceSms.Kind.EXPENSE || PAYMENT.matcher(item.body).find()) continue;
             running.events.add(new Charge(item, tx.amount.negate()));
+            if (daily != null && !daily.countsAsSpend(item, payeeRules)) continue;
             var expense = adjustments.expense(item);
             if (expense == null || expense.signum() <= 0) continue;
             var month = YearMonth.from(Instant.ofEpochMilli(item.date).atZone(zone));

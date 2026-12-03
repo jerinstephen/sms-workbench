@@ -89,6 +89,11 @@ abstract class GateActivity extends Activity {
             ? android.R.style.Theme_Material_Dialog_Alert : android.R.style.Theme_Material_Light_Dialog_Alert);
     }
 
+    @Override protected void onCreate(Bundle savedInstanceState) {
+        ThemeAttrs.applyActivityTheme(this);
+        super.onCreate(savedInstanceState);
+    }
+
     @Override protected void onStart() {
         super.onStart();
         visible++;

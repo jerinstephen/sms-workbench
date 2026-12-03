@@ -9,7 +9,20 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.*;
 
-@Database(entities = {WorkbenchDatabase.Part.class, WorkbenchDatabase.OverrideRow.class, WorkbenchDatabase.TransactionRow.class, WorkbenchDatabase.HomeSummaryRow.class}, version = 7, exportSchema = false)
+@Database(
+    entities = {
+        WorkbenchDatabase.Part.class,
+        WorkbenchDatabase.OverrideRow.class,
+        WorkbenchDatabase.TransactionRow.class,
+        WorkbenchDatabase.HomeSummaryRow.class,
+        WorkbenchDatabase.PayeeRuleRow.class,
+        WorkbenchDatabase.TransactionAllocationRow.class,
+        WorkbenchDatabase.PauseItemRow.class
+    },
+    views = {WorkbenchDatabase.SpendTransactionRow.class},
+    version = 8,
+    exportSchema = false
+)
 public abstract class WorkbenchDatabase extends RoomDatabase {
     @Entity(tableName = "parts", primaryKeys = {"owner", "part"})
     public static class Part {
@@ -29,7 +42,8 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
         @Index("timestamp"), @Index("category"), @Index("merchant"), @Index("is_financial"),
         @Index(value = {"timestamp", "fingerprint"}, orders = {Index.Order.DESC, Index.Order.ASC}),
         @Index(value = {"is_financial", "timestamp", "fingerprint"}, orders = {Index.Order.ASC, Index.Order.DESC, Index.Order.ASC}),
-        @Index(value = {"is_financial", "category", "timestamp", "fingerprint"}, orders = {Index.Order.ASC, Index.Order.ASC, Index.Order.DESC, Index.Order.ASC})
+        @Index(value = {"is_financial", "category", "timestamp", "fingerprint"}, orders = {Index.Order.ASC, Index.Order.ASC, Index.Order.DESC, Index.Order.ASC}),
+        @Index(value = {"is_financial", "flow_type", "timestamp"}, orders = {Index.Order.ASC, Index.Order.ASC, Index.Order.DESC})
     })
     public static class TransactionRow {
         @PrimaryKey @NonNull public String fingerprint = "";
@@ -50,6 +64,77 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
         @ColumnInfo(name = "balance_paise") public Long balancePaise;
         @ColumnInfo(name = "balance_daily_report") public boolean balanceDailyReport;
         @ColumnInfo(name = "credit_card") public boolean creditCard;
+        @NonNull @ColumnInfo(name = "flow_type") public String flowType = FlowType.EXCLUDED.name();
+        @NonNull @ColumnInfo(name = "flow_type_source") public String flowTypeSource = FlowTypeSource.AUTO.name();
+        @ColumnInfo(name = "paired_transaction_id") public String pairedTransactionId;
+        @ColumnInfo(name = "effective_spend_paise") public long effectiveSpendPaise;
+        @ColumnInfo(name = "held_until") public Long heldUntil;
+        @ColumnInfo(name = "note") public String note;
+        @ColumnInfo(name = "trip_tag") public String tripTag;
+    }
+
+    @Entity(tableName = "payee_rules")
+    public static class PayeeRuleRow {
+        @PrimaryKey @NonNull @ColumnInfo(name = "payee_key") public String payeeKey = "";
+        @NonNull @ColumnInfo(name = "flow_type") public String flowType = FlowType.SPEND.name();
+        public String category;
+        @ColumnInfo(name = "created_at") public long createdAt;
+    }
+
+    @Entity(
+        tableName = "transaction_allocations",
+        primaryKeys = {"fingerprint", "category"},
+        indices = {@Index(value = {"flow_type", "timestamp", "category"}, orders = {Index.Order.ASC, Index.Order.DESC, Index.Order.ASC})}
+    )
+    public static class TransactionAllocationRow {
+        @NonNull public String fingerprint = "";
+        @NonNull public String category = "";
+        @ColumnInfo(name = "amount_paise") public long amountPaise;
+        public long timestamp;
+        @NonNull @ColumnInfo(name = "flow_type") public String flowType = FlowType.SPEND.name();
+        @ColumnInfo(name = "held_until") public Long heldUntil;
+    }
+
+    @Entity(tableName = "pause_items")
+    public static class PauseItemRow {
+        @PrimaryKey @NonNull public String id = "";
+        @NonNull public String name = "";
+        @ColumnInfo(name = "amount_paise") public long amountPaise;
+        @ColumnInfo(name = "created_at") public long createdAt;
+        @ColumnInfo(name = "remind_at") public long remindAt;
+        @NonNull public String status = "WAITING";
+    }
+
+    @DatabaseView(
+        viewName = "spend_transactions",
+        value = "SELECT fingerprint, timestamp, amount, direction, method, bank, account_suffix, merchant, merchant_display, category, category_source, confidence, is_financial, parser_version, rules_version, balance_paise, balance_daily_report, credit_card, flow_type, flow_type_source, paired_transaction_id, effective_spend_paise, held_until, note, trip_tag FROM transactions WHERE is_financial = 1 AND flow_type = 'SPEND' AND effective_spend_paise > 0"
+    )
+    public static class SpendTransactionRow {
+        @NonNull public String fingerprint = "";
+        public long timestamp;
+        public long amount;
+        @NonNull public String direction = "";
+        @NonNull public String method = "";
+        public String bank;
+        @ColumnInfo(name = "account_suffix") public String accountSuffix;
+        public String merchant;
+        @ColumnInfo(name = "merchant_display") public String merchantDisplay;
+        public String category;
+        @ColumnInfo(name = "category_source") public String categorySource;
+        public String confidence;
+        @ColumnInfo(name = "is_financial") public boolean isFinancial;
+        @ColumnInfo(name = "parser_version") public int parserVersion;
+        @ColumnInfo(name = "rules_version") public int rulesVersion;
+        @ColumnInfo(name = "balance_paise") public Long balancePaise;
+        @ColumnInfo(name = "balance_daily_report") public boolean balanceDailyReport;
+        @ColumnInfo(name = "credit_card") public boolean creditCard;
+        @NonNull @ColumnInfo(name = "flow_type") public String flowType = FlowType.SPEND.name();
+        @NonNull @ColumnInfo(name = "flow_type_source") public String flowTypeSource = FlowTypeSource.AUTO.name();
+        @ColumnInfo(name = "paired_transaction_id") public String pairedTransactionId;
+        @ColumnInfo(name = "effective_spend_paise") public long effectiveSpendPaise;
+        @ColumnInfo(name = "held_until") public Long heldUntil;
+        @ColumnInfo(name = "note") public String note;
+        @ColumnInfo(name = "trip_tag") public String tripTag;
     }
 
     @Entity(tableName = "home_summary")
@@ -84,7 +169,7 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
         @Query("SELECT fingerprint FROM transactions WHERE is_financial = 1 ORDER BY timestamp DESC") List<String> financialFingerprints();
         @Query("SELECT * FROM transactions WHERE is_financial = 1 ORDER BY timestamp DESC") List<TransactionRow> financialRows();
         @Query("SELECT * FROM transactions WHERE is_financial = 1 AND timestamp >= :start AND timestamp < :end ORDER BY timestamp DESC") List<TransactionRow> financialRange(long start, long end);
-        @Query("SELECT merchant, COUNT(*) AS txCount, SUM(amount) AS totalPaise FROM transactions WHERE is_financial = 1 AND direction = 'DEBIT' AND timestamp >= :start AND timestamp < :end AND merchant IS NOT NULL AND merchant != '' GROUP BY merchant ORDER BY totalPaise DESC LIMIT :limit") List<MerchantSum> topMerchants(long start, long end, int limit);
+        @Query("SELECT merchant, COUNT(*) AS txCount, SUM(effective_spend_paise) AS totalPaise FROM spend_transactions WHERE timestamp >= :start AND timestamp < :end AND merchant IS NOT NULL AND merchant != '' GROUP BY merchant ORDER BY totalPaise DESC LIMIT :limit") List<MerchantSum> topMerchants(long start, long end, int limit);
         @Query("SELECT COUNT(*) FROM transactions WHERE parser_version = :pv AND rules_version = :rv") int currentTransactionCount(int pv, int rv);
         @Query("SELECT COUNT(*) FROM transactions WHERE is_financial = 1 AND category_source IN ('merchant_list', 'keyword', 'auto')") int autoCategorizedCount();
         @Query("SELECT * FROM transactions WHERE category_source = 'user'") List<TransactionRow> userCategorizedRows();
@@ -109,6 +194,88 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
         List<MerchantDisplayRow> allMerchantDisplay();
     }
 
+    @Dao
+    public interface SpendingDao {
+        @Query("SELECT COALESCE(SUM(effective_spend_paise), 0) FROM spend_transactions WHERE timestamp >= :startMs AND timestamp < :endMs AND (held_until IS NULL OR held_until <= :nowMs)")
+        long sumSpendBetween(long startMs, long endMs, long nowMs);
+
+        @Query("SELECT COUNT(*) FROM spend_transactions WHERE timestamp >= :startMs AND timestamp < :endMs AND (held_until IS NULL OR held_until <= :nowMs)")
+        int countSpendBetween(long startMs, long endMs, long nowMs);
+
+        @Query("SELECT category, SUM(amount_paise) AS totalPaise, COUNT(DISTINCT fingerprint) AS txCount FROM transaction_allocations WHERE flow_type = 'SPEND' AND timestamp >= :startMs AND timestamp < :endMs AND (held_until IS NULL OR held_until <= :nowMs) GROUP BY category ORDER BY totalPaise DESC")
+        List<CategorySum> categorySumsBetween(long startMs, long endMs, long nowMs);
+
+        @Query("SELECT merchant, COUNT(*) AS txCount, SUM(effective_spend_paise) AS totalPaise FROM spend_transactions WHERE timestamp >= :startMs AND timestamp < :endMs AND (held_until IS NULL OR held_until <= :nowMs) AND merchant IS NOT NULL AND merchant != '' GROUP BY merchant ORDER BY totalPaise DESC LIMIT :limit")
+        List<MerchantSum> topMerchantsBetween(long startMs, long endMs, long nowMs, int limit);
+
+        @Query("SELECT COALESCE(SUM(effective_spend_paise), 0) FROM spend_transactions WHERE merchant = :merchant AND timestamp >= :startMs AND timestamp < :endMs AND (held_until IS NULL OR held_until <= :nowMs)")
+        long merchantTotalBetween(String merchant, long startMs, long endMs, long nowMs);
+
+        @Query("SELECT method, credit_card AS creditCard, SUM(effective_spend_paise) AS totalPaise, COUNT(*) AS txCount FROM spend_transactions WHERE timestamp >= :startMs AND timestamp < :endMs AND (held_until IS NULL OR held_until <= :nowMs) GROUP BY method, credit_card")
+        List<MethodSum> methodSumsBetween(long startMs, long endMs, long nowMs);
+
+        @Query("SELECT * FROM spend_transactions WHERE timestamp >= :startMs AND timestamp < :endMs AND (held_until IS NULL OR held_until <= :nowMs) ORDER BY timestamp DESC, fingerprint ASC")
+        List<SpendTransactionRow> spendRowsBetween(long startMs, long endMs, long nowMs);
+
+        @Query("SELECT timestamp FROM spend_transactions WHERE timestamp >= :startMs AND timestamp < :endMs AND (held_until IS NULL OR held_until <= :nowMs)")
+        List<Long> spendTimestampsBetween(long startMs, long endMs, long nowMs);
+
+        @Query("SELECT * FROM transactions WHERE is_financial = 1 AND timestamp >= :startMs AND timestamp < :endMs ORDER BY timestamp DESC, fingerprint ASC")
+        List<TransactionRow> financialRangeOrdered(long startMs, long endMs);
+
+        @Query("SELECT * FROM transactions WHERE is_financial = 1 AND flow_type IN (:flows) AND timestamp >= :startMs AND timestamp < :endMs ORDER BY timestamp DESC, fingerprint ASC")
+        List<TransactionRow> activityRowsByFlow(long startMs, long endMs, List<String> flows);
+
+        @Query("SELECT * FROM transactions WHERE flow_type_source = 'USER'")
+        List<TransactionRow> userFlowRows();
+
+        @Query("SELECT * FROM payee_rules ORDER BY created_at DESC")
+        List<PayeeRuleRow> allPayeeRules();
+
+        @Insert(onConflict = OnConflictStrategy.REPLACE)
+        void upsertPayeeRule(PayeeRuleRow row);
+
+        @Query("DELETE FROM payee_rules WHERE payee_key = :payeeKey")
+        void deletePayeeRule(String payeeKey);
+
+        @Query("DELETE FROM payee_rules")
+        void clearPayeeRules();
+
+        @Insert(onConflict = OnConflictStrategy.REPLACE)
+        void saveAllocations(List<TransactionAllocationRow> rows);
+
+        @Query("DELETE FROM transaction_allocations WHERE fingerprint = :fp")
+        void deleteAllocationsFor(String fp);
+
+        @Query("DELETE FROM transaction_allocations")
+        void clearAllocations();
+
+        @Query("SELECT * FROM pause_items ORDER BY created_at DESC")
+        List<PauseItemRow> allPauseItems();
+
+        @Query("SELECT * FROM pause_items WHERE status = 'WAITING' ORDER BY remind_at ASC")
+        List<PauseItemRow> waitingPauseItems();
+
+        @Query("SELECT COALESCE(SUM(amount_paise), 0) FROM pause_items WHERE status = 'SKIPPED'")
+        long sumSkippedPausePaise();
+
+        @Insert(onConflict = OnConflictStrategy.REPLACE)
+        void upsertPauseItem(PauseItemRow row);
+    }
+
+    public static class CategorySum {
+        public String category;
+        public long totalPaise;
+        public int txCount;
+    }
+
+    public static class MethodSum {
+        public String method;
+        public boolean creditCard;
+        public long totalPaise;
+        public int txCount;
+    }
+
     public static class MerchantDisplayRow {
         @NonNull public String fingerprint = "";
         @ColumnInfo(name = "merchant_display") public String merchantDisplay;
@@ -121,6 +288,7 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
     }
 
     abstract Parts parts();
+    abstract SpendingDao spending();
     private static WorkbenchDatabase instance;
 
     private static final Migration MIGRATION_1_2 = new Migration(1, 2) {
@@ -170,9 +338,33 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
 
     static synchronized WorkbenchDatabase open(Context context) {
         if (instance == null) instance = Room.databaseBuilder(context.getApplicationContext(),
-            WorkbenchDatabase.class, "workbench.sqlite").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).build();
+            WorkbenchDatabase.class, "workbench.sqlite").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8).build();
         return instance;
     }
+
+    static final Migration MIGRATION_7_8 = new Migration(7, 8) {
+        @Override public void migrate(@NonNull SupportSQLiteDatabase db) {
+            db.execSQL("ALTER TABLE `transactions` ADD COLUMN `flow_type` TEXT NOT NULL DEFAULT ''");
+            db.execSQL("ALTER TABLE `transactions` ADD COLUMN `flow_type_source` TEXT NOT NULL DEFAULT 'AUTO'");
+            db.execSQL("ALTER TABLE `transactions` ADD COLUMN `paired_transaction_id` TEXT");
+            db.execSQL("ALTER TABLE `transactions` ADD COLUMN `effective_spend_paise` INTEGER NOT NULL DEFAULT 0");
+            db.execSQL("ALTER TABLE `transactions` ADD COLUMN `held_until` INTEGER");
+            db.execSQL("ALTER TABLE `transactions` ADD COLUMN `note` TEXT");
+            db.execSQL("ALTER TABLE `transactions` ADD COLUMN `trip_tag` TEXT");
+            db.execSQL("UPDATE `transactions` SET `flow_type` = 'EXCLUDED', `flow_type_source` = 'USER', `effective_spend_paise` = 0 WHERE `direction` = 'DEBIT' AND `category` = 'Exclude from spending'");
+            db.execSQL("UPDATE `transactions` SET `flow_type` = 'SPEND', `flow_type_source` = 'AUTO', `effective_spend_paise` = `amount` WHERE `is_financial` = 1 AND `direction` = 'DEBIT' AND `flow_type` = ''");
+            db.execSQL("UPDATE `transactions` SET `flow_type` = 'INCOME', `flow_type_source` = 'AUTO', `effective_spend_paise` = 0 WHERE `is_financial` = 1 AND `direction` IN ('CREDIT', 'REFUND') AND `flow_type` = ''");
+            db.execSQL("UPDATE `transactions` SET `flow_type` = 'TRANSFER', `flow_type_source` = 'AUTO', `effective_spend_paise` = 0 WHERE `is_financial` = 1 AND `direction` = 'TRANSFER' AND `flow_type` = ''");
+            db.execSQL("UPDATE `transactions` SET `flow_type` = 'EXCLUDED', `flow_type_source` = 'AUTO', `effective_spend_paise` = 0 WHERE `flow_type` = ''");
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_is_financial_flow_type_timestamp` ON `transactions` (`is_financial`, `flow_type`, `timestamp` DESC)");
+            db.execSQL("CREATE TABLE IF NOT EXISTS `payee_rules` (`payee_key` TEXT NOT NULL, `flow_type` TEXT NOT NULL, `category` TEXT, `created_at` INTEGER NOT NULL, PRIMARY KEY(`payee_key`))");
+            db.execSQL("CREATE TABLE IF NOT EXISTS `transaction_allocations` (`fingerprint` TEXT NOT NULL, `category` TEXT NOT NULL, `amount_paise` INTEGER NOT NULL, `timestamp` INTEGER NOT NULL, `flow_type` TEXT NOT NULL, `held_until` INTEGER, PRIMARY KEY(`fingerprint`, `category`))");
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_transaction_allocations_flow_type_timestamp_category` ON `transaction_allocations` (`flow_type`, `timestamp` DESC, `category`)");
+            db.execSQL("INSERT OR IGNORE INTO `transaction_allocations` (`fingerprint`, `category`, `amount_paise`, `timestamp`, `flow_type`, `held_until`) SELECT `fingerprint`, COALESCE(NULLIF(`category`, ''), 'Other'), `effective_spend_paise`, `timestamp`, `flow_type`, `held_until` FROM `transactions` WHERE `is_financial` = 1 AND `flow_type` = 'SPEND' AND `effective_spend_paise` > 0");
+            db.execSQL("CREATE TABLE IF NOT EXISTS `pause_items` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `amount_paise` INTEGER NOT NULL, `created_at` INTEGER NOT NULL, `remind_at` INTEGER NOT NULL, `status` TEXT NOT NULL, PRIMARY KEY(`id`))");
+            db.execSQL("CREATE VIEW `spend_transactions` AS SELECT fingerprint, timestamp, amount, direction, method, bank, account_suffix, merchant, merchant_display, category, category_source, confidence, is_financial, parser_version, rules_version, balance_paise, balance_daily_report, credit_card, flow_type, flow_type_source, paired_transaction_id, effective_spend_paise, held_until, note, trip_tag FROM transactions WHERE is_financial = 1 AND flow_type = 'SPEND' AND effective_spend_paise > 0");
+        }
+    };
 
     // Split payload so large inboxes and receipt images fit Android cursor windows.
     void put(String owner, byte[] clear) {

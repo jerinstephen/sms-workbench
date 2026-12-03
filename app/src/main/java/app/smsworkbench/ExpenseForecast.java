@@ -30,10 +30,15 @@ final class ExpenseForecast {
             LocalDate today, ZoneId zone, String installed) throws IOException {
         var model = selectedModel(installed);
         var amounts = new HashMap<LocalDate, Double>();
-        for (var row : rows) {
+        long nowMs = System.currentTimeMillis();
+        var list = new ArrayList<Ledger.Message>();
+        for (var row : rows) list.add(row);
+        var spending = SpendingLedger.build(list, journal, adjusted, null, null, null, true, zone, nowMs);
+        for (var r : spending.allRows()) {
+            var row = r.message();
             LocalDate date = Instant.ofEpochMilli(row.date).atZone(zone).toLocalDate();
-            if (date.isBefore(today.minusDays(84)) || !date.isBefore(today)) continue;
-            double spent = Ledger.total(journal.allocations(adjusted, row)).doubleValue();
+            if (date.isBefore(today.minusDays(84)) || !date.isBefore(today) || !r.countsAsSpend(nowMs)) continue;
+            double spent = CategorySplit.rupees(r.effectiveSpendPaise()).doubleValue();
             if (spent > 0) amounts.merge(date, spent, Double::sum);
         }
         return new ExpenseForecast(amounts, today, model);

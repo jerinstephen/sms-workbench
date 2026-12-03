@@ -1,14 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="WorkbenchTheme" parent="android:style/Theme.Material.NoActionBar">
-        <item name="android:colorAccent">#9BE4C0</item>
-        <item name="android:windowBackground">#101B18</item>
-        <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar">false</item>
-    </style>
-    <style name="TripTheme" parent="android:style/Theme.Material.NoActionBar">
-        <item name="android:colorAccent">#9BE4C0</item>
-        <item name="android:windowBackground">#101B18</item>
-        <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar">false</item>
-    </style>
+    <style name="WorkbenchTheme" parent="WorkbenchTheme.Dark" />
+    <style name="TripTheme" parent="WorkbenchTheme.Dark" />
 </resources>

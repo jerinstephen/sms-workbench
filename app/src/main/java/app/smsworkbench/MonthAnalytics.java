@@ -31,6 +31,7 @@ final class MonthAnalytics {
     final Map<Integer, BigDecimal> expenseByDay = new TreeMap<>();
     record Movement(Ledger.Message message, String creditCategory, BigDecimal amount) {}
     final Map<Integer, java.util.List<Movement>> movementsByDay = new TreeMap<>();
+    final Map<Integer, java.util.List<Ledger.Message>> nonSpendByDay = new TreeMap<>();
     final java.util.Set<Integer> activeDays = new java.util.HashSet<>();
     int messages, incomeCount, expenseCount;
 
@@ -43,18 +44,29 @@ final class MonthAnalytics {
     }
 
     static Map<YearMonth, MonthAnalytics> index(Iterable<Ledger.Message> messages, ZoneId zone, FinanceAdjustments adjustments) {
+        return index(messages, zone, adjustments, DailyLedger.EMPTY);
+    }
+
+    static Map<YearMonth, MonthAnalytics> index(Iterable<Ledger.Message> messages, ZoneId zone, FinanceAdjustments adjustments, DailyLedger daily) {
         Map<YearMonth, MonthAnalytics> result = new TreeMap<>();
         var matched = PeopleSplit.linkedCredits(messages);
         matched.addAll(adjustments.repayments());
         var counted = new java.util.HashSet<String>();
+        var payeeRules = PayeeRule.fromDaily(daily);
+        long nowMs = System.currentTimeMillis();
+        var holds = TransferDetector.activeHolds(messages, daily, adjustments, nowMs);
         for (var item : messages) {
             var date = Instant.ofEpochMilli(item.date).atZone(zone);
+            FlowType flow = daily == null ? FlowType.inferDefault(item.transaction(), item.categoryOverride, item.body)
+                : daily.flowType(item, payeeRules);
+            boolean held = flow == FlowType.SPEND && holds.containsKey(item.fingerprint());
             boolean repayment = !matched.isEmpty() && item.transaction() != null
                 && item.transaction().kind == FinanceSms.Kind.CREDIT && matched.contains(CategoryReview.fingerprint(item));
             boolean includeCredit = !repayment || counted.add(CategoryReview.fingerprint(item));
             if (!adjustments.duplicates().isEmpty() && adjustments.duplicates().contains(item.fingerprint())) continue;
             var stats = result.computeIfAbsent(YearMonth.from(date), key -> new MonthAnalytics());
-            stats.add(item, date.getDayOfMonth(), repayment, includeCredit, adjustments.expense(item));
+            BigDecimal expense = (flow == FlowType.SPEND && !held) ? adjustments.expense(item) : null;
+            stats.add(item, date.getDayOfMonth(), repayment, includeCredit, expense, flow);
             var tx = item.transaction();
             if (tx != null && !BankBalances.accountLabel(item).isEmpty()
                     && !adjustments.duplicates().contains(CategoryReview.fingerprint(item))) {
@@ -66,11 +78,17 @@ final class MonthAnalytics {
         return result;
     }
 
-    private void add(Ledger.Message item, int day, boolean repayment, boolean includeCredit, BigDecimal expense) {
+    private void add(Ledger.Message item, int day, boolean repayment, boolean includeCredit, BigDecimal expense, FlowType flow) {
         int week = (day - 1) / 7;
         messages++;
         inboxCounts.merge(Ledger.label(item), 1, Integer::sum);
-        if (expense != null && expense.signum() > 0) {
+        if (flow == FlowType.TRANSFER || flow == FlowType.EXCLUDED || flow == FlowType.NOT_ME) {
+            var tx = item.transaction();
+            if (tx != null && tx.kind != FinanceSms.Kind.BILL) {
+                nonSpendByDay.computeIfAbsent(day, key -> new java.util.ArrayList<>()).add(item);
+            }
+        }
+        if (expense != null && expense.signum() > 0 && flow == FlowType.SPEND) {
             activeDays.add(day);
             movementsByDay.computeIfAbsent(day, key -> new java.util.ArrayList<>()).add(new Movement(item, null, expense));
             expenseCount++;
@@ -79,7 +97,7 @@ final class MonthAnalytics {
             weeks[week].expenses = weeks[week].expenses.add(expense);
         }
         var parsed = item.transaction();
-        if (!includeCredit || parsed == null || parsed.kind != FinanceSms.Kind.CREDIT || item.toll) return;
+        if (!includeCredit || parsed == null || parsed.kind != FinanceSms.Kind.CREDIT || item.toll || flow == FlowType.TRANSFER || flow == FlowType.EXCLUDED || flow == FlowType.NOT_ME) return;
         activeDays.add(day);
         total.incoming = total.incoming.add(parsed.amount);
         weeks[week].incoming = weeks[week].incoming.add(parsed.amount);

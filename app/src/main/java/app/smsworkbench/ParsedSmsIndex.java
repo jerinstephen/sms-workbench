@@ -4,17 +4,22 @@ import java.time.ZoneId;
 import java.util.*;
 
 final class ParsedSmsIndex {
-    static final int PARSER_VERSION = 3;
+    static final int PARSER_VERSION = 4;
 
     record Row(String fingerprint, long date, int type, boolean financial, int parserVersion, int rulesVersion,
                int kind, long amountPaise, String method, String bank, String cardLast4, boolean creditCard,
                String category, String merchant, Long balancePaise, boolean balanceDailyReport,
-               String categorySource, String confidence, String merchantDisplay) {
+               String categorySource, String confidence, String merchantDisplay,
+               String flowType, String flowTypeSource, String pairedTransactionId,
+               long effectiveSpendPaise, Long heldUntil, String note, String tripTag) {
         Row(String fingerprint, long date, int type, boolean financial, int parserVersion, int rulesVersion,
                 int kind, long amountPaise, String method, String bank, String cardLast4, boolean creditCard,
                 String category, String merchant, Long balancePaise, boolean balanceDailyReport) {
             this(fingerprint, date, type, financial, parserVersion, rulesVersion, kind, amountPaise,
-                method, bank, cardLast4, creditCard, category, merchant, balancePaise, balanceDailyReport, null, null, null);
+                method, bank, cardLast4, creditCard, category, merchant, balancePaise, balanceDailyReport,
+                null, null, null,
+                defaultFlowType(kind, category), FlowTypeSource.AUTO.name(), null,
+                defaultSpendPaise(kind, amountPaise, category), null, null, null);
         }
 
         Row(String fingerprint, long date, int type, boolean financial, int parserVersion, int rulesVersion,
@@ -23,7 +28,41 @@ final class ParsedSmsIndex {
                 String categorySource, String confidence) {
             this(fingerprint, date, type, financial, parserVersion, rulesVersion, kind, amountPaise,
                 method, bank, cardLast4, creditCard, category, merchant, balancePaise, balanceDailyReport,
-                categorySource, confidence, null);
+                categorySource, confidence, null,
+                defaultFlowType(kind, category), FlowTypeSource.AUTO.name(), null,
+                defaultSpendPaise(kind, amountPaise, category), null, null, null);
+        }
+
+        Row(String fingerprint, long date, int type, boolean financial, int parserVersion, int rulesVersion,
+                int kind, long amountPaise, String method, String bank, String cardLast4, boolean creditCard,
+                String category, String merchant, Long balancePaise, boolean balanceDailyReport,
+                String categorySource, String confidence, String merchantDisplay) {
+            this(fingerprint, date, type, financial, parserVersion, rulesVersion, kind, amountPaise,
+                method, bank, cardLast4, creditCard, category, merchant, balancePaise, balanceDailyReport,
+                categorySource, confidence, merchantDisplay,
+                defaultFlowType(kind, category), FlowTypeSource.AUTO.name(), null,
+                defaultSpendPaise(kind, amountPaise, category), null, null, null);
+        }
+
+        boolean countsAsSpend(long nowMs) {
+            return financial
+                && FlowType.SPEND.name().equals(flowType)
+                && effectiveSpendPaise > 0L
+                && (heldUntil == null || nowMs >= heldUntil);
+        }
+
+        private static String defaultFlowType(int kind, String category) {
+            if (Ledger.EXCLUDED.equals(category)) return FlowType.EXCLUDED.name();
+            return switch (kind) {
+                case 1 -> FlowType.SPEND.name();
+                case 2, 3 -> FlowType.INCOME.name();
+                case 4 -> FlowType.TRANSFER.name();
+                default -> FlowType.EXCLUDED.name();
+            };
+        }
+
+        private static long defaultSpendPaise(int kind, long amountPaise, String category) {
+            return kind == 1 && !Ledger.EXCLUDED.equals(category) ? Math.max(0L, amountPaise) : 0L;
         }
     }
 
@@ -39,7 +78,9 @@ final class ParsedSmsIndex {
             for (var key : daily.keys()) {
                 if (key.startsWith("merchant:") || key.startsWith("category:") || key.startsWith("budget:")
                         || key.startsWith("split:") || key.startsWith("people:") || key.startsWith("exclude:")
-                        || key.startsWith("cardpayacct:")) {
+                        || key.startsWith("cardpayacct:") || key.startsWith("flow:") || key.startsWith("flowsrc:")
+                        || key.startsWith("flowpair:") || key.startsWith("flowdismiss:") || key.startsWith("payeerule:")
+                        || key.startsWith("triptag:")) {
                     hash = 31 * hash + key.hashCode();
                     hash = 31 * hash + daily.get(key).hashCode();
                 }
@@ -76,11 +117,19 @@ final class ParsedSmsIndex {
     static Row parse(Ledger.Message m, DailyLedger daily, FinanceAdjustments adjusted,
                      ZoneId zone, int parserVersion, int rulesVersion,
                      Map<String, String> dictionary, boolean autoEnabled) {
+        return parse(m, daily, adjusted, zone, parserVersion, rulesVersion, dictionary, autoEnabled, null);
+    }
+
+    static Row parse(Ledger.Message m, DailyLedger daily, FinanceAdjustments adjusted,
+                     ZoneId zone, int parserVersion, int rulesVersion,
+                     Map<String, String> dictionary, boolean autoEnabled,
+                     SpendingLedger.ResolvedRow resolved) {
         String fp = m.fingerprint();
         boolean financial = isFinancial(m);
         if (!financial) {
             return new Row(fp, m.date, m.type, false, parserVersion, rulesVersion,
-                0, 0L, "", null, null, false, null, null, null, false, null, null, null);
+                0, 0L, "", null, null, false, null, null, null, false, null, null, null,
+                FlowType.EXCLUDED.name(), FlowTypeSource.AUTO.name(), null, 0L, null, null, null);
         }
         var tx = m.transaction();
         int kind = tx == null ? 0 : (tx.kind == FinanceSms.Kind.EXPENSE ? 1
@@ -89,18 +138,20 @@ final class ParsedSmsIndex {
             : tx.kind == FinanceSms.Kind.TRANSFER ? 4 : 5);
         long amountPaise = tx == null ? 0L : CategorySplit.paise(tx.amount);
         var method = adjusted == null ? Trip.Method.UNKNOWN : adjusted.method(m);
-        String methodName = method == null ? "" : method.name();
-        String bank = BankBalances.bankFor(m);
-        String cardLast4 = null;
-        boolean creditCard = false;
-        if (TransactionParties.hasCardDetails(m.body)) {
+        String methodName = resolved != null ? resolved.methodName() : (method == null ? "" : method.name());
+        String bank = resolved != null ? resolved.bank() : BankBalances.bankFor(m);
+        String cardLast4 = resolved != null ? resolved.accountSuffix() : null;
+        boolean creditCard = resolved != null && resolved.creditCard();
+        if (resolved == null && TransactionParties.hasCardDetails(m.body)) {
             cardLast4 = TransactionParties.cardSuffix(m.body);
             creditCard = CardAccounts.isCreditCard(m.body) && !CardAccounts.isDebitCard(m.body);
         }
         var catResult = AutoCategorizer.classify(m, daily, dictionary, autoEnabled);
-        String category = catResult.applied() ? catResult.category() : null;
-        String merchantDisplay = CategoryReview.merchant(m);
-        String merchant = DailyLedger.key(merchantDisplay);
+        String category = resolved != null ? resolved.category() : (catResult.applied() ? catResult.category() : null);
+        String catSource = resolved != null ? resolved.categorySource() : catResult.source();
+        String confidence = resolved != null ? resolved.confidence() : catResult.confidence();
+        String merchantDisplay = resolved != null ? resolved.merchantDisplay() : CategoryReview.merchant(m);
+        String merchant = resolved != null ? resolved.merchantKey() : DailyLedger.key(merchantDisplay);
         Long balancePaise = null;
         boolean balanceDaily = false;
         if (bank != null) {
@@ -110,8 +161,40 @@ final class ParsedSmsIndex {
                 balanceDaily = hist.get(0).latest().dailyReport();
             }
         }
+        DailyLedger safeDaily = daily == null ? DailyLedger.EMPTY : daily;
+        String flowType;
+        String flowSource;
+        String pairedId;
+        long effectiveSpendPaise;
+        Long heldUntil;
+        String note;
+        String tripTag;
+        if (resolved != null) {
+            flowType = resolved.flowType().name();
+            flowSource = resolved.flowTypeSource().name();
+            pairedId = resolved.pairedTransactionId();
+            effectiveSpendPaise = resolved.effectiveSpendPaise();
+            heldUntil = resolved.heldUntilMs();
+            note = resolved.note();
+            tripTag = resolved.tripTag();
+        } else {
+            FlowType ft = safeDaily.flowType(m);
+            flowType = ft.name();
+            flowSource = safeDaily.flowTypeSource(m).name();
+            String pair = safeDaily.get("flowpair:" + fp);
+            pairedId = pair.isEmpty() ? null : pair;
+            effectiveSpendPaise = ft == FlowType.SPEND ? CategorySplit.paise(
+                Ledger.total(safeDaily.allocations(adjusted == null ? FinanceAdjustments.EMPTY : adjusted, m))) : 0L;
+            heldUntil = null;
+            String n = safeDaily.note(m);
+            note = n.isEmpty() ? null : n;
+            String tag = safeDaily.get("triptag:" + fp);
+            if (tag.isEmpty()) tag = safeDaily.tags(m);
+            tripTag = tag.isEmpty() ? null : tag;
+        }
         return new Row(fp, m.date, m.type, true, parserVersion, rulesVersion,
             kind, amountPaise, methodName, bank, cardLast4, creditCard, category, merchant, balancePaise, balanceDaily,
-            catResult.source(), catResult.confidence(), merchantDisplay);
+            catSource, confidence, merchantDisplay,
+            flowType, flowSource, pairedId, effectiveSpendPaise, heldUntil, note, tripTag);
     }
 }

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <attr name="wbBackground" format="color|reference" />
+    <attr name="wbSurface" format="color|reference" />
+    <attr name="wbSurfaceRaised" format="color|reference" />
+    <attr name="wbChip" format="color|reference" />
+    <attr name="wbDivider" format="color|reference" />
+    <attr name="wbText" format="color|reference" />
+    <attr name="wbTextMuted" format="color|reference" />
+    <attr name="wbAccent" format="color|reference" />
+    <attr name="wbAccentSurface" format="color|reference" />
+    <attr name="wbTextOnAccent" format="color|reference" />
+    <attr name="wbOk" format="color|reference" />
+    <attr name="wbAttention" format="color|reference" />
+    <attr name="wbAttentionSurface" format="color|reference" />
+    <attr name="wbAttentionBorder" format="color|reference" />
+    <attr name="wbLavender" format="color|reference" />
+</resources>

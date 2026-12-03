@@ -34,8 +34,11 @@ final class LiveDebitTotals {
                 totals.computeIfPresent(fields[2],(key,amount)->amount.add(new BigDecimal(fields[1])));
         }
         if (month.equals(currentMonth) && !index.rows.containsKey(id) && !data.inbox().deleted().contains(id)) {
-            var parts=data.daily().allocations(index.adjustments,sms);
-            if (parts.size()==1) parts.forEach((k,v)->editor.putString(id,month+"\n"+v.toPlainString()+"\n"+k));
+            FlowType flow = data.daily().flowType(sms, PayeeRule.fromDaily(data.daily()));
+            if (flow == FlowType.SPEND) {
+                var parts = data.daily().allocations(index.adjustments, sms);
+                if (parts.size() == 1) parts.forEach((k, v) -> editor.putString(id, month + "\n" + v.toPlainString() + "\n" + k));
+            }
         }
         editor.apply();
         return Awareness.format(data.daily(),month,totals);

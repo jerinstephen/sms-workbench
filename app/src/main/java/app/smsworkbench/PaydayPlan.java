@@ -62,6 +62,102 @@ final class PaydayPlan {
         return total;
     }
 
+    record PaceSnapshot(
+        BigDecimal currentBalance,
+        String accountLabel,
+        long balanceTimeMs,
+        BigDecimal reservedBills,
+        BigDecimal protectedSavings,
+        BigDecimal freeMoney,
+        long daysLeft,
+        BigDecimal pace,
+        BigDecimal spentToday,
+        BigDecimal spentYesterday,
+        BigDecimal leftToday,
+        boolean hasPayday,
+        boolean hasBalance
+    ) {}
+
+    static PaceSnapshot pace(
+            DailyLedger ledger,
+            SpendingLedger spending,
+            LocalDate today,
+            ZoneId zone,
+            List<BankBalances.History> histories,
+            LocalDate explicitPayday
+    ) {
+        LocalDate payday = explicitPayday;
+        if (payday == null && ledger != null) {
+            try {
+                String raw = ledger.get("payday:date");
+                if (!raw.isEmpty()) payday = LocalDate.parse(raw);
+            } catch (DateTimeException ignored) {}
+        }
+        boolean hasPayday = payday != null && payday.isAfter(today);
+        long daysLeft = hasPayday ? Math.max(1L, payday.toEpochDay() - today.toEpochDay()) : 0L;
+
+        String manual = ledger == null ? "" : ledger.get("payday:balance");
+        BigDecimal currentBalance = manual.isEmpty() ? latestReportedBalanceOf(histories) : amount(manual);
+        boolean hasBalance = !manual.isEmpty() || !histories.isEmpty();
+        String accountLabel = "";
+        long balanceTimeMs = 0L;
+        if (!histories.isEmpty()) {
+            var latest = histories.get(0).latest();
+            if (latest != null) {
+                accountLabel = latest.bank() + (latest.account().isEmpty() ? "" : " ••" + latest.account());
+                balanceTimeMs = latest.effectiveAt() > 0 ? latest.effectiveAt() : latest.received();
+            }
+        }
+
+        BigDecimal protectedSavings = ledger == null ? BigDecimal.ZERO : amount(ledger.get("payday:goal")).max(BigDecimal.ZERO);
+        BigDecimal reservedBills = ledger == null ? BigDecimal.ZERO : amount(ledger.get("payday:bills")).max(BigDecimal.ZERO);
+        if (ledger != null && payday != null) {
+            var seenBills = new HashSet<String>();
+            if (spending != null) {
+                for (var r : spending.allRows()) {
+                    var m = r.message();
+                    if (!ledger.on("reserve", m.fingerprint())) continue;
+                    var bill = DueReminder.from(m, ledger);
+                    if (bill != null && !bill.closed(ledger) && seenBills.add(bill.id())
+                            && !bill.at().toLocalDate().isAfter(payday) && !bill.at().toLocalDate().isBefore(today)) {
+                        reservedBills = reservedBills.add(CategorySplit.rupees(bill.paise()));
+                    }
+                }
+            }
+            for (var bill : DueReminder.all(null, ledger)) {
+                if (ledger.on("reserve", bill.id()) && !bill.closed(ledger) && seenBills.add(bill.id())
+                        && !bill.at().toLocalDate().isAfter(payday) && !bill.at().toLocalDate().isBefore(today)) {
+                    reservedBills = reservedBills.add(CategorySplit.rupees(bill.paise()));
+                }
+            }
+        }
+
+        BigDecimal spentToday = spending == null ? BigDecimal.ZERO : spending.spendRupeesOnDay(today, zone);
+        BigDecimal spentYesterday = spending == null ? BigDecimal.ZERO : spending.spendRupeesOnDay(today.minusDays(1), zone);
+        // Freeze today's pace relative to start-of-day room if balance was reported before/adjusted by today's debits
+        BigDecimal free = currentBalance.subtract(reservedBills).subtract(protectedSavings).max(BigDecimal.ZERO);
+        BigDecimal pace = hasPayday
+            ? free.divide(BigDecimal.valueOf(Math.max(1L, daysLeft)), 2, RoundingMode.DOWN)
+            : BigDecimal.ZERO;
+        BigDecimal leftToday = pace.subtract(spentToday);
+        return new PaceSnapshot(
+            currentBalance, accountLabel, balanceTimeMs, reservedBills, protectedSavings,
+            free, daysLeft, pace, spentToday, spentYesterday, leftToday, hasPayday, hasBalance
+        );
+    }
+
+    static BigDecimal latestReportedBalanceOf(List<BankBalances.History> histories) {
+        BigDecimal total = BigDecimal.ZERO;
+        for (var h : histories) {
+            if (h.latest() != null && h.latest().amount() != null) {
+                total = total.add(h.latest().amount());
+            } else if (h.estimate() != null && h.estimate().amount() != null) {
+                total = total.add(h.estimate().amount());
+            }
+        }
+        return total;
+    }
+
     static Today today(DailyLedger ledger, List<Ledger.Message> messages, FinanceAdjustments adjusted,
                        LocalDate today, ZoneId zone, List<BankBalances.History> histories) {
         LocalDate payday;
@@ -72,15 +168,18 @@ final class PaydayPlan {
         BigDecimal balance = manual.isEmpty() ? balanceOf(histories) : amount(manual);
         BigDecimal room = balance.subtract(amount(ledger.get("payday:goal"))).subtract(amount(ledger.get("payday:bills")));
         long since = ledger.number(ledger.get("payday:since"));
+        var spending = SpendingLedger.build(messages, ledger, adjusted, null, null, null, true, zone, System.currentTimeMillis());
+        long nowMs = System.currentTimeMillis();
         BigDecimal spent = BigDecimal.ZERO;
-        for (var m : messages) {
+        for (var r : spending.allRows()) {
+            var m = r.message();
             var date = Instant.ofEpochMilli(m.date).atZone(zone).toLocalDate();
             if (date.isAfter(today)) continue;
-            var cost = Ledger.total(ledger.allocations(adjusted,m));
+            var cost = r.countsAsSpend(nowMs) ? CategorySplit.rupees(r.effectiveSpendPaise()) : BigDecimal.ZERO;
             if (date.equals(today)) spent = spent.add(cost);
             if (!manual.isEmpty() && m.date > since) room = room.subtract(cost);
-            if (ledger.on("reserve",m.fingerprint())) {
-                var bill = DueReminder.from(m,ledger);
+            if (ledger.on("reserve", m.fingerprint())) {
+                var bill = DueReminder.from(m, ledger);
                 if (bill != null && !bill.closed(ledger) && bill.at().toLocalDate().isBefore(payday))
                     room = room.subtract(CategorySplit.rupees(bill.paise()));
             }
@@ -145,14 +244,17 @@ final class PaydayPlan {
         var creditCards = new HashSet<CardAccounts.Id>();
         for (var account : cards) if (account.credit()) creditCards.add(account.id());
 
+        var spending = SpendingLedger.build(messages, ledger, adjusted, null, null, null, true, zone, System.currentTimeMillis());
+        long nowMs = System.currentTimeMillis();
         BigDecimal allSpentToday = BigDecimal.ZERO;
         BigDecimal upiSpentToday = BigDecimal.ZERO;
         int upiPaymentsToday = 0;
-        for (var m : messages) {
+        for (var r : spending.allRows()) {
+            var m = r.message();
             var date = Instant.ofEpochMilli(m.date).atZone(zone).toLocalDate();
             if (date.isAfter(today)) continue;
-            var cost = Ledger.total(ledger.allocations(adjusted, m));
-            if (cost == null || cost.signum() <= 0) continue;
+            var cost = r.countsAsSpend(nowMs) ? CategorySplit.rupees(r.effectiveSpendPaise()) : BigDecimal.ZERO;
+            if (cost.signum() <= 0) continue;
             if (date.equals(today)) allSpentToday = allSpentToday.add(cost);
             if (!manual.isEmpty() && m.date > since) room = room.subtract(cost);
             if (ledger.on("reserve", m.fingerprint())) {

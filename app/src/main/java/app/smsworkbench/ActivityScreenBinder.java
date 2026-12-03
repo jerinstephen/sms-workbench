@@ -1,0 +1,534 @@
+package app.smsworkbench;
+
+import android.app.AlertDialog;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.view.Gravity;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import java.math.BigDecimal;
+import java.time.*;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+
+/** Binds res/layout/screen_activity.xml matching Redesign Page 4 and Section 7.4 rules. */
+final class ActivityScreenBinder {
+    interface Callbacks {
+        void onMonthSelected(YearMonth month);
+        void onFlowFilterChanged(String filter);
+        void openBatchLabeling();
+        void clearSearchAndMethod();
+        void markSelectionNotSpend(List<Ledger.Message> chosen);
+        void changeSelectionCategory(List<Ledger.Message> chosen);
+        void cancelSelection();
+        void toggleSelection(String fingerprint, boolean enterSelectMode);
+        void resolveTransferPair(TransferDetector.Suggestion hold);
+        void openPayment(Ledger.Message message, BigDecimal displayedAmount);
+        void openConnectSms();
+    }
+
+    private static final DateTimeFormatter MONTH_LABEL = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH);
+    private static final DateTimeFormatter DAY_HEADER = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH);
+    private static final DateTimeFormatter TIME_HM = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH);
+
+    private ActivityScreenBinder() {}
+
+    static View inflateAndBind(
+            MainActivity activity,
+            LinearLayout container,
+            ThemeTokens theme,
+            YearMonth month,
+            ZoneId zone,
+            boolean archiveReady,
+            List<Ledger.Message> messages,
+            DailyLedger daily,
+            FinanceAdjustments adjustments,
+            Map<String, PayeeRule> rules,
+            String dailySearch,
+            String dailyMethod,
+            String dailyFlowFilter,
+            boolean oldestFirst,
+            boolean selecting,
+            Set<String> selectedFingerprints,
+            Callbacks cb
+    ) {
+        View root = LayoutInflater.from(activity).inflate(R.layout.screen_activity, container, false);
+        LinearLayout monthBtn = root.findViewById(R.id.activity_month_btn);
+        ImageView monthChev = root.findViewById(R.id.activity_month_chev);
+        MoneyTextView monthSummary = root.findViewById(R.id.activity_month_summary);
+        LinearLayout chipRow = root.findViewById(R.id.activity_filter_chips);
+        WorkbenchCardView batchCard = root.findViewById(R.id.activity_batch_card);
+        View batchDot = root.findViewById(R.id.activity_batch_dot);
+        TextView batchText = root.findViewById(R.id.activity_batch_text);
+        ImageView batchChev = root.findViewById(R.id.activity_batch_chev);
+        TextView activeFilterView = root.findViewById(R.id.activity_active_filter);
+        WorkbenchCardView selCard = root.findViewById(R.id.activity_selection_card);
+        TextView selTitle = root.findViewById(R.id.activity_selection_title);
+        LinearLayout selActions = root.findViewById(R.id.activity_selection_actions);
+        LinearLayout daysContainer = root.findViewById(R.id.activity_days_container);
+        TextView monthText = root.findViewById(R.id.activity_month_text);
+
+        monthChev.setColorFilter(theme.muted());
+        monthText.setTextColor(theme.ink());
+        monthSummary.setTextColor(theme.muted());
+        batchCard.setVariant(WorkbenchCardView.VARIANT_SURFACE, theme);
+        batchDot.setBackground(ThemeAttrs.rounded(activity, theme.accent(), 99, 0));
+        batchChev.setColorFilter(theme.muted());
+
+        if (!archiveReady) {
+            var load = new WorkbenchCardView(activity);
+            load.setVariant(WorkbenchCardView.VARIANT_SURFACE, theme);
+            var tv = new TextView(activity);
+            tv.setText("Loading Activity…");
+            tv.setTextColor(theme.muted());
+            load.addView(tv);
+            daysContainer.addView(load);
+            return root;
+        }
+
+        monthText.setText(month.format(MONTH_LABEL));
+        monthBtn.setOnClickListener(v -> showMonthPicker(activity, month, zone, cb));
+
+        long nowMs = System.currentTimeMillis();
+        long monthStart = month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
+        long monthEnd = month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
+        var spending = SpendingLedger.build(messages, daily, adjustments, rules, null, null, true, zone, nowMs);
+
+        BigDecimal monthOut = BigDecimal.ZERO;
+        int monthSpendCount = 0;
+        var spendByDay = new HashMap<LocalDate, BigDecimal>();
+        var spendRowsByDay = new HashMap<LocalDate, List<SpendingLedger.ResolvedRow>>();
+        var otherRowsByDay = new HashMap<LocalDate, List<SpendingLedger.ResolvedRow>>();
+        var holdsByDay = new HashMap<LocalDate, List<TransferDetector.Suggestion>>();
+        var holdCreditFingerprints = new HashSet<String>();
+
+        for (var hold : spending.activeSuggestions()) {
+            var dDate = Instant.ofEpochMilli(hold.debit().date).atZone(zone).toLocalDate();
+            if (YearMonth.from(dDate).equals(month)) {
+                holdsByDay.computeIfAbsent(dDate, k -> new ArrayList<>()).add(hold);
+                if (hold.credit() != null) holdCreditFingerprints.add(hold.credit().fingerprint());
+            }
+        }
+
+        for (var r : spending.allRows()) {
+            var m = r.message();
+            if (m.date < monthStart || m.date >= monthEnd || m.transaction() == null) continue;
+            if (m.transaction().kind == FinanceSms.Kind.BILL) continue;
+            if (adjustments != null && adjustments.duplicates().contains(m.fingerprint())) continue;
+
+            LocalDate day = Instant.ofEpochMilli(m.date).atZone(zone).toLocalDate();
+            if (r.countsAsSpend(nowMs)) {
+                BigDecimal amt = CategorySplit.rupees(r.effectiveSpendPaise());
+                monthOut = monthOut.add(amt);
+                monthSpendCount++;
+                spendByDay.merge(day, amt, BigDecimal::add);
+                spendRowsByDay.computeIfAbsent(day, k -> new ArrayList<>()).add(r);
+            } else if (!holdsByDay.getOrDefault(day, Collections.emptyList()).stream()
+                    .anyMatch(h -> h.debit().fingerprint().equals(m.fingerprint()))
+                    && !holdCreditFingerprints.contains(m.fingerprint())) {
+                otherRowsByDay.computeIfAbsent(day, k -> new ArrayList<>()).add(r);
+            }
+        }
+
+        monthSummary.setText(MoneyFormat.whole(monthOut) + " out · " + monthSpendCount
+            + (monthSpendCount == 1 ? " payment" : " payments"));
+
+        // Filter chips: All | Spending | Money In | Transfers
+        int chipGap = ThemeAttrs.dp(activity, 8);
+        for (String opt : new String[]{"All", "Spending", "Money In", "Transfers"}) {
+            var chip = new WorkbenchChipView(activity);
+            chip.setText(opt);
+            chip.setChipState(opt.equals(dailyFlowFilter) ? WorkbenchChipView.State.ACTIVE : WorkbenchChipView.State.NORMAL, theme);
+            chip.setOnClickListener(v -> cb.onFlowFilterChanged(opt));
+            var lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.setMarginEnd(chipGap);
+            chipRow.addView(chip, lp);
+        }
+
+        // Batch label strip when uncategorized groups > 0
+        if ("All".equals(dailyFlowFilter) || "Spending".equals(dailyFlowFilter)) {
+            var batch = new ReviewBatch(ParsedSmsIndex.filterFinancial(messages), daily, adjustments);
+            if (!batch.pending.isEmpty()) {
+                int groupCount = batch.pending.size();
+                batchCard.setVisibility(View.VISIBLE);
+                batchText.setText("Label in batches · " + groupCount + (groupCount == 1 ? " group" : " groups") + ", biggest first");
+                batchCard.setOnClickListener(v -> cb.openBatchLabeling());
+            }
+        }
+
+        // Active search/method indicator
+        boolean hasSearchOrMethod = !dailySearch.isEmpty() || !"All methods".equals(dailyMethod) || oldestFirst;
+        if (hasSearchOrMethod) {
+            var sb = new StringJoiner(" · ");
+            if (!dailySearch.isEmpty()) sb.add("\"" + dailySearch + "\"");
+            if (!"All methods".equals(dailyMethod)) sb.add(dailyMethod);
+            if (oldestFirst) sb.add("Oldest first");
+            activeFilterView.setText("Filtered: " + sb + " (Tap to clear)");
+            activeFilterView.setVisibility(View.VISIBLE);
+            activeFilterView.setOnClickListener(v -> cb.clearSearchAndMethod());
+        }
+
+        // Multi-select bar
+        if (selecting) {
+            selCard.setVariant(WorkbenchCardView.VARIANT_RAISED, theme);
+            selCard.setVisibility(View.VISIBLE);
+            selTitle.setText(selectedFingerprints.size() + " Selected");
+            var chosen = new ArrayList<Ledger.Message>();
+            for (var m : messages) if (selectedFingerprints.contains(m.fingerprint())) chosen.add(m);
+            addSelectChip(activity, selActions, "Not a Spend", theme, () -> cb.markSelectionNotSpend(chosen));
+            addSelectChip(activity, selActions, "Change Category", theme, () -> cb.changeSelectionCategory(chosen));
+            addSelectChip(activity, selActions, "Cancel", theme, cb::cancelSelection);
+        }
+
+        // Day loop
+        LocalDate today = LocalDate.now(zone);
+        int maxDay = month.equals(YearMonth.from(today)) ? today.getDayOfMonth() : month.lengthOfMonth();
+        String query = dailySearch.toLowerCase(Locale.ROOT);
+        boolean anyShown = false;
+
+        for (int off = 0; off < maxDay; off++) {
+            int dayNum = oldestFirst ? off + 1 : maxDay - off;
+            LocalDate day = month.atDay(dayNum);
+
+            var daySpends = filterRows(spendRowsByDay.getOrDefault(day, Collections.emptyList()), activity, query, dailyMethod, dailyFlowFilter, true);
+            var dayOthers = filterRows(otherRowsByDay.getOrDefault(day, Collections.emptyList()), activity, query, dailyMethod, dailyFlowFilter, false);
+            var dayHolds = ("All".equals(dailyFlowFilter) || "Transfers".equals(dailyFlowFilter)) && dailySearch.isEmpty() && "All methods".equals(dailyMethod)
+                ? holdsByDay.getOrDefault(day, Collections.emptyList())
+                : Collections.<TransferDetector.Suggestion>emptyList();
+
+            boolean hasContent = !daySpends.isEmpty() || !dayOthers.isEmpty() || !dayHolds.isEmpty();
+            boolean showQuietDay = !hasContent && dailySearch.isEmpty() && "All methods".equals(dailyMethod)
+                && "All".equals(dailyFlowFilter) && (!spendRowsByDay.isEmpty() || day.equals(today));
+            if (!hasContent && !showQuietDay) continue;
+
+            anyShown = true;
+            // Day Header Row
+            var headerRow = new LinearLayout(activity);
+            headerRow.setOrientation(LinearLayout.HORIZONTAL);
+            headerRow.setGravity(Gravity.CENTER_VERTICAL);
+            headerRow.setPadding(0, ThemeAttrs.dp(activity, 14), 0, ThemeAttrs.dp(activity, 6));
+            var dayLbl = new SectionLabelView(activity);
+            dayLbl.setText(DAY_HEADER.format(day));
+            headerRow.addView(dayLbl, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+            BigDecimal spentForDay = spendByDay.getOrDefault(day, BigDecimal.ZERO);
+            var dayRight = new MoneyTextView(activity);
+            if (spentForDay.signum() == 0) {
+                dayRight.setText("✓ No spending");
+                dayRight.setTextColor(theme.income());
+                dayRight.setTextSize(13);
+            } else {
+                dayRight.setText(MoneyFormat.whole(spentForDay) + " spent");
+                dayRight.setTextColor(theme.muted());
+                dayRight.setTextSize(13);
+                dayRight.setTypeface(Typeface.DEFAULT, Typeface.NORMAL);
+            }
+            headerRow.addView(dayRight);
+            daysContainer.addView(headerRow);
+
+            // Amber transfer suggestion cards for this day
+            for (var hold : dayHolds) {
+                addTransferCard(activity, daysContainer, hold, zone, theme, cb);
+            }
+
+            // Rows for this day (spends first, then non-spend / credits matching filter)
+            var combined = new ArrayList<SpendingLedger.ResolvedRow>(daySpends.size() + dayOthers.size());
+            combined.addAll(daySpends);
+            combined.addAll(dayOthers);
+            combined.sort((a, b) -> Long.compare(b.message().date, a.message().date));
+
+            if (!combined.isEmpty()) {
+                for (var r : combined) {
+                    addTransactionRow(activity, daysContainer, r, zone, theme, selecting, selectedFingerprints, cb);
+                }
+            }
+        }
+
+        if (!anyShown) {
+            var empty = new WorkbenchCardView(activity);
+            empty.setVariant(WorkbenchCardView.VARIANT_SURFACE, theme);
+            var t = new TextView(activity);
+            t.setText(messages.isEmpty() ? "No Bank SMS Connected Yet" : "No Matching Payments This Month");
+            t.setTextSize(16);
+            t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            t.setTextColor(theme.ink());
+            empty.addView(t);
+            if (messages.isEmpty()) {
+                var btn = new WorkbenchPrimaryButton(activity);
+                btn.setText("Connect SMS");
+                btn.setOnClickListener(v -> cb.openConnectSms());
+                empty.addView(btn);
+            } else if (!dailySearch.isEmpty() || !"All methods".equals(dailyMethod) || !"All".equals(dailyFlowFilter)) {
+                var btn = new WorkbenchChipView(activity);
+                btn.setText("Reset Filters");
+                btn.setOnClickListener(v -> {
+                    cb.onFlowFilterChanged("All");
+                    cb.clearSearchAndMethod();
+                });
+                empty.addView(btn);
+            }
+            daysContainer.addView(empty);
+        }
+
+        return root;
+    }
+
+    private static List<SpendingLedger.ResolvedRow> filterRows(
+            List<SpendingLedger.ResolvedRow> source,
+            MainActivity activity,
+            String query,
+            String dailyMethod,
+            String flowFilter,
+            boolean isSpendBucket
+    ) {
+        if (source.isEmpty()) return Collections.emptyList();
+        var out = new ArrayList<SpendingLedger.ResolvedRow>();
+        for (var r : source) {
+            FlowType ft = r.flowType();
+            if ("Spending".equals(flowFilter) && (!isSpendBucket || ft != FlowType.SPEND)) continue;
+            if ("Money In".equals(flowFilter) && ft != FlowType.INCOME) continue;
+            if ("Transfers".equals(flowFilter) && (ft != FlowType.TRANSFER && ft != FlowType.EXCLUDED && ft != FlowType.NOT_ME)) continue;
+            var msg = r.message();
+            if (!"All methods".equals(dailyMethod) && !dailyMethod.equals(activity.paymentMethod(msg))) continue;
+            if (!query.isEmpty()) {
+                String hay = (msg.body + " " + Objects.toString(r.merchantDisplay(), "") + " " + Objects.toString(r.category(), "")).toLowerCase(Locale.ROOT);
+                if (!hay.contains(query)) continue;
+            }
+            out.add(r);
+        }
+        return out;
+    }
+
+    private static void addTransferCard(
+            MainActivity activity,
+            LinearLayout parent,
+            TransferDetector.Suggestion hold,
+            ZoneId zone,
+            ThemeTokens theme,
+            Callbacks cb
+    ) {
+        var card = new WorkbenchCardView(activity);
+        card.setVariant(WorkbenchCardView.VARIANT_ATTENTION, theme);
+        var lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.setMargins(0, ThemeAttrs.dp(activity, 4), 0, ThemeAttrs.dp(activity, 10));
+        parent.addView(card, lp);
+
+        var top = new LinearLayout(activity);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        var icon = new ImageView(activity);
+        icon.setImageResource(R.drawable.ic_transfer);
+        icon.setColorFilter(theme.attention());
+        var iconLp = new LinearLayout.LayoutParams(ThemeAttrs.dp(activity, 18), ThemeAttrs.dp(activity, 18));
+        iconLp.setMarginEnd(ThemeAttrs.dp(activity, 8));
+        top.addView(icon, iconLp);
+        var hdr = new SectionLabelView(activity);
+        hdr.setText("Looks Like a Transfer");
+        hdr.setTextColor(theme.attention());
+        top.addView(hdr);
+        card.addView(top);
+
+        BigDecimal amt = hold.debit().transaction() == null ? BigDecimal.ZERO : hold.debit().transaction().amount;
+        var dParty = TransactionParties.from(hold.debit(), false);
+        String dName = dParty.to().isEmpty() ? dParty.toLabel() : dParty.to();
+        String dTime = TIME_HM.format(Instant.ofEpochMilli(hold.debit().date).atZone(zone));
+        addTransferSubRow(activity, card, dName.isEmpty() ? "D" : dName.substring(0, 1).toUpperCase(Locale.ROOT),
+            dName, activity.paymentMethod(hold.debit()) + " · " + dTime + " · sent", "−" + MoneyFormat.whole(amt), theme.ink(), theme);
+
+        if (hold.credit() != null) {
+            var cParty = TransactionParties.from(hold.credit(), true);
+            String cAcct = BankBalances.accountLabel(hold.credit());
+            if (cAcct.isEmpty()) cAcct = cParty.fromLabel();
+            addTransferSubRow(activity, card, "₹", "Credit Received",
+                cAcct + " · " + hold.reason().replace(MoneyFormat.compact(amt) + " also came in ", ""),
+                "+" + MoneyFormat.whole(amt), theme.income(), theme);
+        } else {
+            var reason = new TextView(activity);
+            reason.setText(hold.reason());
+            reason.setTextSize(13);
+            reason.setTextColor(theme.muted());
+            reason.setPadding(0, ThemeAttrs.dp(activity, 4), 0, ThemeAttrs.dp(activity, 8));
+            card.addView(reason);
+        }
+
+        var btn = new WorkbenchPrimaryButton(activity);
+        btn.setText("Mark as Transfer, Not Spending");
+        btn.setVariant(WorkbenchPrimaryButton.Variant.ATTENTION, theme);
+        btn.setOnClickListener(v -> cb.resolveTransferPair(hold));
+        var btnLp = new LinearLayout.LayoutParams(-1, -2);
+        btnLp.topMargin = ThemeAttrs.dp(activity, 8);
+        card.addView(btn, btnLp);
+    }
+
+    private static void addTransferSubRow(
+            MainActivity activity,
+            LinearLayout card,
+            String badgeText,
+            String title,
+            String subtitle,
+            String amountStr,
+            int amountColor,
+            ThemeTokens theme
+    ) {
+        var row = new LinearLayout(activity);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, ThemeAttrs.dp(activity, 10), 0, ThemeAttrs.dp(activity, 4));
+        card.addView(row);
+
+        var badge = new TextView(activity);
+        badge.setText(badgeText);
+        badge.setGravity(Gravity.CENTER);
+        badge.setTextSize(14);
+        badge.setTypeface(Typeface.DEFAULT_BOLD);
+        badge.setTextColor(badgeText.equals("₹") ? theme.income() : theme.muted());
+        badge.setBackground(ThemeAttrs.rounded(activity, theme.chip(), 99, 0));
+        int sz = ThemeAttrs.dp(activity, 36);
+        var bLp = new LinearLayout.LayoutParams(sz, sz);
+        bLp.setMarginEnd(ThemeAttrs.dp(activity, 12));
+        row.addView(badge, bLp);
+
+        var mid = new LinearLayout(activity);
+        mid.setOrientation(LinearLayout.VERTICAL);
+        var t = new TextView(activity);
+        t.setText(title);
+        t.setTextSize(15);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTextColor(theme.ink());
+        mid.addView(t);
+        var s = new TextView(activity);
+        s.setText(subtitle);
+        s.setTextSize(12);
+        s.setTextColor(theme.muted());
+        mid.addView(s);
+        row.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        var val = new MoneyTextView(activity);
+        val.setText(amountStr);
+        val.setTextSize(16);
+        val.setTextColor(amountColor);
+        row.addView(val);
+    }
+
+    private static void addTransactionRow(
+            MainActivity activity,
+            LinearLayout parent,
+            SpendingLedger.ResolvedRow r,
+            ZoneId zone,
+            ThemeTokens theme,
+            boolean selecting,
+            Set<String> selectedFps,
+            Callbacks cb
+    ) {
+        var msg = r.message();
+        String fp = msg.fingerprint();
+        boolean isSelected = selecting && selectedFps.contains(fp);
+        var tx = msg.transaction();
+        boolean credit = tx.kind == FinanceSms.Kind.CREDIT || tx.kind == FinanceSms.Kind.REFUND;
+        var parties = TransactionParties.from(msg, credit);
+
+        var row = new LinearLayout(activity);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(ThemeAttrs.dp(activity, 56));
+        row.setPadding(ThemeAttrs.dp(activity, 4), ThemeAttrs.dp(activity, 8), ThemeAttrs.dp(activity, 4), ThemeAttrs.dp(activity, 8));
+        if (isSelected) row.setBackground(ThemeAttrs.rounded(activity, theme.tint(), 16, theme.accent()));
+        row.setFocusable(true);
+        parent.addView(row);
+
+        String title = r.merchantDisplay() != null && !r.merchantDisplay().isEmpty()
+            ? r.merchantDisplay()
+            : (credit ? parties.fromLabel() : parties.toLabel());
+        String catLabel = r.category() == null || r.category().isEmpty() ? Ledger.category(msg) : r.category();
+        String subtitle = switch (r.flowType()) {
+            case TRANSFER -> "Transfer · Not spending";
+            case EXCLUDED -> "Excluded · Not spending";
+            case NOT_ME -> "Flagged as Not Me";
+            case INCOME -> "Money in · " + activity.paymentMethod(msg);
+            case SPEND -> catLabel + " · " + TIME_HM.format(Instant.ofEpochMilli(msg.date).atZone(zone));
+        };
+
+        var badge = new TextView(activity);
+        String badgeChar = isSelected ? "✓" : ("Subscriptions".equals(catLabel) ? "↻"
+            : title.isEmpty() ? "•" : title.substring(0, 1).toUpperCase(Locale.ROOT));
+        badge.setText(badgeChar);
+        badge.setGravity(Gravity.CENTER);
+        badge.setTextSize(15);
+        badge.setTypeface(Typeface.DEFAULT_BOLD);
+        badge.setTextColor(isSelected ? theme.textOnAccent() : theme.ink());
+        badge.setBackground(ThemeAttrs.rounded(activity, isSelected ? theme.accentSurface() : theme.surfaceRaised(), 99, 0));
+        int sz = ThemeAttrs.dp(activity, 40);
+        var bLp = new LinearLayout.LayoutParams(sz, sz);
+        bLp.setMarginEnd(ThemeAttrs.dp(activity, 12));
+        row.addView(badge, bLp);
+
+        var mid = new LinearLayout(activity);
+        mid.setOrientation(LinearLayout.VERTICAL);
+        var tvTitle = new TextView(activity);
+        tvTitle.setText(title);
+        tvTitle.setTextSize(15);
+        tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        tvTitle.setTextColor(theme.ink());
+        tvTitle.setMaxLines(1);
+        mid.addView(tvTitle);
+        var tvSub = new TextView(activity);
+        tvSub.setText(subtitle);
+        tvSub.setTextSize(13);
+        tvSub.setTextColor(theme.muted());
+        tvSub.setMaxLines(1);
+        mid.addView(tvSub);
+        row.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        BigDecimal shownAmt = r.countsAsSpend(System.currentTimeMillis())
+            ? CategorySplit.rupees(r.effectiveSpendPaise())
+            : tx.amount;
+        var val = new MoneyTextView(activity);
+        val.setText((credit ? "+" : "−") + MoneyFormat.compact(shownAmt));
+        val.setTextSize(16);
+        int valColor = r.flowType() == FlowType.INCOME ? theme.income()
+            : r.flowType() == FlowType.SPEND ? theme.ink() : theme.muted();
+        val.setTextColor(valColor);
+        val.setPadding(ThemeAttrs.dp(activity, 10), 0, 0, 0);
+        row.addView(val);
+
+        row.setOnLongClickListener(v -> {
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+            cb.toggleSelection(fp, true);
+            return true;
+        });
+        row.setOnClickListener(v -> {
+            if (selecting) cb.toggleSelection(fp, false);
+            else cb.openPayment(msg, shownAmt);
+        });
+    }
+
+    private static void addSelectChip(MainActivity activity, LinearLayout row, String label, ThemeTokens theme, Runnable click) {
+        var chip = new WorkbenchChipView(activity);
+        chip.setText(label);
+        chip.setChipState(WorkbenchChipView.State.NORMAL, theme);
+        chip.setOnClickListener(v -> click.run());
+        var lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.setMarginEnd(ThemeAttrs.dp(activity, 6));
+        row.addView(chip, lp);
+    }
+
+    private static void showMonthPicker(MainActivity activity, YearMonth current, ZoneId zone, Callbacks cb) {
+        YearMonth now = YearMonth.now(zone);
+        var months = new ArrayList<YearMonth>();
+        var labels = new ArrayList<String>();
+        for (int i = 0; i < 18; i++) {
+            YearMonth ym = now.minusMonths(i);
+            months.add(ym);
+            labels.add(ym.format(MONTH_LABEL));
+        }
+        new AlertDialog.Builder(activity.dialogContext())
+            .setTitle("Choose Month")
+            .setItems(labels.toArray(new String[0]), (d, which) -> cb.onMonthSelected(months.get(which)))
+            .setNegativeButton("Cancel", null)
+            .show();
+    }
+}

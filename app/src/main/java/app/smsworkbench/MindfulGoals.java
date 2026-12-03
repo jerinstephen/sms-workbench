@@ -15,13 +15,15 @@ final class MindfulGoals {
     }
 
     static int noSpendStreak(List<Ledger.Message> financialMessages, LocalDate today, ZoneId zone) {
-        var spendDays = new HashSet<LocalDate>();
-        for (var m : financialMessages) {
-            var tx = m.transaction();
-            if (tx != null && tx.kind == FinanceSms.Kind.EXPENSE && tx.amount.signum() > 0) {
-                spendDays.add(Instant.ofEpochMilli(m.date).atZone(zone).toLocalDate());
-            }
-        }
+        return noSpendStreak(financialMessages, DailyLedger.EMPTY, FinanceAdjustments.EMPTY, today, zone);
+    }
+
+    static int noSpendStreak(List<Ledger.Message> financialMessages, DailyLedger daily, FinanceAdjustments adjusted, LocalDate today, ZoneId zone) {
+        var ledger = SpendingLedger.build(financialMessages, daily, adjusted, null, null, null, true, zone, System.currentTimeMillis());
+        return noSpendStreak(ledger.spendDays(zone), today);
+    }
+
+    static int noSpendStreak(Set<LocalDate> spendDays, LocalDate today) {
         if (spendDays.contains(today)) return 0;
         int streak = 0;
         for (int i = 0; i < 60; i++) {
@@ -32,14 +34,17 @@ final class MindfulGoals {
     }
 
     static int challengeCompletedDays(Challenge challenge, List<Ledger.Message> financialMessages, LocalDate today, ZoneId zone) {
+        return challengeCompletedDays(challenge, financialMessages, DailyLedger.EMPTY, FinanceAdjustments.EMPTY, today, zone);
+    }
+
+    static int challengeCompletedDays(Challenge challenge, List<Ledger.Message> financialMessages, DailyLedger daily, FinanceAdjustments adjusted, LocalDate today, ZoneId zone) {
         if (challenge == null || today.isBefore(challenge.start())) return 0;
-        var spendDays = new HashSet<LocalDate>();
-        for (var m : financialMessages) {
-            var tx = m.transaction();
-            if (tx != null && tx.kind == FinanceSms.Kind.EXPENSE && tx.amount.signum() > 0) {
-                spendDays.add(Instant.ofEpochMilli(m.date).atZone(zone).toLocalDate());
-            }
-        }
+        var ledger = SpendingLedger.build(financialMessages, daily, adjusted, null, null, null, true, zone, System.currentTimeMillis());
+        return challengeCompletedDays(challenge, ledger.spendDays(zone), today);
+    }
+
+    static int challengeCompletedDays(Challenge challenge, Set<LocalDate> spendDays, LocalDate today) {
+        if (challenge == null || today.isBefore(challenge.start())) return 0;
         int done = 0;
         for (int i = 0; i < challenge.targetDays(); i++) {
             LocalDate day = challenge.start().plusDays(i);

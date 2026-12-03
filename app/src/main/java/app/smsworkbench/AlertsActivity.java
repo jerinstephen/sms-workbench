@@ -59,7 +59,7 @@ public final class AlertsActivity extends GateActivity {
         if (settings) settings(); else history();
     }
     private void history() {
-        button(page, "Mark all as read", false, () -> { AlertHistory.mark(this, null); render(); });
+        button(page, "Mark All Read", false, () -> { AlertHistory.mark(this, null); render(); });
         var scroll = new HorizontalScrollView(this); scroll.setHorizontalScrollBarEnabled(false); page.addView(scroll);
         var chips = new LinearLayout(this); scroll.addView(chips);
         for (String value : new String[]{"All", "Money", "OTP", "Smart", "Trips"}) button(chips, value, filter.equals(value), () -> { filter = value; render(); });
@@ -83,20 +83,20 @@ public final class AlertsActivity extends GateActivity {
                 if ("Trips".equals(entry.type())) startActivity(new Intent(this, TripActivity.class).putExtra("trip",entry.target().replace("trip:","")));
                 else if (!entry.target().isEmpty()) startActivity(new Intent(this, MainActivity.class).setAction(FinanceAlerts.OPEN_SPENDING)
                     .setData(android.net.Uri.parse("workbench://notice/details/" + entry.target())));
-                else if (!"OTP".equals(entry.type())) startActivity(new Intent(this, MainActivity.class).putExtra(MainActivity.TAB_EXTRA, "Spending"));
+                else if (!"OTP".equals(entry.type())) startActivity(new Intent(this, MainActivity.class).putExtra(MainActivity.TAB_EXTRA, "Insights"));
                 else Toast.makeText(this, "Verification codes are available only in the live notification.", Toast.LENGTH_SHORT).show();
                 render();
             }));
         }
-        if (count == 0) { var card = card(page); text(card, "No alerts yet", 20, colors.ink(), true); text(card, "New enabled alerts will appear here. You can manage delivery in Notifications.", 14, colors.muted(), false); }
+        if (count == 0) { var card = card(page); text(card, "No Alerts Yet", 20, colors.ink(), true); text(card, "New enabled alerts will appear here. You can manage delivery in Notifications.", 14, colors.muted(), false); }
         text(page, "Alerts are kept for 30 days on this phone. Verification codes are never saved here.", 12, colors.muted(), false);
     }
     private void settings() {
         var status = card(page);
         boolean allowed = FinanceAlerts.appNotificationsEnabled(this);
-        text(status, allowed ? "✓  Notifications allowed" : "Notifications are off", 16, colors.ink(), true);
-        button(status, allowed ? "Android notification settings" : "Allow notifications", false, () -> startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName())));
-        text(page, "Alert types", 13, colors.muted(), true);
+        text(status, allowed ? "✓  Notifications Allowed" : "Notifications Are Off", 16, colors.ink(), true);
+        button(status, allowed ? "Android Notification Settings" : "Allow Notifications", false, () -> startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName())));
+        text(page, "Alert Types", 13, colors.muted(), true);
         var types = card(page);
         if (BuildConfig.PHONE_SMS) toggle(types, "Transactions", "Every recognized bank or card SMS", FinanceAlerts.optedIn(this, false), enabled -> enable("Money", enabled));
         if (!BuildConfig.FINANCE_ONLY && BuildConfig.PHONE_SMS) toggle(types, "OTP", "Unlock to copy a verification code", FinanceAlerts.optedIn(this, true), enabled -> enable("OTP", enabled));
@@ -110,7 +110,7 @@ public final class AlertsActivity extends GateActivity {
                 amount.setSingleLine();
                 amount.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
                 amount.setText(java.math.BigDecimal.valueOf(preferences.lowBalancePaise(), 2).toPlainString());
-                var dialog = new AlertDialog.Builder(this).setTitle("Low bank balance (₹)")
+                var dialog = new AlertDialog.Builder(dialogContext()).setTitle("Low Bank Balance (₹)")
                     .setMessage("Alert when the combined SMS-estimated bank balance falls below this amount. Zero turns it off.")
                     .setView(amount).setNegativeButton("Cancel", null).setPositiveButton("Save", null).show();
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
@@ -128,18 +128,18 @@ public final class AlertsActivity extends GateActivity {
         }
         toggle(types, "Trips", "Prompts for expenses within active trip dates", preferences.enabled("Trips"), enabled -> enable("Trips", enabled));
         toggle(types, "Weekly recap", "Sunday from 9 am · Android may delay delivery", preferences.enabled("Weekly"), enabled -> enable("Weekly", enabled));
-        text(page, "Lock screen", 13, colors.muted(), true);
+        text(page, "Lock Screen", 13, colors.muted(), true);
         var privacy = row(card(page));
-        for (var mode : new String[][]{{"Show", "show"}, {"Hide amounts", "amounts"}, {"Hide all", "all"}}) {
+        for (var mode : new String[][]{{"Show", "show"}, {"Hide Amounts", "amounts"}, {"Hide All", "all"}}) {
             var choice = button(privacy, mode[0], preferences.privacy().equals(mode[1]), () -> {
                 preferences.privacy(mode[1]); FinanceAlerts.refreshPrivacy(this); render();
             }); choice.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         }
         text(page, "OTP codes stay private in every mode. Android may apply stricter lock-screen settings.", 12, colors.muted(), false);
         var quiet = card(page);
-        toggle(quiet, "Quiet hours", time(preferences.start()) + " to " + time(preferences.end()), preferences.enabled("quiet"), value -> { preferences.enabled("quiet", value); render(); });
-        button(quiet, "Change quiet hours", false, this::quietHours);
-        button(page, "Send test notification", true, () -> {
+        toggle(quiet, "Quiet Hours", time(preferences.start()) + " to " + time(preferences.end()), preferences.enabled("quiet"), value -> { preferences.enabled("quiet", value); render(); });
+        button(quiet, "Change Quiet Hours", false, this::quietHours);
+        button(page, "Send Test Notification", true, () -> {
             FinanceAlerts.createChannel(this, false);
             if (!FinanceAlerts.appNotificationsEnabled(this)) { Toast.makeText(this, "Allow notifications in Android settings first.", Toast.LENGTH_LONG).show(); return; }
             var intent = PendingIntent.getActivity(this, 906, new Intent(this, AlertsActivity.class), PendingIntent.FLAG_IMMUTABLE);
@@ -202,10 +202,10 @@ public final class AlertsActivity extends GateActivity {
     }
     private LinearLayout column() { var result = new LinearLayout(this); result.setOrientation(LinearLayout.VERTICAL); return result; }
     private LinearLayout row(LinearLayout host) { var result = new LinearLayout(this); result.setGravity(Gravity.CENTER_VERTICAL); host.addView(result, new LinearLayout.LayoutParams(-1,-2)); return result; }
-    private LinearLayout card(LinearLayout host) { var result = column(); result.setPadding(dp(14),dp(10),dp(14),dp(10)); result.setBackground(shape(colors.surface())); var lp = new LinearLayout.LayoutParams(-1,-2); lp.setMargins(0,dp(5),0,dp(5)); host.addView(result,lp); return result; }
-    private GradientDrawable shape(int color) { var shape = new GradientDrawable(); shape.setColor(color); shape.setCornerRadius(dp(20)); return shape; }
+    private LinearLayout card(LinearLayout host) { var result = column(); result.setPadding(dp(16),dp(12),dp(16),dp(12)); var d = shape(colors.surface(), ThemeTokens.CARD_RADIUS); d.setStroke(dp(1), colors.border()); result.setBackground(d); var lp = new LinearLayout.LayoutParams(-1,-2); lp.setMargins(0,dp(6),0,dp(6)); host.addView(result,lp); return result; }
+    private GradientDrawable shape(int color, int radiusDp) { var shape = new GradientDrawable(); shape.setColor(color); shape.setCornerRadius(dp(radiusDp)); return shape; }
     private TextView text(LinearLayout host, String value, int size, int color, boolean bold) { var label = new TextView(this); label.setText(value); label.setTextColor(color); label.setTextSize(size); label.setPadding(0,dp(5),0,dp(5)); if (bold) label.setTypeface(Typeface.DEFAULT, Typeface.BOLD); host.addView(label); return label; }
-    private Button button(LinearLayout host, String label, boolean primary, Runnable action) { var button = new Button(this); button.setText(label); button.setAllCaps(false); button.setTextSize(13); button.setMinHeight(dp(48)); button.setMinimumHeight(dp(48)); button.setPadding(dp(12),dp(4),dp(12),dp(4)); button.setTextColor(primary ? ThemeTokens.accessible(0xFF21151E, colors.accent(),4.5) : colors.ink()); button.setBackground(shape(primary ? colors.accent() : colors.surface())); var lp = new LinearLayout.LayoutParams(host.getOrientation() == LinearLayout.VERTICAL ? -1 : -2,-2); lp.setMargins(dp(2),dp(4),dp(2),dp(4)); host.addView(button,lp); button.setOnClickListener(v -> action.run()); return button; }
+    private Button button(LinearLayout host, String label, boolean primary, Runnable action) { var button = new Button(this); button.setText(label); button.setAllCaps(false); button.setTextSize(14); button.setMinHeight(dp(ThemeTokens.TOUCH)); button.setMinimumHeight(dp(ThemeTokens.TOUCH)); button.setPadding(dp(14),dp(6),dp(14),dp(6)); button.setStateListAnimator(null); if (primary) button.setTypeface(Typeface.DEFAULT, Typeface.BOLD); button.setTextColor(primary ? colors.textOnAccent() : colors.ink()); button.setBackground(shape(primary ? colors.accentSurface() : colors.chip(), ThemeTokens.CHIP_RADIUS)); var lp = new LinearLayout.LayoutParams(host.getOrientation() == LinearLayout.VERTICAL ? -1 : -2,-2); lp.setMargins(dp(3),dp(4),dp(3),dp(4)); host.addView(button,lp); button.setOnClickListener(v -> action.run()); return button; }
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
     @Override public void onBackPressed() { if (settings && !getIntent().getBooleanExtra(SETTINGS,false)) { settings=false; render(); } else super.onBackPressed(); }
 }

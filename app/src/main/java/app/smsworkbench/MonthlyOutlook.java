@@ -28,18 +28,23 @@ record MonthlyOutlook(BigDecimal emi, BigDecimal bills, BigDecimal utilities, Bi
         LocalDate first = null;
         boolean priorActivity = false;
         BigDecimal currentPay = ZERO, previousPay = ZERO;
-        for (var msg : data.inbox().messages()) {
+        long nowMs = System.currentTimeMillis();
+        var spending = SpendingLedger.build(data.inbox().messages(), journal, adjusted, null, null, null, true, zone, nowMs);
+        for (var r : spending.allRows()) {
+            var msg = r.message();
             LocalDate day = Instant.ofEpochMilli(msg.date).atZone(zone).toLocalDate();
             if (day.isAfter(today)) continue;
             if ((current.equals(YearMonth.from(day)) || previous.equals(YearMonth.from(day))) && !msg.toll
+                    && r.flowType() == FlowType.INCOME
                     && msg.transaction() != null && msg.transaction().kind == FinanceSms.Kind.CREDIT
                     && MonthAnalytics.source(msg.body).equals("Salary")
                     && !adjusted.duplicates().contains(msg.fingerprint()) && !adjusted.repayments().contains(msg.fingerprint())) {
                 if (current.equals(YearMonth.from(day))) currentPay = currentPay.add(msg.transaction().amount);
                 else previousPay = previousPay.add(msg.transaction().amount);
             }
-            for (var item : journal.allocations(adjusted, msg).entrySet()) {
-                var amount = item.getValue();
+            if (!r.countsAsSpend(nowMs)) continue;
+            for (var item : r.categoryPaise().entrySet()) {
+                var amount = CategorySplit.rupees(item.getValue());
                 if (amount.signum() <= 0) continue;
                 if (first == null || day.isBefore(first)) first = day;
                 if (day.isBefore(today.minusDays(84))) continue;

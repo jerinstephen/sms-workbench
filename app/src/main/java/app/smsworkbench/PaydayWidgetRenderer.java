@@ -337,6 +337,6 @@ final class PaydayWidgetRenderer {
 
     private static String wholeMoney(Context context, BigDecimal amount) {
         if (amount == null) return context.getString(R.string.widget_preview_placeholder);
-        return SpendingWidget.money(context, amount.setScale(0, RoundingMode.DOWN));
+        return MoneyFormat.whole(amount);
     }
 }
