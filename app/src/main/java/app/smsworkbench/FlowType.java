@@ -15,7 +15,7 @@ enum FlowType {
         if (raw == null || raw.isEmpty()) return fallback;
         try {
             return valueOf(raw);
-        } catch (IllegalArgumentException ignored) {
+        } catch (IllegalArgumentException ignored) { /* Expected malformed optional input; preserve the existing fallback. */
             return fallback;
         }
     }

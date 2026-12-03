@@ -53,7 +53,7 @@ final class LabelSpendingFlow {
         this.data = data;
         Map<String, String> dict;
         try { dict = AutoCategorizer.loadDictionary(host.getAssets().open("merchants.json")); }
-        catch (Exception ignored) { dict = AutoCategorizer.loadDictionary(null); }
+        catch (Exception failure) { SafeLog.failure("LabelSpendingFlow-site-56", failure); dict = AutoCategorizer.loadDictionary(null); }
         this.dictionary = dict;
 
         this.screen = new FinancePanel(host, "Label Spending");

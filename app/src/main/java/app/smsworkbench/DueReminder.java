@@ -101,7 +101,7 @@ record DueReminder(String id, String label, long paise, LocalDateTime at, Ledger
                         if (seen.add(id)) {
                             list.add(new DueReminder(id, parts[0], paise, day.atTime(9, 0), null));
                         }
-                    } catch (Exception ignored) {}
+                    } catch (Exception failure) { SafeLog.failure("DueReminder-site-104", failure);}
                 }
             }
         }

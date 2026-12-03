@@ -32,7 +32,7 @@ final class ExpenseLocation {
         var places = c.getSharedPreferences("expense_places", 0);
         String exact = places.getString("sms/" + prefix + message.date, null);
         if (exact != null) {
-            try { return decode(exact); } catch (Exception ignored) { }
+            try { return decode(exact); } catch (Exception failure) { SafeLog.failure("ExpenseLocation-site-35", failure); }
         }
         String result = null;
         for (var item : c.getSharedPreferences("expense_places", 0).getAll().entrySet()) {
@@ -41,14 +41,14 @@ final class ExpenseLocation {
                 if (Math.abs(Long.parseLong(item.getKey().substring(prefix.length())) - message.date) > 60_000) continue;
                 if (result != null) return null;
                 result = decode((String)item.getValue());
-            } catch (Exception ignored) { return null; }
+            } catch (Exception failure) { SafeLog.failure("ExpenseLocation-site-44", failure); return null; }
         }
         return result;
     }
     static String manualPin(Context context, Ledger.Message message) {
         String pin = context.getSharedPreferences("expense_places", 0).getString("pin/" + message.fingerprint(), null);
         if (pin == null) return null;
-        try { return decode(pin); } catch (Exception ignored) { return null; }
+        try { return decode(pin); } catch (Exception failure) { SafeLog.failure("ExpenseLocation-site-51", failure); return null; }
     }
 
     static void saveManualPin(Context context, Ledger.Message message, String coordinates) throws Exception {
@@ -85,7 +85,7 @@ final class ExpenseLocation {
                     activity.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, url));
                     return;
                 }
-            } catch (NumberFormatException ignored) {
+            } catch (NumberFormatException ignored) { /* Expected malformed optional input; preserve the existing fallback. */
             } catch (android.content.ActivityNotFoundException missing) {
                 android.widget.Toast.makeText(activity, "No app available to open the map link.", 0).show();
                 return;

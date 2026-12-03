@@ -59,7 +59,7 @@ record PayeeRule(String payeeKey, FlowType flowType, String category, long creat
         String category = parts.length > 1 && !parts[1].isEmpty() ? parts[1] : null;
         long created = 0L;
         if (parts.length > 2 && !parts[2].isEmpty()) {
-            try { created = Long.parseLong(parts[2]); } catch (NumberFormatException ignored) {}
+            try { created = Long.parseLong(parts[2]); } catch (NumberFormatException ignored) { /* Expected malformed optional input; preserve the existing fallback. */}
         }
         return new PayeeRule(payeeKey, flow, category, created);
     }

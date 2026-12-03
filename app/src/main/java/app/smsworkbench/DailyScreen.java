@@ -75,7 +75,7 @@ final class DailyScreen {
         int end = Math.min(matched.size(), start + 35);
         Map<String, String> loaded;
         try { loaded = AutoCategorizer.loadDictionary(host.getAssets().open("merchants.json")); }
-        catch (Exception ignored) { loaded = AutoCategorizer.loadDictionary(null); }
+        catch (Exception failure) { SafeLog.failure("DailyScreen-site-78", failure); loaded = AutoCategorizer.loadDictionary(null); }
         final var autoMap = loaded;
         String[] rows = matched.subList(start, end).stream().map(item -> {
             var auto = AutoCategorizer.classify(item, data, autoMap, true);

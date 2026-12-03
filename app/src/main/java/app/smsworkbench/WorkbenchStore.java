@@ -162,7 +162,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
     private Map<String, String> dictionary() {
         try {
             return AutoCategorizer.loadDictionary(context.getAssets().open("merchants.json"));
-        } catch (Exception ignored) {
+        } catch (Exception failure) { SafeLog.failure("WorkbenchStore-site-165", failure);
             return AutoCategorizer.loadDictionary(null);
         }
     }
@@ -764,7 +764,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
             }
             return HomeSummaryCodec.decode(row.payload);
         } catch (Exception corrupted) {
-            try { db.parts().clearHomeSummary(); } catch (Exception ignored) {}
+            try { db.parts().clearHomeSummary(); } catch (Exception failure) { SafeLog.failure("WorkbenchStore-site-767", failure);}
             return null;
         }
     }
@@ -791,7 +791,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
                     db.parts().remove("summary/all");
                 });
             }
-        } catch (Exception ignored) {
+        } catch (Exception failure) { SafeLog.failure("WorkbenchStore-site-794", failure);
             // Summary write failure is non-fatal; cold start falls back to full read.
         }
     }
@@ -882,7 +882,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
             if (db.parts().exists("sms-deleted")) {
                 return Archive.decodeState(db.get("sms-deleted")).deleted();
             }
-        } catch (Exception ignored) {}
+        } catch (Exception failure) { SafeLog.failure("WorkbenchStore-site-885", failure);}
         return Collections.emptySet();
     }
 

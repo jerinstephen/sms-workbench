@@ -136,7 +136,7 @@ final class NotificationFactory {
             if(!message.fingerprint().equals(notice.getNotification().extras.getString("workbench_fingerprint"))) continue;
             boolean card=CardAccounts.isCreditCard(message.body) || Trip.classify(message.body)==Trip.Method.CARD;
             try { FinanceAlerts.postTransaction(c,message.withCategory(category),card,summary(c,message)); }
-            catch(SecurityException revoked) { }
+            catch(SecurityException revoked) { /* Permission or component access may be revoked; preserve the existing fallback. */ }
         }
     }
     static Notification otp(Context c,Otp d,PendingIntent copy) {
@@ -236,7 +236,7 @@ final class NotificationFactory {
             .setContentTitle("✓ Code copied").setContentText("Never share verification codes.")
             .setTimeoutAfter(30_000).setOnlyAlertOnce(true).setLocalOnly(true).setGroup(GROUP).setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY);
         privacy(c,notice,"OTP copied",true);
-        try { c.getSystemService(NotificationManager.class).notify(tag,id,notice.build()); } catch(SecurityException revoked) { }
+        try { c.getSystemService(NotificationManager.class).notify(tag,id,notice.build()); } catch(SecurityException revoked) { /* Permission or component access may be revoked; preserve the existing fallback. */ }
     }
     static PendingIntent copy(Context c,String action,String value,String key){
         var i=new Intent(c,MoneyCopyReceiver.class).setAction(action).setData(Uri.parse("workbench://copy/"+key)).putExtra("value",value)

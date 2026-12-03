@@ -91,7 +91,7 @@ final class PaydayPlan {
             try {
                 String raw = ledger.get("payday:date");
                 if (!raw.isEmpty()) payday = LocalDate.parse(raw);
-            } catch (DateTimeException ignored) {}
+            } catch (DateTimeException ignored) { /* Expected malformed optional input; preserve the existing fallback. */}
         }
         boolean hasPayday = payday != null && payday.isAfter(today);
         long daysLeft = hasPayday ? Math.max(1L, payday.toEpochDay() - today.toEpochDay()) : 0L;
@@ -197,7 +197,7 @@ final class PaydayPlan {
             try {
                 int parsed = Integer.parseInt(custom.trim());
                 if (parsed >= 0 && parsed <= 100) return parsed;
-            } catch (NumberFormatException ignored) {}
+            } catch (NumberFormatException ignored) { /* Expected malformed optional input; preserve the existing fallback. */}
         }
         var creditCards = new HashSet<CardAccounts.Id>();
         for (var account : cards) if (account.credit()) creditCards.add(account.id());

@@ -305,7 +305,7 @@ record Trip(String id, String name, LocalDate from, LocalDate through, ZoneId zo
                 LocalDateTime local = LocalDateTime.of(year, month, day, hour, Integer.parseInt(matcher.group(8)), second);
                 var offsets = zone.getRules().getValidOffsets(local);
                 if (offsets.size() == 1) return new ParsedTime(local.toInstant(offsets.get(0)), false);
-            } catch (java.time.DateTimeException ignored) {}
+            } catch (java.time.DateTimeException ignored) { /* Expected malformed optional input; preserve the existing fallback. */}
         }
         return new ParsedTime(Instant.ofEpochMilli(item.date), true);
     }

@@ -461,7 +461,7 @@ final class CommitmentEngine {
                     due.isBefore(today), true
                 );
                 applyGlobalAndMonthOverridesAndPut(d, daily, period, drafts);
-            } catch (Exception ignored) {}
+            } catch (Exception failure) { SafeLog.failure("CommitmentEngine-site-464", failure);}
         }
 
         // 3. Existing `DueReminder` SMS reminders & `manualbill:*`
@@ -686,7 +686,7 @@ final class CommitmentEngine {
                 base.instancePeriod(), base.accountHint(), base.sourceRef(),
                 base.recurrence(), est, base.overdue(), base.explicitDefinition() || amt >= 0L || !p[5].isEmpty()
             );
-        } catch (Exception ignored) {
+        } catch (Exception failure) { SafeLog.failure("CommitmentEngine-site-689", failure);
             return base;
         }
     }
@@ -744,7 +744,7 @@ final class CommitmentEngine {
             String[] p = ovRaw.split("\\|", -1);
             if (p.length >= 2 && !p[1].isEmpty()) {
                 try { explicitStatus = CommitmentModels.CommitmentStatus.valueOf(p[1]); }
-                catch (IllegalArgumentException ignored) {}
+                catch (IllegalArgumentException ignored) { /* Expected malformed optional input; preserve the existing fallback. */}
             }
         }
         if (explicitStatus == CommitmentModels.CommitmentStatus.SKIPPED) skipped = true;
@@ -767,7 +767,7 @@ final class CommitmentEngine {
         if (commitPayRaw.startsWith("v1|")) {
             String[] p = commitPayRaw.split("\\|", -1);
             if (p.length >= 3) {
-                try { manualPaidOverridePaise = Math.max(0L, Long.parseLong(p[1])); } catch (NumberFormatException ignored) {}
+                try { manualPaidOverridePaise = Math.max(0L, Long.parseLong(p[1])); } catch (NumberFormatException ignored) { /* Expected malformed optional input; preserve the existing fallback. */}
                 if (!p[2].isEmpty()) {
                     for (String fp : p[2].split(",")) if (!fp.isEmpty()) linkedFps.add(fp);
                 }
@@ -1066,7 +1066,7 @@ final class CommitmentEngine {
                 id, cat, title, mKey.isEmpty() ? PayeeRule.normalizeKey(title) : mKey,
                 paise, due, YearMonth.now(), acct, src, rec, false, false, true
             );
-        } catch (Exception ignored) {
+        } catch (Exception failure) { SafeLog.failure("CommitmentEngine-site-1069", failure);
             return null;
         }
     }
@@ -1105,7 +1105,7 @@ final class CommitmentEngine {
                     try {
                         long val = CategorySplit.paise(new BigDecimal(em.group(1).replace(",", "")));
                         if (val > 0L) return val;
-                    } catch (Exception ignored) {}
+                    } catch (Exception failure) { SafeLog.failure("CommitmentEngine-site-1108", failure);}
                 }
             }
         }
@@ -1164,7 +1164,7 @@ final class CommitmentEngine {
         if (raw == null || raw.trim().isEmpty()) return null;
         try {
             return new BigDecimal(raw.trim().replace(",", ""));
-        } catch (NumberFormatException ignored) {
+        } catch (NumberFormatException ignored) { /* Expected malformed optional input; preserve the existing fallback. */
             return null;
         }
     }
@@ -1182,7 +1182,7 @@ final class CommitmentEngine {
         int idx = id.indexOf("::");
         if (idx < 0) return fallback;
         try { return YearMonth.parse(id.substring(idx + 2)); }
-        catch (Exception ignored) { return fallback; }
+        catch (Exception failure) { SafeLog.failure("CommitmentEngine-site-1185", failure); return fallback; }
     }
 
     private static String sanitizeId(String raw) {

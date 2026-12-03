@@ -30,7 +30,7 @@ final class SmsLinks {
             try {
                 var uri = URI.create(text.toLowerCase(Locale.ROOT).startsWith("www.") ? "https://" + text : text);
                 if (uri.getHost() != null && uri.getRawUserInfo() == null) links.add(uri);
-            } catch (IllegalArgumentException ignored) {
+            } catch (IllegalArgumentException ignored) { /* Expected malformed optional input; preserve the existing fallback. */
                 // Malformed addresses are left as selectable message text.
             }
         }

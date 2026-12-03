@@ -138,7 +138,7 @@ public final class WidgetActionReceiver extends BroadcastReceiver {
             store.applyFlowChange(Collections.singletonList(target), chosenFlow, appliedPair, null, ZoneId.systemDefault());
             WidgetUpdater.updateAll(app);
             showToast(app, toastText);
-        } catch (Exception ignored) {
+        } catch (Exception failure) { SafeLog.failure("WidgetActionReceiver-site-141", failure);
             WidgetUpdater.updateAll(app);
         }
     }
@@ -169,7 +169,7 @@ public final class WidgetActionReceiver extends BroadcastReceiver {
             if (manager != null) manager.cancel("wait:" + id, id.hashCode());
             WidgetUpdater.updateAll(app);
             showToast(app, skip ? "Skipped — Added to Savings" : "Marked as Bought");
-        } catch (Exception ignored) {
+        } catch (Exception failure) { SafeLog.failure("WidgetActionReceiver-site-172", failure);
             WidgetUpdater.updateAll(app);
         }
     }
@@ -183,7 +183,7 @@ public final class WidgetActionReceiver extends BroadcastReceiver {
             new WorkbenchStore(app).addManualCashExpense(amountPaise, ManualCash.DEFAULT_CATEGORY, label, ZoneId.systemDefault());
             WidgetUpdater.updateAll(app);
             showToast(app, "Logged " + MoneyFormat.wholePaise(amountPaise) + " Cash");
-        } catch (Exception ignored) {
+        } catch (Exception failure) { SafeLog.failure("WidgetActionReceiver-site-186", failure);
             WidgetUpdater.updateAll(app);
         }
     }

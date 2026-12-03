@@ -36,7 +36,7 @@ final class CommitmentsRepository {
         if (context == null) return;
         try {
             WorkbenchDatabase.open(context).parts().remove(PART_SNAPSHOT);
-        } catch (Exception ignored) {}
+        } catch (Exception failure) { SafeLog.failure("CommitmentsRepository-site-39", failure);}
     }
 
     /** Fast non-destructive lookup retaining the last valid snapshot & timestamp even after failures. */
@@ -51,7 +51,7 @@ final class CommitmentsRepository {
             var decoded = CommitmentsSnapshotCodec.decode(raw);
             memoryCache = decoded;
             return decoded.snapshot();
-        } catch (Exception ignored) {
+        } catch (Exception failure) { SafeLog.failure("CommitmentsRepository-site-54", failure);
             return null;
         }
     }
@@ -171,7 +171,7 @@ final class CommitmentsRepository {
         try {
             byte[] encoded = CommitmentsSnapshotCodec.encode(env);
             WorkbenchDatabase.open(app).put(PART_SNAPSHOT, encoded);
-        } catch (Exception ignored) {
+        } catch (Exception failure) { SafeLog.failure("CommitmentsRepository-site-174", failure);
             // Non-fatal; in-memory snapshot remains valid.
         }
     }

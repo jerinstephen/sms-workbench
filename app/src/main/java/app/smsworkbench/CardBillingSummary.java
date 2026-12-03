@@ -24,7 +24,7 @@ record CardBillingSummary(BigDecimal spending, CardAccounts.Cycle cycle, BigDeci
 
         BigDecimal limitVal = null;
         if (limitSetting != null && !limitSetting.trim().isEmpty()) {
-            try { limitVal = new BigDecimal(limitSetting.trim()); } catch (Exception ignored) {}
+            try { limitVal = new BigDecimal(limitSetting.trim()); } catch (Exception failure) { SafeLog.failure("CardBillingSummary-site-27", failure);}
         }
         if (limitVal == null && account.available() != null && account.outstanding() != null) {
             limitVal = account.available().amount().add(account.outstanding().amount());

@@ -1448,7 +1448,7 @@ public final class MainActivity extends GateActivity {
                     if (inboxRows != null) showRows(inboxRows);
                     else if ("Inbox".equals(page) || "Offers".equals(page)) render();
                 });
-            } catch (Exception ignored) {
+            } catch (Exception failure) { SafeLog.failure("MainActivity-site-1451", failure);
                 runOnUiThread(() -> loadingPage = false);
             }
         });
@@ -2512,7 +2512,7 @@ public final class MainActivity extends GateActivity {
                     }
                     @Override public boolean isPaused() { return importPaused; }
                 });
-            } catch (Exception ignored) {
+            } catch (Exception failure) { SafeLog.failure("MainActivity-site-2515", failure);
                 // Legacy decode fallback remains active; migration resumes next launch.
             } finally {
                 runOnUiThread(() -> {
@@ -5389,7 +5389,7 @@ public final class MainActivity extends GateActivity {
         try {
             getContentResolver().registerContentObserver(android.provider.Telephony.Sms.CONTENT_URI, true, smsChanges);
             watchingSms = true;
-        } catch (SecurityException ignored) {
+        } catch (SecurityException ignored) { /* Permission or component access may be revoked; preserve the existing fallback. */
             // Manual refresh remains available if Android denies provider observation.
         }
         scheduleRecentSms();
@@ -5911,7 +5911,7 @@ public final class MainActivity extends GateActivity {
                 runOnUiThread(() -> {
                     if (!isDestroyed() && capturedRevision == WorkbenchStore.revision()) homeActions = actions;
                 });
-            } catch (Exception ignored) { }
+            } catch (Exception failure) { SafeLog.failure("MainActivity-site-5914", failure); }
             store.saveHomeSummary(summary);
         });
     }

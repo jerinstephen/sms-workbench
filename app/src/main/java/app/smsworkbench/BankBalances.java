@@ -84,7 +84,7 @@ final class BankBalances {
                         save(snapshots, new Snapshot(bank, suffix(daily.group(1)),
                             new BigDecimal(daily.group(3).replace(",", "")), item.date, asOf, true,
                             reportedTime(asOf, item.date, zone)), zone);
-                } catch (DateTimeParseException ignored) {
+                } catch (DateTimeParseException ignored) { /* Expected malformed optional input; preserve the existing fallback. */
                     // An invalid statement date cannot identify a balance snapshot.
                 }
                 continue;
@@ -102,7 +102,7 @@ final class BankBalances {
                     try {
                         asOf = parseDate(debit.group(2));
                         if (asOf.isAfter(Instant.ofEpochMilli(item.date).atZone(zone).toLocalDate())) continue;
-                    } catch (DateTimeParseException ignored) {
+                    } catch (DateTimeParseException ignored) { /* Expected malformed optional input; preserve the existing fallback. */
                         continue;
                     }
                 }
@@ -292,7 +292,7 @@ final class BankBalances {
             if (date.matches("\\d{4}-.*")) return LocalDate.parse(date);
             if (Character.isLetter(date.charAt(date.indexOf('-') + 1))) return parseDate(date);
             return LocalDate.parse(date.replace('-', '/').replace('.', '/'), NUMERIC_DATE);
-        } catch (DateTimeParseException ignored) {
+        } catch (DateTimeParseException ignored) { /* Expected malformed optional input; preserve the existing fallback. */
             return null;
         }
     }

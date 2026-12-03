@@ -58,7 +58,7 @@ final class PlanScreenBinder {
             long days = Math.max(0L, ChronoUnit.DAYS.between(today, payday));
             return days + (days == 1 ? " day to payday · " : " days to payday · ")
                 + payday.format(DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH));
-        } catch (Exception ignored) {
+        } catch (Exception failure) { SafeLog.failure("PlanScreenBinder-site-61", failure);
             return "Set up your payday plan";
         }
     }
@@ -88,7 +88,7 @@ final class PlanScreenBinder {
             subtitle = "Set up your payday plan";
         } else {
             LocalDate payday = today.plusDays(snap.daysLeft());
-            try { payday = LocalDate.parse(daily.get("payday:date")); } catch (Exception ignored) {}
+            try { payday = LocalDate.parse(daily.get("payday:date")); } catch (Exception failure) { SafeLog.failure("PlanScreenBinder-site-91", failure);}
             subtitle = snap.daysLeft() + (snap.daysLeft() == 1 ? " day to payday · " : " days to payday · ")
                 + payday.format(DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH));
         }
@@ -105,7 +105,7 @@ final class PlanScreenBinder {
         var snap = PaydayPlan.pace(daily, spending, today, zone, balances, null);
         if (!snap.hasPayday()) return "Set up your payday plan";
         LocalDate payday = today.plusDays(snap.daysLeft());
-        try { payday = LocalDate.parse(daily.get("payday:date")); } catch (Exception ignored) {}
+        try { payday = LocalDate.parse(daily.get("payday:date")); } catch (Exception failure) { SafeLog.failure("PlanScreenBinder-site-108", failure);}
         return snap.daysLeft() + (snap.daysLeft() == 1 ? " day to payday · " : " days to payday · ")
             + payday.format(DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH));
     }

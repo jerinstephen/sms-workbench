@@ -35,7 +35,7 @@ final class WaitListStore {
                 db.spending().upsertPauseItem(row);
                 if ("SKIPPED".equals(row.status)) migratedSkipped += row.amountPaise;
             }
-        } catch (Exception ignored) {}
+        } catch (Exception failure) { SafeLog.failure("WaitListStore-site-38", failure);}
         long baseline = Math.max(0L, existingLegacySkipped - migratedSkipped);
         prefs.edit()
             .putBoolean("room_migrated", true)

@@ -58,7 +58,7 @@ public final class ScheduledBackups extends JobService {
         try {
             context.getContentResolver().releasePersistableUriPermission(Uri.parse(previous),
                 Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-        } catch (SecurityException ignored) {}
+        } catch (SecurityException ignored) { /* Permission or component access may be revoked; preserve the existing fallback. */}
     }
 
     @Override public boolean onStartJob(JobParameters params) {
@@ -127,7 +127,7 @@ public final class ScheduledBackups extends JobService {
         } finally {
             Arrays.fill(password, '\0');
             if (child != null && !verified) {
-                try { DocumentsContract.deleteDocument(resolver, child); } catch (Exception ignored) {}
+                try { DocumentsContract.deleteDocument(resolver, child); } catch (Exception failure) { SafeLog.failure("ScheduledBackups-site-130", failure);}
             }
         }
     }

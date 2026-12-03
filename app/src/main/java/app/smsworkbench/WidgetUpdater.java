@@ -115,7 +115,7 @@ final class WidgetUpdater {
             wm.enqueueUniquePeriodicWork(WORK_HOURLY, ExistingPeriodicWorkPolicy.KEEP, hourly);
             scheduleNextRollover(app);
             scheduled = true;
-        } catch (IllegalStateException | SecurityException ignored) {
+        } catch (IllegalStateException | SecurityException ignored) { /* Optional background scheduling can be unavailable; a later refresh retries. */
             // Avoid failing inside unit/Robolectric contexts without initialized WorkManager.
         }
     }
@@ -132,7 +132,7 @@ final class WidgetUpdater {
                 .setInputData(new Data.Builder().putString(WidgetRefreshWorker.KEY_MODE, WidgetRefreshWorker.MODE_ROLLOVER).build())
                 .build();
             WorkManager.getInstance(app).enqueueUniqueWork(WORK_ROLLOVER, ExistingWorkPolicy.REPLACE, rollover);
-        } catch (IllegalStateException | SecurityException ignored) {}
+        } catch (IllegalStateException | SecurityException ignored) { /* Optional background scheduling can be unavailable; a later refresh retries. */}
     }
 
     static void refreshBlocking(Context app) {
