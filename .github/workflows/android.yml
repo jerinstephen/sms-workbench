@@ -23,11 +23,12 @@ jobs:
       - name: Verify and build
         run: |
           mkdir -p /tmp/workbench-check
-          javac -d /tmp/workbench-check -sourcepath app/src/main/java checks/CoreCheck.java checks/MockupFlowCheck.java checks/AwarenessCheck.java checks/MandateNoticeCheck.java
+          javac -d /tmp/workbench-check -sourcepath app/src/main/java checks/CoreCheck.java checks/MockupFlowCheck.java checks/AwarenessCheck.java checks/MandateNoticeCheck.java checks/WeeklyAllowanceCheck.java
           java -ea -cp /tmp/workbench-check app.smsworkbench.CoreCheck
           java -ea -cp /tmp/workbench-check app.smsworkbench.MockupFlowCheck
           java -ea -cp /tmp/workbench-check app.smsworkbench.AwarenessCheck
           java -ea -cp /tmp/workbench-check app.smsworkbench.MandateNoticeCheck
+          java -ea -cp /tmp/workbench-check app.smsworkbench.WeeklyAllowanceCheck
           PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. python3 -m unittest discover -s checks -p 'check_*.py'
           gradle --no-daemon :app:assembleSideloadDebug :app:assembleSideloadRelease :app:bundlePlayRelease :app:bundlePlayManualRelease
           python3 checks/check_play_manifests.py

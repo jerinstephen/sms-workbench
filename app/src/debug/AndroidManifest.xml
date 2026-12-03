@@ -7,5 +7,6 @@
             android:name=".PerfBenchmarkReceiver"
             android:exported="true" />
         <receiver android:name=".ReviewRegressionReceiver" android:exported="true" />
+        <receiver android:name=".WeeklyAllowanceRegressionReceiver" android:exported="true" />
     </application>
 </manifest>

@@ -27,7 +27,8 @@ final class NotificationFactory {
     static Awareness.Summary summary(Context c, Ledger.Message sms) {
         var prefs = new NotificationPreferences(c);
         boolean compare = prefs.level() > 0 && prefs.feature("comparison",true);
-        if (!prefs.feature("totals",true) && !compare) return Awareness.Summary.EMPTY;
+        String weekly = prefs.feature("weekly_allowance", true) ? WeeklyAllowanceNotifications.line(c, sms) : "";
+        if (!prefs.feature("totals",true) && !compare) return new Awareness.Summary(weekly, "");
         try {
             var saved = new WorkbenchStore(c).readHomeSummary();
             String comparison = "";
@@ -38,9 +39,10 @@ final class NotificationFactory {
                     PaydayPlan.amount(saved.daily().get("payday:income")));
             }
             var data = WorkbenchStore.peekCached();
-            return new Awareness.Summary(prefs.feature("totals", true) && data != null ? LiveDebitTotals.line(c, data, sms, zone) : "", comparison);
+            String monthly = prefs.feature("totals", true) && data != null ? LiveDebitTotals.line(c, data, sms, zone) : "";
+            return new Awareness.Summary(weekly.isEmpty() ? monthly : weekly + (monthly.isEmpty() ? "" : "\n" + monthly), comparison);
         } catch (Exception unavailable) {
-            return Awareness.Summary.EMPTY;
+            return new Awareness.Summary(weekly, "");
         }
     }
     static Notification transaction(Context c,Ledger.Message sms,boolean card, Awareness.Summary summary) {
@@ -91,8 +93,9 @@ final class NotificationFactory {
         for(boolean big:new boolean[]{false,true}) {
             var v=new RemoteViews(c.getPackageName(), card?(big?R.layout.notif_card_expanded:R.layout.notif_card):(big?R.layout.notif_upi_expanded:R.layout.notif_upi));
             style(v,theme,false,big);
+            String totals = big ? summary.total() : summary.total().split("\n", 2)[0];
             String contextLine = big && !summary.comparison().isEmpty()
-                ? (summary.total().isEmpty() ? "" : summary.total()+"\n") + summary.comparison() : summary.total();
+                ? (totals.isEmpty() ? "" : totals+"\n") + summary.comparison() : totals;
             v.setTextViewText(R.id.notif_total,contextLine);
             v.setViewVisibility(R.id.notif_total,contextLine.isEmpty()?View.GONE:View.VISIBLE);
             v.setTextViewText(R.id.notif_header,header);
@@ -132,7 +135,7 @@ final class NotificationFactory {
         for(var notice:manager.getActiveNotifications()) {
             if(!message.fingerprint().equals(notice.getNotification().extras.getString("workbench_fingerprint"))) continue;
             boolean card=CardAccounts.isCreditCard(message.body) || Trip.classify(message.body)==Trip.Method.CARD;
-            try { FinanceAlerts.post(c,notice.getTag(),notice.getId(),transaction(c,message.withCategory(category),card,summary(c,message))); }
+            try { FinanceAlerts.postTransaction(c,message.withCategory(category),card,summary(c,message)); }
             catch(SecurityException revoked) { }
         }
     }
@@ -181,7 +184,7 @@ final class NotificationFactory {
         },1000);
     }
     private static boolean customCards(Context c) {
-        return new NotificationPreferences(c).feature("cards",true) && c.getResources().getConfiguration().fontScale <= 1.35f;
+        return new NotificationPreferences(c).feature("cards",false) && c.getResources().getConfiguration().fontScale <= 1.35f;
     }
 
     private static void style(RemoteViews v,ThemeTokens t,boolean otp,boolean big) {

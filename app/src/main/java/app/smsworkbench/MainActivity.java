@@ -777,25 +777,22 @@ public final class MainActivity extends GateActivity {
     }
 
     private boolean hasUnresolvedNeedsYou() {
-        long nowMs = System.currentTimeMillis();
-        var todayDate = LocalDate.now(zone);
-        var rules = daily != null ? PayeeRule.fromDaily(daily) : Collections.<String, PayeeRule>emptyMap();
-        var spending = SpendingLedger.build(messages, daily, adjustments, rules, null, null, true, zone, nowMs);
-        var pace = PaydayPlan.pace(daily, spending, todayDate, zone, bankBalances, null);
-        if (TodayScreenBinder.hasNeedsYou(this, messages, daily, adjustments, spending, pace, todayDate, zone, nowMs)) {
-            return true;
-        }
+        if (todayPrepared != null && todayPrepared.needs() != null) return true;
         for (var e : AlertHistory.read(this)) if (!e.read()) return true;
         return false;
     }
 
     private void todayShellScreen() {
-        if (importingSms) importProgressCard();
+        prepareTodayInBackground();
+        if (importingSms || migratingStorage) importProgressCard();
         var snapshot = GateActivity.pinEnabled(this) ? null : HomeSnapshot.read(this);
         freshnessBanner(snapshot);
+        weeklyAllowanceCard();
         View todayView = TodayScreenBinder.inflateAndBind(
-            this, content, theme, archiveReady, summaryReady, demo, showBalance, importingSms,
-            selectedHistory(), messages, cardAccounts, daily, adjustments, homeActions, snapshot, zone,
+            this, content, theme, todayPrepared != null, summaryReady, demo, showBalance, importingSms,
+            selectedHistory(), todayPrepared == null ? Collections.emptyList() : todayPrepared.messages(), cardAccounts,
+            todayPrepared == null ? daily : todayPrepared.daily(), todayPrepared == null ? adjustments : todayPrepared.adjustments(),
+            homeActions, snapshot, zone, todayPrepared,
             new TodayScreenBinder.Callbacks() {
                 @Override public void openAccounts() { navigate("Accounts"); }
                 @Override public void openPaydaySetup() { paydayPlan(); }
@@ -839,6 +836,165 @@ public final class MainActivity extends GateActivity {
             }
         );
         content.addView(todayView);
+    }
+
+    private WorkbenchStore.WeeklyAllowanceState weeklyAllowanceState;
+    private TodayScreenBinder.Prepared todayPrepared;
+    private long todayPreparedRevision = -1;
+    private boolean preparingToday;
+    private long todayPrepareFailedAt;
+    private boolean todayPreparedDemo;
+
+    private void prepareTodayInBackground() {
+        long now = System.currentTimeMillis();
+        long revision = WorkbenchStore.revision();
+        if (todayPrepared != null && todayPreparedDemo != demo) todayPrepared = null;
+        if (preparingToday || (!archiveReady && !summaryReady && !demo) || now - todayPrepareFailedAt < 10_000) return;
+        if (todayPrepared != null && todayPreparedRevision == revision && now - todayPrepared.computedAt() < 60_000
+                && Instant.ofEpochMilli(todayPrepared.computedAt()).atZone(zone).toLocalDate().equals(LocalDate.now(zone))) return;
+        var rows = messages;
+        var journal = daily;
+        var adjusted = adjustments;
+        boolean full = archiveReady || demo;
+        boolean preview = demo;
+        preparingToday = true;
+        runBackground(() -> {
+            try {
+                if (full) return TodayScreenBinder.prepare(rows, journal, adjusted, zone, System.currentTimeMillis());
+                var data = store.readFinanceState().data();
+                return TodayScreenBinder.prepare(data.inbox().messages(), data.daily(), data.adjustments(), zone, System.currentTimeMillis());
+            } catch (Exception unavailable) { return null; }
+        }, prepared -> {
+            preparingToday = false;
+            if (prepared == null) todayPrepareFailedAt = System.currentTimeMillis();
+            else if (revision == WorkbenchStore.revision() && preview == demo) {
+                todayPrepared = prepared;
+                todayPreparedRevision = revision;
+                todayPreparedDemo = preview;
+            }
+            if ("Today".equals(page) || "Home".equals(page)) render();
+        });
+    }
+    private boolean loadingWeeklyAllowance;
+    private long weeklyAllowanceLoadedAt;
+    private long weeklyAllowanceAttemptAt;
+
+    private void weeklyAllowanceCard() {
+        var box = card(content, SURFACE);
+        text(box, "Weekly allowance", 18, INK, true);
+        if (demo) {
+            text(box, "Set an allowance after connecting your own inbox.", 14, MUTED, false);
+            return;
+        }
+        long now = System.currentTimeMillis();
+        var today = LocalDate.now(zone);
+        boolean fresh = weeklyAllowanceState != null && weeklyAllowanceState.revision() == WorkbenchStore.revision()
+            && weeklyAllowanceState.snapshot().start().equals(WeeklyAllowance.start(today))
+            && weeklyAllowanceLoadedAt >= WeeklyAllowanceNotifications.changedAt(this)
+            && now - weeklyAllowanceLoadedAt < 60_000;
+        if (fresh) {
+            var weekly = weeklyAllowanceState.snapshot();
+            if (weekly.enabled()) {
+                text(box, showBalance ? weekly.status() : "₹ •••••• left this week", 28,
+                    showBalance && weekly.remaining().signum() < 0 ? theme.attention() : INK, true);
+                text(box, showBalance ? money(weekly.spent()) + " spent of " + money(weekly.allowance())
+                    : "Weekly spending amounts hidden", 14, MUTED, false);
+                var dates = java.time.format.DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH);
+                text(box, weekly.start().format(dates) + " – " + weekly.start().plusDays(6).format(dates)
+                    + " · Resets Monday · No carryover", 13, MUTED, false);
+                text(box, "Based on detected personal spending in your chosen categories, not your bank balance.", 13, MUTED, false);
+            } else {
+                text(box, "Choose how much you want to spend each week.", 16, INK, false);
+                text(box, "Keep essentials separate by choosing the categories that count.", 14, MUTED, false);
+            }
+            button(box, weekly.enabled() ? "Edit weekly allowance" : "Set weekly allowance", this::editWeeklyAllowance);
+        } else {
+            text(box, "Updating this week's remaining amount…", 15, MUTED, false);
+            if (!loadingWeeklyAllowance && (archiveReady || summaryReady) && store != null
+                    && now - weeklyAllowanceAttemptAt > 10_000) {
+                loadingWeeklyAllowance = true;
+                runBackground(() -> {
+                    try { return WeeklyAllowanceNotifications.snapshot(this, store, zone, System.currentTimeMillis()); }
+                    catch (Exception unavailable) { return null; }
+                }, state -> {
+                    loadingWeeklyAllowance = false;
+                    weeklyAllowanceState = state;
+                    weeklyAllowanceLoadedAt = now;
+                    weeklyAllowanceAttemptAt = state == null ? System.currentTimeMillis() : 0;
+                    if ("Today".equals(page) || "Home".equals(page)) render();
+                });
+            }
+            if (!loadingWeeklyAllowance && (archiveReady || summaryReady))
+                button(box, "Set or review weekly allowance", this::editWeeklyAllowance);
+        }
+    }
+
+    private void editWeeklyAllowance() {
+        if (demo) { toast("Connect your own inbox to set an allowance."); return; }
+        if (!archiveReady && !summaryReady) { toast("Wait for your inbox to finish loading."); return; }
+        var panel = column();
+        panel.setPadding(dp(20), dp(8), dp(20), dp(8));
+        text(panel, "Monday–Sunday. This limit repeats each week; unused money does not carry over."
+            + " Changes apply to the whole current week, including earlier spending.", 14, MUTED, false);
+        var allowance = planInput(panel, "Weekly amount ₹", daily.get(WeeklyAllowance.AMOUNT),
+            InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        var chosen = new LinkedHashSet<>(WeeklyAllowance.categories(daily));
+        var categoryButton = button(panel, chosen.isEmpty() ? "Categories: all personal spending" : "Review chosen categories", () -> {});
+        categoryButton.setOnClickListener(v -> {
+            var ids = new ArrayList<>(daily.categories());
+            // Keep saved selections visible even if a category was subsequently hidden.
+            for (String id : chosen) if (!ids.contains(id)) ids.add(id);
+            String[] labels = ids.stream().map(daily::displayName).toArray(String[]::new);
+            boolean[] checked = new boolean[ids.size()];
+            for (int i = 0; i < ids.size(); i++) checked[i] = chosen.isEmpty() || chosen.contains(ids.get(i));
+            var picker = new AlertDialog.Builder(dialogContext()).setTitle("Categories that count")
+                .setMultiChoiceItems(labels, checked, (d, which, on) -> checked[which] = on)
+                .setNegativeButton("Cancel", null).setPositiveButton("Use categories", null).show();
+            picker.getButton(-1).setOnClickListener(w -> {
+                var selected = new LinkedHashSet<String>();
+                for (int i = 0; i < ids.size(); i++) if (checked[i]) selected.add(ids.get(i));
+                if (selected.isEmpty()) { toast("Choose at least one category."); return; }
+                chosen.clear();
+                if (selected.size() != ids.size()) chosen.addAll(selected);
+                categoryButton.setText(chosen.isEmpty() ? "Categories: all personal spending" : chosen.size() + " categories selected");
+                picker.dismiss();
+            });
+        });
+        text(panel, "Transfers, repayments, excluded items and other people's shares do not count."
+            + " Only recorded expenses are included; missing SMS or cash expenses can make the remaining amount too high.", 13, MUTED, false);
+        var scroll = new ScrollView(dialogContext());
+        scroll.addView(panel);
+        var dialog = new AlertDialog.Builder(dialogContext()).setTitle("Weekly allowance").setView(scroll)
+            .setNegativeButton("Cancel", null).setNeutralButton("Turn off", (d, w) -> {
+                weeklyAllowanceState = null;
+                weeklyAllowanceAttemptAt = 0;
+                saveDaily(journal -> journal.with(WeeklyAllowance.AMOUNT, ""), () -> {
+                    WeeklyAllowanceNotifications.clear(this);
+                    toast("Weekly allowance turned off");
+                });
+            }).setPositiveButton("Save allowance", null).show();
+        dialog.getButton(-1).setOnClickListener(v -> {
+            try {
+                var amount = planAmount(allowance);
+                if (amount.signum() <= 0) throw new IllegalArgumentException();
+                String categories = String.join("\n", chosen);
+                if (busy || taskQueue.stream().anyMatch(QueuedTask::userInitiated)) {
+                    toast("Finishing the previous change. Please wait.");
+                    return;
+                }
+                dialog.getButton(-1).setEnabled(false);
+                dialog.getButton(-1).setText("Saving…");
+                saveDaily(journal -> journal.with(WeeklyAllowance.AMOUNT, amount.toPlainString())
+                    .with(WeeklyAllowance.CATEGORIES, categories), () -> {
+                        weeklyAllowanceState = null;
+                        weeklyAllowanceAttemptAt = 0;
+                        dialog.dismiss();
+                        toast("Weekly allowance saved");
+                    });
+            } catch (RuntimeException invalid) {
+                allowance.setError("Enter an amount greater than zero, with up to two decimal places.");
+            }
+        });
     }
 
     private void openDemoData() {
@@ -2019,6 +2175,21 @@ public final class MainActivity extends GateActivity {
     }
 
     private String importCardTitle = "Reading Your SMS";
+    private boolean migratingStorage;
+    private TextView importProgressTitleView, importProgressPercentView, importProgressCountView;
+    private ProgressBar importProgressBarView;
+
+    private void updateImportProgress() {
+        if (importProgressTitleView == null) return;
+        importProgressTitleView.setText(importCardTitle);
+        importProgressPercentView.setText(importTotal > 0 ? Math.min(100, Math.round(importProcessed * 100f / importTotal)) + "%" : "");
+        importProgressBarView.setMax(Math.max(1, importTotal));
+        importProgressBarView.setIndeterminate(importTotal <= 0);
+        importProgressBarView.setProgress(Math.min(importProcessed, Math.max(1, importTotal)));
+        var fmt = java.text.NumberFormat.getIntegerInstance();
+        importProgressCountView.setText(importTotal > 0 ? fmt.format(importProcessed) + " of " + fmt.format(importTotal) + " Messages"
+            : fmt.format(importProcessed) + " Messages Read");
+    }
 
     private void ensureParsedIndexIfNeeded() {
         if (demo || store == null) return;
@@ -2030,17 +2201,21 @@ public final class MainActivity extends GateActivity {
     }
 
     private void startPlainMigrationIfNeeded() {
-        if (demo || store == null || !store.needsPlainMigration() || importingSms) return;
+        if (demo || store == null || !store.needsPlainMigration() || importingSms || migratingStorage) return;
+        migratingStorage = true;
+        importCardTitle = "Optimizing Local Storage";
+        importProcessed = 0;
+        importTotal = 0;
+        if ("Home".equals(page) || "Today".equals(page)) render();
         worker.execute(() -> {
             try {
                 store.migrateLegacyEncryptedToPlain(new WorkbenchStore.MigrationProgress() {
                     @Override public void onProgress(int processed, int total) {
                         runOnUiThread(() -> {
-                            importingSms = true;
                             importCardTitle = "Optimizing Local Storage";
                             importProcessed = processed;
                             importTotal = total;
-                            if (!isDestroyed() && ("Home".equals(page) || "Today".equals(page))) render();
+                            if (!isDestroyed()) updateImportProgress();
                         });
                     }
                     @Override public boolean isPaused() { return importPaused; }
@@ -2049,7 +2224,7 @@ public final class MainActivity extends GateActivity {
                 // Legacy decode fallback remains active; migration resumes next launch.
             } finally {
                 runOnUiThread(() -> {
-                    importingSms = false;
+                    migratingStorage = false;
                     importPaused = false;
                     importCardTitle = "Reading Your SMS";
                     if (!isDestroyed() && ("Home".equals(page) || "Today".equals(page))) render();
@@ -2063,10 +2238,12 @@ public final class MainActivity extends GateActivity {
         var head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
         cardView.addView(head);
-        text(head, importCardTitle, 16, INK, true).setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        importProgressTitleView = text(head, importCardTitle, 16, INK, true);
+        importProgressTitleView.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         int pct = importTotal > 0 ? Math.min(100, Math.round(importProcessed * 100f / importTotal)) : 0;
-        text(head, pct + "%", 15, PINE, true);
+        importProgressPercentView = text(head, importTotal > 0 ? pct + "%" : "", 15, PINE, true);
         var bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        importProgressBarView = bar;
         bar.setMax(Math.max(1, importTotal));
         bar.setProgress(Math.min(importProcessed, Math.max(1, importTotal)));
         bar.setIndeterminate(importTotal <= 0);
@@ -2084,11 +2261,12 @@ public final class MainActivity extends GateActivity {
         cardView.addView(row);
         var info = column();
         row.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
-        text(info, countText, 13, INK, true);
+        importProgressCountView = text(info, countText, 13, INK, true);
         text(info, "You Can Keep Using the App", 12, MUTED, false);
-        control(row, importPaused ? "Resume" : "Pause", false, "chip", () -> {
+        var pause = control(row, importPaused ? "Resume" : "Pause", false, "chip", () -> {});
+        pause.setOnClickListener(v -> {
             importPaused = !importPaused;
-            render();
+            pause.setText(importPaused ? "Resume" : "Pause");
         });
     }
 
@@ -3556,6 +3734,11 @@ public final class MainActivity extends GateActivity {
         var mindfulGroup = card(content, SURFACE);
         text(mindfulGroup, "Mindful Spending", 16, theme.accentSurface(), true);
         var mindfulness = new NotificationPreferences(this);
+        settingsRow(mindfulGroup, R.drawable.nav_spending, "Weekly Allowance",
+            "Set a weekly limit and choose which spending categories count.", this::editWeeklyAllowance);
+        settingsSwitchRow(mindfulGroup, R.drawable.nav_spending, "Weekly Amount Left on Debits",
+            "Include the remaining weekly allowance on spending notifications.", mindfulness.feature("weekly_allowance", true),
+            (v, enabled) -> mindfulness.featureSet("weekly_allowance", enabled));
         String[] levels = {"Gentle", "Balanced", "Strict"};
         settingsRow(mindfulGroup, R.drawable.nav_home, "Mindful Spending Level · " + levels[mindfulness.level()],
             "Gentle allows 1 smart prompt/day; Balanced and Strict allow up to 3.", () ->
@@ -3644,8 +3827,8 @@ public final class MainActivity extends GateActivity {
             GateActivity.pinEnabled(this) ? "6-digit PIN enabled; widgets and OTPs protected." : "Protect app launch, widgets, and OTP copy with a PIN.",
             this::configureLock);
         settingsSwitchRow(privacyGroup, R.drawable.nav_inbox, "Styled Transaction & OTP Cards",
-            "Use themed custom notification cards for transactions and OTPs.", mindfulness.feature("cards", true),
-            (v, enabled) -> mindfulness.feature("cards", enabled));
+            "Off follows your phone's notification style. On uses Workbench cards.", mindfulness.feature("cards", false),
+            (v, enabled) -> mindfulness.featureSet("cards", enabled));
         if (!BuildConfig.PRIVACY_POLICY_URL.isEmpty()) {
             settingsRow(privacyGroup, R.drawable.nav_settings, "Privacy Policy",
                 "Read how Workbench keeps data on your device.", () -> {
@@ -4823,6 +5006,7 @@ public final class MainActivity extends GateActivity {
                     getSharedPreferences("expense_places", MODE_PRIVATE).edit().clear().apply();
                     AlertHistory.clear(this);
                     LiveDebitTotals.clear(this);
+                    WeeklyAllowanceNotifications.clear(this);
                     setInbox(result);
                     clearSelection();
                     threadSender = null;
@@ -4850,6 +5034,7 @@ public final class MainActivity extends GateActivity {
     private void connectSms() {
         if (store == null) return;
         if (importingSms) { toast("SMS Import Already in Progress."); return; }
+        if (migratingStorage) { toast("Local Storage Update Already in Progress."); return; }
         if (busy) { toast("Another operation is in progress."); return; }
         if (!BuildConfig.PHONE_SMS) { choose(IMPORT, false); return; }
         if (!getPackageManager().hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) {
@@ -5057,6 +5242,7 @@ public final class MainActivity extends GateActivity {
 
     private void syncSms() {
         if (importingSms) return;
+        if (migratingStorage) { toast("Finishing local storage update. Try again shortly."); return; }
         importingSms = true;
         importCardTitle = "Reading Your SMS";
         importProcessed = 0;
@@ -5077,7 +5263,7 @@ public final class MainActivity extends GateActivity {
                         runOnUiThread(() -> {
                             if (!importingSms || isDestroyed()) return;
                             importCardTitle = stage;
-                            if ("Home".equals(page) || "Today".equals(page)) render();
+                            updateImportProgress();
                         });
                     }
                     @Override public void onProgress(int processed, int total, List<Ledger.Message> ignored) {
@@ -5090,10 +5276,15 @@ public final class MainActivity extends GateActivity {
                             if (!importingSms || isDestroyed()) return;
                             importProcessed = processed;
                             importTotal = total;
-                            if ("Home".equals(page) || "Today".equals(page)) render();
+                            updateImportProgress();
                         });
                     }
                     @Override public boolean isPaused() { return importPaused; }
+                });
+                runOnUiThread(() -> {
+                    if (isDestroyed()) return;
+                    importCardTitle = "Refreshing Spending Totals";
+                    updateImportProgress();
                 });
                 var result = new InboxData(synced == null ? activeStore.read() : synced);
                 uiHandled = true;
@@ -5249,20 +5440,44 @@ public final class MainActivity extends GateActivity {
         saveDailyInternal(update, done, true, null);
     }
 
+    private record DailySaveResult(InboxData inbox, HomeSummaryCodec.Summary summary, DailyLedger journal) {}
+
     private void saveDailyInternal(java.util.function.UnaryOperator<DailyLedger> update, Runnable done,
                                    boolean deferRender, Ledger.Message editedMessage) {
-        if (busy || (!archiveReady && !summaryReady) || demo) {
+        if (busy || taskQueue.stream().anyMatch(QueuedTask::userInitiated) || (!archiveReady && !summaryReady) || demo) {
             toast("Open your Workbench inbox before saving finance details.");
             return;
         }
+        boolean full = archiveReady;
+        var previousJournal = daily;
+        var previousAdjustments = adjustments;
+        boolean autoEnabled = new NotificationPreferences(this).feature("auto_categorize", true);
         run(() -> {
             var nextDaily = store.putDailyOnly(update);
-            if (archiveReady) return new InboxData(nextDaily);
-            var data = store.read();
-            return new InboxData(data);
+            if (ParsedSmsIndex.rulesVersion(previousJournal, previousAdjustments, autoEnabled)
+                    == ParsedSmsIndex.rulesVersion(nextDaily, previousAdjustments, autoEnabled))
+                return new DailySaveResult(null, null, nextDaily);
+            if (full) return new DailySaveResult(new InboxData(nextDaily), null, nextDaily);
+            return new DailySaveResult(null, new HomeSummaryController().refresh(store, zone), nextDaily);
         }, result -> {
-            archiveReady = true;
-            setInbox(result);
+            if (result.inbox() != null) {
+                archiveReady = true;
+                setInbox(result.inbox());
+            } else if (result.summary() != null) {
+                todayPreparedRevision = -1;
+                applyHomeSummary(result.summary());
+            } else {
+                daily = result.journal();
+                var changedKeys = new HashSet<>(previousJournal.keys());
+                changedKeys.addAll(daily.keys());
+                boolean onlyLimits = changedKeys.stream().allMatch(key -> key.startsWith("plan:weekly:")
+                    || key.startsWith("budget:") || previousJournal.get(key).equals(daily.get(key)));
+                if (onlyLimits && todayPrepared != null) {
+                    todayPrepared = new TodayScreenBinder.Prepared(todayPrepared.messages(), daily, todayPrepared.adjustments(),
+                        todayPrepared.spending(), todayPrepared.pace(), todayPrepared.needs(), todayPrepared.computedAt());
+                    todayPreparedRevision = WorkbenchStore.revision();
+                } else todayPreparedRevision = -1;
+            }
             done.run();
             if (deferRender) {
                 pendingUnderlyingRefresh = true;
@@ -5354,6 +5569,7 @@ public final class MainActivity extends GateActivity {
     }
 
     private void setInbox(InboxData data) {
+        todayPreparedRevision = -1;
         appliedInboxRevision = WorkbenchStore.inboxRevision();
         messages = data.items;
         deletedMessages = data.deleted;

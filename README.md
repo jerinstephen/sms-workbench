@@ -72,6 +72,12 @@ Choose **Add credit-card widget** for cycle spending, estimated bill remaining, 
 
 ## Spending and notifications
 
+- Transaction notifications follow the phone's native notification styling by default. **Settings → Styled Transaction & OTP Cards** enables the optional Workbench design. An unusual-debit insight updates the purchase notification when it is already visible, rather than creating a second alert for that purchase.
+- Home spending calculations run in the background. Import progress updates its own card while saved home content remains available; weekly allowance and monthly budget edits reuse the spending index when transaction rules have not changed.
+
+- On **Today**, choose **Set weekly allowance** to confirm a recurring Monday–Sunday spending limit. Choose all personal spending or select categories to keep essentials separate. The card shows the amount left, or how far you are over, and respects the balance visibility control. Changes apply to the whole current week. Unused allowance does not carry over.
+- Spending notifications include the remaining weekly allowance after the new purchase, including receipts awaiting SMS import. In **Settings → Mindful Spending**, edit **Weekly Allowance** or switch **Weekly Amount Left on Debits** off. Transaction notifications still require financial alerts and Android notification permission. Transfers, repayments, excluded items and other people's shares follow the existing personal-spending rules. Amounts reflect recorded expenses, not a verified bank balance.
+
 - **Spending** shows weekly and six-month cash flow, monthly totals, an interactive category pie chart, and a breakdown by credit source. Tap a slice or category to open the underlying expenses with merchant, date, and amount.
 - Review the original SMS, correct or exclude an expense, and add notes or tags. Use **Settings → Manage categories** to create or rename categories. **Analyze and apply categories** reviews available SMS locally and keeps manual choices.
 - Split a debit across categories or people. People splits support equal shares, rupee amounts, and percentages. **Owed to me** tracks outstanding balances and partial or full repayments, with confirmation for suggested SMS matches.

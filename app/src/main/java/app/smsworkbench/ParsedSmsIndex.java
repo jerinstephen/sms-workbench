@@ -75,12 +75,13 @@ final class ParsedSmsIndex {
         hash = 31 * hash + AutoCategorizer.version();
         hash = 31 * hash + (autoEnabled ? 1 : 0);
         if (daily != null) {
-            for (var key : daily.keys()) {
-                if (key.startsWith("merchant:") || key.startsWith("category:") || key.startsWith("budget:")
+            for (var key : new TreeSet<>(daily.keys())) {
+                if (key.startsWith("merchant:") || key.startsWith("category:") || key.startsWith("merchantdate:")
                         || key.startsWith("split:") || key.startsWith("people:") || key.startsWith("exclude:")
                         || key.startsWith("cardpayacct:") || key.startsWith("flow:") || key.startsWith("flowsrc:")
                         || key.startsWith("flowpair:") || key.startsWith("flowdismiss:") || key.startsWith("payeerule:")
-                        || key.startsWith("triptag:")) {
+                        || key.startsWith("triptag:") || key.startsWith("note:") || key.startsWith("tags:")
+                        || key.startsWith("review:") || key.equals("self_ids")) {
                     hash = 31 * hash + key.hashCode();
                     hash = 31 * hash + daily.get(key).hashCode();
                 }
@@ -88,6 +89,9 @@ final class ParsedSmsIndex {
         }
         if (adjusted != null) {
             hash = 31 * hash + adjusted.repayments().hashCode();
+            hash = 31 * hash + adjusted.duplicates().hashCode();
+            hash = 31 * hash + adjusted.refunds().hashCode();
+            hash = 31 * hash + adjusted.paymentMethods().hashCode();
         }
         return hash;
     }

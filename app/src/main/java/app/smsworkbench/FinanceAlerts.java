@@ -40,7 +40,10 @@ public final class FinanceAlerts extends BroadcastReceiver {
         context.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE).edit()
             .putBoolean(preference(otp), enabled).apply();
         if (!enabled) {
-            if (!otp) LiveDebitTotals.clear(context);
+            if (!otp) {
+                LiveDebitTotals.clear(context);
+                WeeklyAllowanceNotifications.clear(context);
+            }
             var manager = context.getSystemService(NotificationManager.class);
             for (var notice : manager.getActiveNotifications()) {
                 if (channel(otp).equals(notice.getNotification().getChannelId()) || (otp?"quiet_otp":"quiet_money").equals(notice.getNotification().getChannelId())) {
@@ -170,7 +173,56 @@ public final class FinanceAlerts extends BroadcastReceiver {
         boolean card = CardAccounts.isCreditCard(message) || Trip.classify(message)==Trip.Method.CARD;
         if (!optedIn(context,false)) return;
         var summary = parsed.kind == FinanceSms.Kind.EXPENSE ? NotificationFactory.summary(context,sms) : Awareness.Summary.EMPTY;
-        post(context,FINANCE_CHANNEL,id,NotificationFactory.transaction(context,sms,card,summary));
+        postTransaction(context, sms, card, summary);
+    }
+
+    static int transactionId(Ledger.Message sms) { return Objects.hash(sms.sender, sms.date, sms.body); }
+    private static final java.util.LinkedHashMap<String, String> transactionInsights = new java.util.LinkedHashMap<>();
+
+    /** Serialize both arrival orders so a transaction and its insight occupy one notification. */
+    static synchronized boolean postTransaction(Context context, Ledger.Message sms, boolean card, Awareness.Summary summary) {
+        var manager = context.getSystemService(NotificationManager.class);
+        var builder = Notification.Builder.recoverBuilder(context, NotificationFactory.transaction(context, sms, card, summary));
+        String insight = transactionInsights.getOrDefault(sms.fingerprint(), "");
+        var duplicates = new java.util.ArrayList<android.service.notification.StatusBarNotification>();
+        for (var active : manager.getActiveNotifications()) {
+            var extras = active.getNotification().extras;
+            if (!sms.fingerprint().equals(extras.getString("workbench_fingerprint"))) continue;
+            String note = extras.getString("workbench_insight", "");
+            if (!note.isEmpty()) insight = note;
+            if (!FINANCE_CHANNEL.equals(active.getTag()) || active.getId() != transactionId(sms)) duplicates.add(active);
+        }
+        if (!insight.isEmpty()) addInsight(builder, insight);
+        if (!post(context, FINANCE_CHANNEL, transactionId(sms), builder.build())) return false;
+        // NotificationManager posts asynchronously; the earlier smart notice may not be visible in the scan yet.
+        manager.cancel("smart:Smart", ("unusual:" + sms.fingerprint()).hashCode());
+        for (var duplicate : duplicates) manager.cancel(duplicate.getTag(), duplicate.getId());
+        return true;
+    }
+
+    private static void addInsight(Notification.Builder builder, String insight) {
+        var extras = new android.os.Bundle();
+        extras.putString("workbench_insight", insight);
+        builder.addExtras(extras).setSubText(insight).setOnlyAlertOnce(true);
+    }
+
+    static synchronized boolean mergeUnusualDebit(Context context, AlertHistory.Entry insight) {
+        var manager = context.getSystemService(NotificationManager.class);
+        for (var active : manager.getActiveNotifications()) {
+            if (!FINANCE_CHANNEL.equals(active.getTag())
+                    || !insight.target().equals(active.getNotification().extras.getString("workbench_fingerprint"))) continue;
+            var builder = Notification.Builder.recoverBuilder(context, active.getNotification());
+            addInsight(builder, "Unusual debit · Tap to review");
+            return post(context, active.getTag(), active.getId(), builder.build());
+        }
+        return false;
+    }
+
+    static synchronized boolean postUnusualDebit(Context context, AlertHistory.Entry insight, Notification notice) {
+        transactionInsights.put(insight.target(), "Unusual debit · Tap to review");
+        while (transactionInsights.size() > 64) transactionInsights.remove(transactionInsights.keySet().iterator().next());
+        if (mergeUnusualDebit(context, insight)) return true;
+        return post(context, "smart:" + insight.type(), insight.id().hashCode(), notice);
     }
 
 

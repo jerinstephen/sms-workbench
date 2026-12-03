@@ -43,6 +43,22 @@ final class TodayScreenBinder {
 
     private TodayScreenBinder() {}
 
+    record Prepared(List<Ledger.Message> messages, DailyLedger daily, FinanceAdjustments adjustments,
+                    SpendingLedger spending, PaydayPlan.PaceSnapshot pace, NeedsYouResolver.PendingItem needs,
+                    long computedAt) {}
+
+    /** Compute once on the worker; binding or refreshing progress must never rescan the inbox. */
+    static Prepared prepare(List<Ledger.Message> messages, DailyLedger daily, FinanceAdjustments adjustments,
+                            ZoneId zone, long nowMs) {
+        var rows = ParsedSmsIndex.filterFinancial(messages);
+        var today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate();
+        var rules = PayeeRule.fromDaily(daily);
+        var spending = SpendingLedger.build(rows, daily, adjustments, rules, null, null, true, zone, nowMs);
+        var pace = PaydayPlan.pace(daily, spending, today, zone, BankBalances.history(rows, zone, daily), null);
+        var needs = NeedsYouResolver.resolveForApp(rows, daily, spending, pace, today, zone, nowMs);
+        return new Prepared(rows, daily, adjustments, spending, pace, needs, nowMs);
+    }
+
     static boolean hasNeedsYou(
             Context context,
             List<Ledger.Message> messages,
@@ -85,7 +101,8 @@ final class TodayScreenBinder {
     ) {
         return inflateAndBind(
             activity, container, theme, archiveReady, summaryReady, demo, showBalance, false,
-            selectedHistory, messages, cardAccounts, daily, adjustments, homeActions, snapshot, zone, cb
+            selectedHistory, messages, cardAccounts, daily, adjustments, homeActions, snapshot, zone,
+            prepare(messages, daily, adjustments, zone, System.currentTimeMillis()), cb
         );
     }
 
@@ -106,6 +123,7 @@ final class TodayScreenBinder {
             HomeActionSummary homeActions,
             HomeSnapshot snapshot,
             ZoneId zone,
+            Prepared prepared,
             Callbacks cb
     ) {
         View root = LayoutInflater.from(activity).inflate(R.layout.screen_today, container, false);
@@ -162,7 +180,7 @@ final class TodayScreenBinder {
         billChev.setColorFilter(theme.muted());
 
         // Cold start before archiveReady & summaryReady
-        if (!archiveReady && !summaryReady) {
+        if (!archiveReady) {
             balanceRow.setVisibility(View.GONE);
             paceCard.setVisibility(View.GONE);
             pauseCard.setVisibility(View.GONE);
@@ -263,10 +281,8 @@ final class TodayScreenBinder {
         }
 
         // Pace Computation
-        var rules = daily != null ? PayeeRule.fromDaily(daily) : Collections.<String, PayeeRule>emptyMap();
-        var spending = SpendingLedger.build(messages, daily, adjustments, rules, null, null, true, zone, nowMs);
-        var snap = PaydayPlan.pace(daily, spending, todayDate, zone,
-            selectedHistory == null ? Collections.emptyList() : BankBalances.history(messages, zone, daily), null);
+        var spending = prepared.spending();
+        var snap = prepared.pace();
 
         if (!snap.hasPayday()) {
             setupBox.setVisibility(View.VISIBLE);
@@ -303,7 +319,7 @@ final class TodayScreenBinder {
         }
 
         // At most 1 Needs You prompt (strict priority order)
-        NeedsYouSpec ny = pickNeedsYou(activity, messages, daily, adjustments, spending, snap, todayDate, zone, nowMs, cb);
+        NeedsYouSpec ny = bindNeedsYou(prepared.needs(), cb);
         if (ny != null) {
             needsYouCard.setVisibility(View.VISIBLE);
             needsYouCard.bind(ny.header(), ny.title(), ny.subtitle(), ny.footer(), ny.actions(), theme);
@@ -342,6 +358,10 @@ final class TodayScreenBinder {
             Callbacks cb
     ) {
         var item = NeedsYouResolver.resolveForApp(messages, daily, spending, snap, today, zone, nowMs);
+        return bindNeedsYou(item, cb);
+    }
+
+    private static NeedsYouSpec bindNeedsYou(NeedsYouResolver.PendingItem item, Callbacks cb) {
         if (item == null) return null;
         return switch (item.kind()) {
             case SUGGESTED_TRANSFER -> {

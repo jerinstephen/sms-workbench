@@ -327,6 +327,8 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         if (map != null) {
             return new LinkedHashMap<>(map);
         }
+        // Check before acquiring LOCK: import/index writes may hold it for seconds.
+        if (android.os.Looper.getMainLooper() == android.os.Looper.myLooper()) return Collections.emptyMap();
         synchronized (LOCK) {
             if (cachedPayeeRules != null) {
                 return new LinkedHashMap<>(cachedPayeeRules);
@@ -515,6 +517,8 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
     }
 
     private static WorkbenchData cached;
+    private static FinanceState cachedFinanceState;
+    private static long cachedFinanceRevision = -1;
     private static volatile Map<String, PayeeRule> cachedPayeeRules;
     private static final int PAGE_CACHE_MAX = 12;
     private static final LinkedHashMap<String, List<Ledger.Message>> pageCache =
@@ -533,6 +537,8 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
     static void clearCacheForBenchmark() {
         synchronized (LOCK) {
             cached = null;
+            cachedFinanceState = null;
+            cachedFinanceRevision = -1;
             cachedPayeeRules = null;
             pageCache.clear();
         }
@@ -646,8 +652,43 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
 
     record FinanceState(WorkbenchData data, int messageCount) {}
 
+    record WeeklyAllowanceState(WeeklyAllowance.Snapshot snapshot, long revision,
+                                List<Ledger.Message> pending, boolean includesReceipt) {}
+
+    WeeklyAllowanceState weeklyAllowance(List<Ledger.Message> receipts, Ledger.Message incoming,
+                                          java.time.ZoneId zone, long nowMs) throws Exception {
+        synchronized (LOCK) {
+            if (!db.parts().exists("sms-index")) readLocked();
+            var journal = DailyLedger.decode(db.get("daily"));
+            var today = java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate();
+            if (WeeklyAllowance.amount(journal).signum() <= 0)
+                return new WeeklyAllowanceState(WeeklyAllowance.from(journal, today, Collections.emptyMap()), revision(), List.of(), false);
+            var data = readFinanceState().data();
+            var pending = WeeklyAllowance.pending(data.inbox(), receipts, zone, nowMs);
+            if (incoming == null && pending.isEmpty()) {
+                long first = WeeklyAllowance.start(today).atStartOfDay(zone).toInstant().toEpochMilli();
+                return new WeeklyAllowanceState(WeeklyAllowance.from(data.daily(), today,
+                    spendCategoryTotalsBetween(first, nowMs + 1)), revision(), pending, false);
+            }
+            var messages = new ArrayList<>(data.inbox().messages());
+            messages.addAll(pending);
+            var spending = SpendingLedger.build(messages, data.daily(), data.adjustments(), loadPayeeRulesLocked(),
+                loadPersistedUserFlowsLocked(), dictionary(), autoCategorizeEnabled(), zone, nowMs);
+            var snapshot = WeeklyAllowance.from(data.daily(), spending, zone, nowMs);
+            var row = incoming == null ? null : spending.rowFor(incoming.fingerprint());
+            long first = snapshot.start().atStartOfDay(zone).toInstant().toEpochMilli();
+            boolean included = row != null && row.countsAsSpend(nowMs) && incoming.date >= first && incoming.date <= nowMs
+                && WeeklyAllowance.included(data.daily(), row.categoryPaise().entrySet().stream().collect(
+                    java.util.stream.Collectors.toMap(Map.Entry::getKey, e -> CategorySplit.rupees(e.getValue())))).signum() > 0;
+            return new WeeklyAllowanceState(snapshot, revision(), pending, included);
+        }
+    }
+
     FinanceState readFinanceState() throws Exception {
         synchronized (LOCK) {
+            if (cachedFinanceState != null && cachedFinanceRevision == revision()
+                    && !parsedIndexNeedsRebuild(cachedFinanceState.data().daily(), cachedFinanceState.data().adjustments(), cachedFinanceState.messageCount()))
+                return cachedFinanceState;
             if (!db.parts().exists("sms-index")) readLocked();
             var journal = DailyLedger.decode(db.get("daily"));
             int expected;
@@ -669,7 +710,9 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
                 rebuildParsedIndex(full.inbox().messages(), full.daily(), full.adjustments(), java.time.ZoneId.systemDefault());
                 return readFinanceState();
             }
-            return new FinanceState(snapshot, count);
+            cachedFinanceState = new FinanceState(snapshot, count);
+            cachedFinanceRevision = revision();
+            return cachedFinanceState;
         }
     }
 
@@ -1003,6 +1046,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
             byte[] raw = db.get("daily");
             DailyLedger current = raw == null ? DailyLedger.EMPTY : DailyLedger.decode(raw);
             DailyLedger next = update.apply(current);
+            var priorFinance = cachedFinanceRevision == revision() ? cachedFinanceState : null;
             db.runInTransaction(() -> {
                 db.put("daily", next.encode());
                 db.put("summary/dirty", new byte[]{1});
@@ -1012,9 +1056,16 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
             });
             if (cached != null) {
                 cached = new WorkbenchData(cached.inbox(), cached.trips(), next);
-                rebuildParsedIndex(cached.inbox().messages(), next, cached.adjustments(), java.time.ZoneId.systemDefault());
+                var adjusted = cached.adjustments();
+                if (parsedIndexNeedsRebuild(next, adjusted, cached.inbox().messages().size()))
+                    rebuildParsedIndex(cached.inbox().messages(), next, adjusted, java.time.ZoneId.systemDefault());
             }
             bumpRevisions(false);
+            if (priorFinance != null) {
+                var previous = priorFinance.data();
+                cachedFinanceState = new FinanceState(new WorkbenchData(previous.inbox(), previous.trips(), next), priorFinance.messageCount());
+                cachedFinanceRevision = revision();
+            }
             return next;
         }
     }

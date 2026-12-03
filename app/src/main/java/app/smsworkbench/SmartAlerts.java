@@ -196,7 +196,13 @@ final class SmartAlerts {
         var snooze=new Intent(c,AlertActionReceiver.class).setAction("snooze").setData(android.net.Uri.parse("workbench://alert/"+android.net.Uri.encode(id))).putExtra("id",id).putExtra("merchant_key",merchantKey);
         builder.addAction(new Notification.Action.Builder(null,"Snooze 1 hour",PendingIntent.getBroadcast(c,id.hashCode(),snooze,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT)).build());
         NotificationFactory.privacy(c, builder, "Smart alert", false);
-        if (!FinanceAlerts.post(c,"smart:"+type,id.hashCode(),builder.build())) return false;
+        if ("unusual".equals(kind)) {
+            var extras = new android.os.Bundle();
+            extras.putString("workbench_fingerprint", target);
+            extras.putString("workbench_insight", "Unusual debit · Tap to review");
+            builder.addExtras(extras);
+            if (!FinanceAlerts.postUnusualDebit(c, entry, builder.build())) return false;
+        } else if (!FinanceAlerts.post(c,"smart:"+type,id.hashCode(),builder.build())) return false;
         if (!merchantKey.isEmpty()) merchants.add(merchantKey);
         prefs.prefs.edit().putString("smart_day",today).putInt("smart_count",count+1).putStringSet("smart_merchants",merchants).apply();
         return true;
