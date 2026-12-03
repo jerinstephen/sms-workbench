@@ -308,135 +308,70 @@ final class TodayScreenBinder {
             long nowMs,
             Callbacks cb
     ) {
-        if (spending == null) return null;
-        // 1. Suggested transfer
-        var activeHolds = spending.activeSuggestions();
-        if (!activeHolds.isEmpty()) {
-            var h = activeHolds.get(0);
-            BigDecimal amt = h.debit().transaction() == null ? BigDecimal.ZERO : h.debit().transaction().amount;
-            var party = TransactionParties.from(h.debit(), false);
-            String who = party.to().isEmpty() ? party.toLabel() : party.to();
-            List<NeedsYouCardView.Action> actions = cb == null ? Collections.emptyList() : List.of(
-                new NeedsYouCardView.Action("Transfer", true, () -> cb.resolveTransferHold(h, FlowType.TRANSFER)),
-                new NeedsYouCardView.Action("Spending", false, () -> cb.resolveTransferHold(h, FlowType.SPEND)),
-                new NeedsYouCardView.Action("Not Me", false, () -> cb.resolveTransferHold(h, FlowType.NOT_ME))
-            );
-            return new NeedsYouSpec(
-                "Needs You · " + activeHolds.size(),
-                MoneyFormat.compact(amt) + " sent to " + who,
-                h.reason() + ". Was this a transfer rather than spending?",
-                "Held out of today's pace until you answer.",
-                actions
-            );
-        }
-
-        // 2. Unusual debit (last 24-72h >= ₹1,000 and >= 3x median over last 30d, still AUTO)
-        var priorAmounts = new ArrayList<BigDecimal>();
-        SpendingLedger.ResolvedRow unusualRow = null;
-        long cutoffRecent = nowMs - 3L * 86_400_000L;
-        for (var r : spending.allRows()) {
-            if (!r.countsAsSpend(nowMs)) continue;
-            if (r.message().date < cutoffRecent && r.message().date >= nowMs - 35L * 86_400_000L) {
-                priorAmounts.add(CategorySplit.rupees(r.effectiveSpendPaise()));
+        var item = NeedsYouResolver.resolveForApp(messages, daily, spending, snap, today, zone, nowMs);
+        if (item == null) return null;
+        return switch (item.kind()) {
+            case SUGGESTED_TRANSFER -> {
+                var h = item.suggestion();
+                List<NeedsYouCardView.Action> actions = cb == null ? Collections.emptyList() : List.of(
+                    new NeedsYouCardView.Action("Transfer", true, () -> cb.resolveTransferHold(h, FlowType.TRANSFER)),
+                    new NeedsYouCardView.Action("Spending", false, () -> cb.resolveTransferHold(h, FlowType.SPEND)),
+                    new NeedsYouCardView.Action("Not Me", false, () -> cb.resolveTransferHold(h, FlowType.NOT_ME))
+                );
+                yield new NeedsYouSpec(
+                    "Needs You · " + item.matchCount(),
+                    MoneyFormat.compact(item.amount()) + " sent to " + item.payeeName(),
+                    item.reason() + ". Was this a transfer rather than spending?",
+                    "Held out of today's pace until you answer.",
+                    actions
+                );
             }
-        }
-        if (priorAmounts.size() >= 5) {
-            Collections.sort(priorAmounts);
-            BigDecimal median = priorAmounts.get(priorAmounts.size() / 2);
-            BigDecimal threshold = median.multiply(BigDecimal.valueOf(3));
-            for (var r : spending.allRows()) {
-                var m = r.message();
-                if (!r.countsAsSpend(nowMs) || m.date < cutoffRecent || r.flowTypeSource() != FlowTypeSource.AUTO) continue;
-                if (daily != null && "1".equals(daily.get("needsdismiss:" + m.fingerprint()))) continue;
-                BigDecimal amt = CategorySplit.rupees(r.effectiveSpendPaise());
-                if (amt.compareTo(new BigDecimal("1000")) >= 0 && amt.compareTo(threshold) >= 0) {
-                    if (unusualRow == null || amt.compareTo(CategorySplit.rupees(unusualRow.effectiveSpendPaise())) > 0) {
-                        unusualRow = r;
-                    }
-                }
+            case UNUSUAL_DEBIT -> {
+                var um = item.message();
+                List<NeedsYouCardView.Action> actions = cb == null ? Collections.emptyList() : List.of(
+                    new NeedsYouCardView.Action("Transfer", true, () -> cb.resolveUnusualDebit(um, FlowType.TRANSFER)),
+                    new NeedsYouCardView.Action("Spending", false, () -> cb.resolveUnusualDebit(um, FlowType.SPEND)),
+                    new NeedsYouCardView.Action("Not Me", false, () -> cb.resolveUnusualDebit(um, FlowType.NOT_ME))
+                );
+                yield new NeedsYouSpec(
+                    "Needs You · Unusual",
+                    MoneyFormat.compact(item.amount()) + " paid to " + item.payeeName(),
+                    "Larger than your usual payments. Should this count as spending?",
+                    null,
+                    actions
+                );
             }
-        }
-        if (unusualRow != null) {
-            Ledger.Message um = unusualRow.message();
-            BigDecimal amt = CategorySplit.rupees(unusualRow.effectiveSpendPaise());
-            var party = TransactionParties.from(um, false);
-            String who = party.to().isEmpty() ? party.toLabel() : party.to();
-            List<NeedsYouCardView.Action> actions = cb == null ? Collections.emptyList() : List.of(
-                new NeedsYouCardView.Action("Transfer", true, () -> cb.resolveUnusualDebit(um, FlowType.TRANSFER)),
-                new NeedsYouCardView.Action("Spending", false, () -> cb.resolveUnusualDebit(um, FlowType.SPEND)),
-                new NeedsYouCardView.Action("Not Me", false, () -> cb.resolveUnusualDebit(um, FlowType.NOT_ME))
-            );
-            return new NeedsYouSpec(
-                "Needs You · Unusual",
-                MoneyFormat.compact(amt) + " paid to " + who,
-                "Larger than your usual payments. Should this count as spending?",
-                null,
-                actions
-            );
-        }
-
-        // 3. Unlabeled large payment (>= ₹1,000 in Payments/Other without user category)
-        long monthStart = YearMonth.from(today).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
-        SpendingLedger.ResolvedRow largeUnlabeled = null;
-        for (var r : spending.allRows()) {
-            var m = r.message();
-            if (!r.countsAsSpend(nowMs) || m.date < monthStart) continue;
-            if (r.effectiveSpendPaise() < 100_000L) continue;
-            if (daily != null && (!daily.category(m).isEmpty() || "1".equals(daily.get("needsdismiss:" + m.fingerprint())))) continue;
-            if (!SpendingLedger.isGenericCategory(r.category())) continue;
-            if (largeUnlabeled == null || r.effectiveSpendPaise() > largeUnlabeled.effectiveSpendPaise()) {
-                largeUnlabeled = r;
+            case UNLABELED_LARGE -> {
+                var lm = item.message();
+                List<NeedsYouCardView.Action> actions = cb == null ? Collections.emptyList() : List.of(
+                    new NeedsYouCardView.Action("Label", true, () -> cb.openTransactionDetails(lm)),
+                    new NeedsYouCardView.Action("Not a Spend", false, () -> cb.dismissLargeUnlabeled(lm, true)),
+                    new NeedsYouCardView.Action("Skip", false, () -> cb.dismissLargeUnlabeled(lm, false))
+                );
+                yield new NeedsYouSpec(
+                    "Needs You · Label",
+                    MoneyFormat.compact(item.amount()) + " at " + item.payeeName(),
+                    "Sitting in \"" + item.categoryName() + "\" this month.",
+                    null,
+                    actions
+                );
             }
-        }
-        if (largeUnlabeled != null) {
-            Ledger.Message lm = largeUnlabeled.message();
-            String who = largeUnlabeled.merchantDisplay() != null && !largeUnlabeled.merchantDisplay().isEmpty()
-                ? largeUnlabeled.merchantDisplay() : TransactionParties.from(lm, false).toLabel();
-            List<NeedsYouCardView.Action> actions = cb == null ? Collections.emptyList() : List.of(
-                new NeedsYouCardView.Action("Label", true, () -> cb.openTransactionDetails(lm)),
-                new NeedsYouCardView.Action("Not a Spend", false, () -> cb.dismissLargeUnlabeled(lm, true)),
-                new NeedsYouCardView.Action("Skip", false, () -> cb.dismissLargeUnlabeled(lm, false))
-            );
-            return new NeedsYouSpec(
-                "Needs You · Label",
-                MoneyFormat.compactPaise(largeUnlabeled.effectiveSpendPaise()) + " at " + who,
-                "Sitting in \"" + (largeUnlabeled.category() == null ? "Payments" : largeUnlabeled.category()) + "\" this month.",
-                null,
-                actions
-            );
-        }
-
-        // 4. Upcoming-bill problem (shortfall vs currentBalance within next 7 days)
-        if (snap != null && snap.hasBalance()) {
-            DueReminder problem = null;
-            for (var m : messages) {
-                var b = DueReminder.from(m, daily);
-                if (b == null || b.closed(daily) || b.paise() <= 0) continue;
-                if (daily != null && "1".equals(daily.get("needsdismiss:" + b.id()))) continue;
-                long days = ChronoUnit.DAYS.between(today, b.at().toLocalDate());
-                if (days < 0 || days > 7) continue;
-                if (DueReminder.shortfall(b.paise(), snap.currentBalance()).signum() > 0) {
-                    if (problem == null || b.at().isBefore(problem.at())) problem = b;
-                }
-            }
-            if (problem != null) {
-                DueReminder p = problem;
-                BigDecimal shortAmt = DueReminder.shortfall(p.paise(), snap.currentBalance());
+            case UPCOMING_BILL_SHORTFALL -> {
+                var p = item.bill();
                 List<NeedsYouCardView.Action> actions = cb == null ? Collections.emptyList() : List.of(
                     new NeedsYouCardView.Action("Open Plan", true, cb::openPlan),
                     new NeedsYouCardView.Action("Mark Paid", false, () -> cb.markBillPaid(p)),
                     new NeedsYouCardView.Action("Dismiss", false, () -> cb.dismissBillPrompt(p.id()))
                 );
-                return new NeedsYouSpec(
+                yield new NeedsYouSpec(
                     "Needs You · Upcoming Bill",
                     p.label() + " (" + MoneyFormat.compactPaise(p.paise()) + ")",
-                    SHORT_DAY_DATE.format(p.at().toLocalDate()) + " · " + MoneyFormat.whole(shortAmt) + " short of balance.",
+                    SHORT_DAY_DATE.format(p.at().toLocalDate()) + " · " + MoneyFormat.whole(item.shortfall()) + " short of balance.",
                     null,
                     actions
                 );
             }
-        }
-        return null;
+        };
     }
 
     private static void bindNextBillRow(

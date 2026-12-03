@@ -17,10 +17,11 @@ import java.util.*;
         WorkbenchDatabase.HomeSummaryRow.class,
         WorkbenchDatabase.PayeeRuleRow.class,
         WorkbenchDatabase.TransactionAllocationRow.class,
-        WorkbenchDatabase.PauseItemRow.class
+        WorkbenchDatabase.PauseItemRow.class,
+        WorkbenchDatabase.DailyPaceRow.class
     },
     views = {WorkbenchDatabase.SpendTransactionRow.class},
-    version = 8,
+    version = 10,
     exportSchema = false
 )
 public abstract class WorkbenchDatabase extends RoomDatabase {
@@ -71,6 +72,7 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
         @ColumnInfo(name = "held_until") public Long heldUntil;
         @ColumnInfo(name = "note") public String note;
         @ColumnInfo(name = "trip_tag") public String tripTag;
+        @NonNull @ColumnInfo(name = "source") public String source = "SMS";
     }
 
     @Entity(tableName = "payee_rules")
@@ -103,6 +105,12 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
         @ColumnInfo(name = "created_at") public long createdAt;
         @ColumnInfo(name = "remind_at") public long remindAt;
         @NonNull public String status = "WAITING";
+    }
+
+    @Entity(tableName = "daily_pace")
+    public static class DailyPaceRow {
+        @PrimaryKey @NonNull public String date = "";
+        @ColumnInfo(name = "pace_paise") public long pacePaise;
     }
 
     @DatabaseView(
@@ -261,6 +269,15 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
 
         @Insert(onConflict = OnConflictStrategy.REPLACE)
         void upsertPauseItem(PauseItemRow row);
+
+        @Query("SELECT * FROM daily_pace WHERE date = :date LIMIT 1")
+        DailyPaceRow dailyPace(String date);
+
+        @Query("SELECT * FROM daily_pace WHERE date >= :startDate AND date <= :endDate ORDER BY date ASC")
+        List<DailyPaceRow> dailyPaceRange(String startDate, String endDate);
+
+        @Insert(onConflict = OnConflictStrategy.REPLACE)
+        void upsertDailyPace(DailyPaceRow row);
     }
 
     public static class CategorySum {
@@ -338,9 +355,23 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
 
     static synchronized WorkbenchDatabase open(Context context) {
         if (instance == null) instance = Room.databaseBuilder(context.getApplicationContext(),
-            WorkbenchDatabase.class, "workbench.sqlite").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8).build();
+            WorkbenchDatabase.class, "workbench.sqlite").addMigrations(
+                MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10
+            ).build();
         return instance;
     }
+
+    static final Migration MIGRATION_8_9 = new Migration(8, 9) {
+        @Override public void migrate(@NonNull SupportSQLiteDatabase db) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS `daily_pace` (`date` TEXT NOT NULL, `pace_paise` INTEGER NOT NULL, PRIMARY KEY(`date`))");
+        }
+    };
+
+    static final Migration MIGRATION_9_10 = new Migration(9, 10) {
+        @Override public void migrate(@NonNull SupportSQLiteDatabase db) {
+            db.execSQL("ALTER TABLE `transactions` ADD COLUMN `source` TEXT NOT NULL DEFAULT 'SMS'");
+        }
+    };
 
     static final Migration MIGRATION_7_8 = new Migration(7, 8) {
         @Override public void migrate(@NonNull SupportSQLiteDatabase db) {

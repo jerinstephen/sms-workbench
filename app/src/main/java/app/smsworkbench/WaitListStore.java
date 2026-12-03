@@ -175,6 +175,7 @@ final class WaitListStore {
         long baseline = prefs.getLong("legacy_skipped_baseline", 0L);
         long total = baseline + WorkbenchDatabase.open(context).spending().sumSkippedPausePaise();
         prefs.edit().putLong("skipped_paise", total).apply();
+        WidgetUpdater.update(context, WidgetType.WAITING_LIST_4X2, WidgetType.SAVED_BY_WAITING_2X2);
         return total;
     }
 

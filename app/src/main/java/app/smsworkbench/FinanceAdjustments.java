@@ -8,6 +8,7 @@ record FinanceAdjustments(Set<String> duplicates, Map<String, Long> refunds, Set
     static final FinanceAdjustments EMPTY = new FinanceAdjustments(Collections.emptySet(), Collections.emptyMap(), Collections.emptySet(), Collections.emptyMap());
 
     Trip.Method method(Ledger.Message message) {
+        if (ManualCash.isManual(message)) return Trip.Method.CASH;
         if (!paymentMethods.isEmpty()) {
             var corrected = paymentMethods.get(CategoryReview.fingerprint(message));
             if (corrected != null) return corrected;

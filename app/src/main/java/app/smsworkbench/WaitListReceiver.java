@@ -18,12 +18,13 @@ public final class WaitListReceiver extends BroadcastReceiver {
         if (ACTION_BOUGHT.equals(action)) {
             WaitListStore.markBought(context, id);
             if (manager != null) manager.cancel("wait:" + id, id.hashCode());
+            WidgetUpdater.updateAll(context);
             return;
         }
         if (ACTION_SKIP.equals(action)) {
             WaitListStore.markSkipped(context, id);
             if (manager != null) manager.cancel("wait:" + id, id.hashCode());
-            SpendingWidget.refresh(context);
+            WidgetUpdater.updateAll(context);
             return;
         }
         if (ACTION_SNOOZE.equals(action)) {

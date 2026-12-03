@@ -86,6 +86,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         e.heldUntil = r.heldUntil();
         e.note = r.note();
         e.tripTag = r.tripTag();
+        e.source = r.type() == ManualCash.TYPE ? ManualCash.SOURCE_MANUAL : "SMS";
         return e;
     }
 
@@ -833,6 +834,42 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         }
     }
 
+    WorkbenchData addManualCashExpense(long amountPaise, String category, String note, java.time.ZoneId zone) throws Exception {
+        synchronized (LOCK) {
+            var previous = readLocked();
+            long now = System.currentTimeMillis();
+            var entry = ManualCash.createMessage(amountPaise, category, note, now);
+            String fp = entry.fingerprint();
+            String cleanCat = ManualCash.category(entry);
+            String cleanNote = ManualCash.note(entry);
+            var combined = Archive.merge(previous.inbox(), new Archive.State(Collections.singletonList(entry), Collections.emptySet()));
+            var nextDaily = previous.daily()
+                .with("flow:" + fp, FlowType.SPEND.name())
+                .with("flowsrc:" + fp, FlowTypeSource.USER.name())
+                .with("category:" + fp, cleanCat);
+            if (!cleanNote.isEmpty()) nextDaily = nextDaily.with("note:" + fp, cleanNote);
+            return write(previous, new WorkbenchData(combined, previous.trips(), nextDaily));
+        }
+    }
+
+    WorkbenchData deleteManualEntry(String fingerprint) throws Exception {
+        synchronized (LOCK) {
+            var previous = readLocked();
+            var kept = new ArrayList<Ledger.Message>(previous.inbox().messages().size());
+            boolean removed = false;
+            for (var m : previous.inbox().messages()) {
+                if (ManualCash.isManual(m) && fingerprint.equals(m.fingerprint())) {
+                    removed = true;
+                } else {
+                    kept.add(m);
+                }
+            }
+            if (!removed) return previous;
+            var nextState = new Archive.State(kept, previous.inbox().deleted());
+            return write(previous, new WorkbenchData(nextState, previous.trips(), previous.daily().withMessageDetailsFor(kept)));
+        }
+    }
+
     WorkbenchData putInbox(Archive.State state) throws Exception {
         synchronized (LOCK) {
             var previous = readLocked();
@@ -931,7 +968,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         synchronized (LOCK) {
             var previous = readLocked();
             var kept = new ArrayList<Ledger.Message>();
-            for (var m : previous.inbox().messages()) if (m.type == StatementCsv.TYPE) kept.add(m);
+            for (var m : previous.inbox().messages()) if (m.type == StatementCsv.TYPE || m.type == ManualCash.TYPE) kept.add(m);
             return write(previous, new WorkbenchData(
                 new Archive.State(kept, previous.inbox().deleted()),
                 previous.trips(), previous.daily().withMessageDetailsFor(kept)));

@@ -94,7 +94,7 @@ final class ParsedSmsIndex {
 
     static boolean isFinancial(Ledger.Message message) {
         if (message == null) return false;
-        if (message.type == StatementCsv.TYPE) return true;
+        if (message.type == StatementCsv.TYPE || message.type == ManualCash.TYPE) return true;
         if (message.transaction() != null) return true;
         if (CardAccounts.isCreditCard(message.body) || CardAccounts.isBillOffer(message.body)) return true;
         if (BankBalances.bankFor(message) != null && !BankBalances.history(Collections.singletonList(message), ZoneId.systemDefault()).isEmpty()) return true;

@@ -14,7 +14,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.Map;
 
 final class FocusWidgetLayouts {
-    static final int SPENT_RED = 0xffff9399;
+    static final int SPENT_RED = 0xFFF2C26B;
 
     static CharSequence spent(Context context, BigDecimal amount) {
         if (amount == null || amount.signum() == 0) return money(context, amount);

@@ -28,14 +28,11 @@ public class SpendingWidget extends AppWidgetProvider {
     private static final Runnable COALESCED_REFRESH = () -> refreshOnMain(pendingContext, () -> {});
 
     static boolean showAmounts(Context context, boolean cards) {
-        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getBoolean(cards ? SHOW_CARD_AMOUNTS : SHOW_AMOUNTS, false);
+        return !WidgetPrivacy.hideAmountsSetting(context);
     }
 
     static void setShowAmounts(Context context, boolean cards, boolean show) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putBoolean(cards ? SHOW_CARD_AMOUNTS : SHOW_AMOUNTS, show).apply();
-        refresh(context);
+        WidgetPrivacy.setHideAmounts(context, !show);
     }
 
     static boolean pin(Context context, Class<? extends SpendingWidget> provider) {
@@ -45,28 +42,25 @@ public class SpendingWidget extends AppWidgetProvider {
     }
 
     @Override public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
-        refreshFromBroadcast(context);
+        WidgetUpdater.update(context, WidgetType.THIS_MONTH_4X2);
     }
 
     @Override public void onAppWidgetOptionsChanged(Context context, AppWidgetManager manager, int id, Bundle options) {
-        refreshFromBroadcast(context);
+        WidgetUpdater.update(context, WidgetType.THIS_MONTH_4X2);
     }
 
     private void refreshFromBroadcast(Context context) {
-        var pending = goAsync();
-        refreshOnMain(context.getApplicationContext(), pending == null ? () -> {} : pending::finish);
+        WidgetUpdater.updateAll(context);
     }
 
     static void refresh(Context context) {
+        WidgetUpdater.updateAll(context);
+    }
+
+    static void refreshLegacyOnMain(Context context) {
         var app = context.getApplicationContext();
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            MAIN.removeCallbacks(COALESCED_REFRESH);
-            refreshOnMain(app, () -> {});
-        } else MAIN.post(() -> {
-            pendingContext = app;
-            MAIN.removeCallbacks(COALESCED_REFRESH);
-            MAIN.postDelayed(COALESCED_REFRESH, 200);
-        });
+        MAIN.removeCallbacks(COALESCED_REFRESH);
+        refreshOnMain(app, () -> {});
     }
 
     private record Hosts(AppWidgetManager manager, int[] monthly, int[] daily, int[] card, int[] categories,
@@ -85,7 +79,7 @@ public class SpendingWidget extends AppWidgetProvider {
         }
 
         boolean anyPayday() {
-            return payday.length > 0 || upiPayday.length > 0 || cardPayday.length > 0;
+            return upiPayday.length > 0 || cardPayday.length > 0;
         }
     }
 
@@ -107,13 +101,12 @@ public class SpendingWidget extends AppWidgetProvider {
                 throw error;
             }
         }
-        boolean readMonthly = spendingPrivacy == 0 && (hosts.monthly().length > 0 || hosts.categories().length > 0);
         boolean readDaily = spendingPrivacy == 0 && hosts.daily().length > 0;
         boolean readCards = cardPrivacy == 0 && hosts.card().length > 0;
-        boolean readOutlook = (spendingPrivacy == 0 && (hosts.outlook().length > 0 || hosts.payday().length > 0 || hosts.upiPayday().length > 0))
+        boolean readOutlook = (spendingPrivacy == 0 && hosts.upiPayday().length > 0)
             || (cardPrivacy == 0 && hosts.cardPayday().length > 0);
         if (hosts.anyPayday()) PaydayMidnightReceiver.scheduleNext(context);
-        if (!readMonthly && !readDaily && !readCards && !readOutlook) {
+        if (!readDaily && !readCards && !readOutlook) {
             finished.run();
             return;
         }
@@ -122,7 +115,7 @@ public class SpendingWidget extends AppWidgetProvider {
                 finished.run();
                 return;
             }
-            Snapshot result = readSnapshot(context, readMonthly, readDaily, readCards, readOutlook);
+            Snapshot result = readSnapshot(context, false, readDaily, readCards, readOutlook);
             MAIN.post(() -> {
                 try {
                     if (request == refreshId) {
@@ -237,10 +230,6 @@ public class SpendingWidget extends AppWidgetProvider {
 
     private static void publish(Context context, Hosts hosts, Snapshot result, int spendingPrivacy, int cardPrivacy) {
         LocalDate day = result == null ? null : result.day();
-        if (hosts.payday().length > 0 && (result != null || spendingPrivacy != 0)) {
-            PaydayWidgetRenderer.publishCombined(context, hosts.manager(), hosts.payday(),
-                result == null ? null : result.paydaySplit(), spendingPrivacy);
-        }
         if (hosts.upiPayday().length > 0 && (result != null || spendingPrivacy != 0)) {
             PaydayWidgetRenderer.publishUpi(context, hosts.manager(), hosts.upiPayday(),
                 result == null ? null : result.paydaySplit(), spendingPrivacy);
@@ -248,18 +237,6 @@ public class SpendingWidget extends AppWidgetProvider {
         if (hosts.cardPayday().length > 0 && (result != null || cardPrivacy != 0)) {
             PaydayWidgetRenderer.publishCard(context, hosts.manager(), hosts.cardPayday(),
                 result == null ? null : result.paydaySplit(), cardPrivacy);
-        }
-        if (hosts.outlook().length > 0 && (result != null || spendingPrivacy != 0)) {
-            MonthlyOutlookWidget.show(context, hosts.manager(), hosts.outlook(), click(context, OPEN), day,
-                result == null ? null : result.outlook(), spendingPrivacy,
-                result == null ? 0L : result.goalPaise(), result == null ? 0L : result.skippedPaise());
-        }
-        if (result != null || spendingPrivacy != 0) {
-            for (int[] ids : new int[][] {hosts.categories(), hosts.monthly()}) {
-                if (ids.length > 0) CategoryBudgetWidget.show(context, hosts.manager(), ids, click(context, OPEN),
-                    day, result == null ? null : result.insights(), result == null ? null : result.income(), spendingPrivacy,
-                    result == null ? 0L : result.goalPaise(), result == null ? 0L : result.skippedPaise());
-            }
         }
         if (hosts.daily().length > 0 && (result != null || spendingPrivacy != 0)) {
             var daily = day == null ? null : result.daily();

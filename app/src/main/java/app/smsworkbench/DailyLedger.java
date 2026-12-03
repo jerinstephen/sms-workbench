@@ -100,6 +100,7 @@ final class DailyLedger {
 
     static String vendor(Ledger.Message item) {
         if (item.type == StatementCsv.TYPE && item.transaction() != null) return item.body.split("\n",-1)[1];
+        if (ManualCash.isManual(item)) return ManualCash.merchantLabel(item);
         String merchant = CategoryReview.merchant(item);
         return merchant.isEmpty() ? item.sender : merchant;
     }

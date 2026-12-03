@@ -10,6 +10,7 @@ final class ReviewBatch {
         var seen = new HashSet<String>();
         var payeeRules = PayeeRule.fromDaily(data);
         for (var row : rows) {
+            if (ManualCash.isManual(row)) continue;
             if (data != null && !data.countsAsSpend(row, payeeRules)) continue;
             var payee = row.payee();
             if (payee.kind() == VendorExtractor.Kind.CARD_PAYMENT) continue;

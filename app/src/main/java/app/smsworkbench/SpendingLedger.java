@@ -109,8 +109,13 @@ final class SpendingLedger {
             FlowTypeSource flowSource = FlowTypeSource.AUTO;
             String pairedId = null;
 
-            // 1. Persisted Room USER override (never overwritten by re-parsing/imports)
-            if (persistedUserFlows != null && persistedUserFlows.containsKey(fp)) {
+            // 1. Manual cash entries always remain USER-confirmed SPEND
+            if (ManualCash.isManual(m)) {
+                flowType = FlowType.SPEND;
+                flowSource = FlowTypeSource.USER;
+            }
+            // 2. Persisted Room USER override (never overwritten by re-parsing/imports)
+            if (flowType == null && persistedUserFlows != null && persistedUserFlows.containsKey(fp)) {
                 var ov = persistedUserFlows.get(fp);
                 if (ov.flowTypeSource() == FlowTypeSource.USER) {
                     flowType = ov.flowType();
@@ -157,7 +162,7 @@ final class SpendingLedger {
                 }
             }
             // 7. AutoCategorizer / VendorRules non-spending exclusion
-            String merchantDisplay = CategoryReview.merchant(m);
+            String merchantDisplay = ManualCash.isManual(m) ? ManualCash.merchantLabel(m) : CategoryReview.merchant(m);
             String merchantKey = DailyLedger.key(merchantDisplay);
             var catResult = AutoCategorizer.classify(m, safeDaily, dictionary, autoCategorize);
             if (flowType == null && Ledger.EXCLUDED.equals(catResult.category())) {

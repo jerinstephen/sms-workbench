@@ -319,6 +319,7 @@ public final class MainActivity extends GateActivity {
     }
 
     private String pendingWidgetAction;
+    private String pendingWidgetFp;
 
     private void registerShortcuts() {
         var shortcuts = getSystemService(android.content.pm.ShortcutManager.class);
@@ -338,9 +339,27 @@ public final class MainActivity extends GateActivity {
         if (pendingWidgetAction == null) return;
         if (!archiveReady) { if (store != null) loadFullInboxAsync(android.os.SystemClock.elapsedRealtime(), summaryReady); return; }
         String action = pendingWidgetAction;
+        String fp = pendingWidgetFp;
         pendingWidgetAction = null;
-        if (PaydayWidgetRenderer.ACTION_SETUP_PAYDAY.equals(action)) whenUnlocked(this::paydayPlan);
-        else if (PaydayWidgetRenderer.ACTION_CHECK_BEFORE_BUY.equals(action)) whenUnlocked(this::checkBeforeYouBuy);
+        pendingWidgetFp = null;
+        if (PaydayWidgetRenderer.ACTION_SETUP_PAYDAY.equals(action) || WidgetType.ROUTE_SET_PACE.equals(action)) {
+            whenUnlocked(this::paydayPlan);
+        } else if (PaydayWidgetRenderer.ACTION_CHECK_BEFORE_BUY.equals(action)
+                || WidgetType.ROUTE_PAUSE.equals(action)
+                || WidgetType.ROUTE_WAITING.equals(action)) {
+            whenUnlocked(this::checkBeforeYouBuy);
+        } else if (WidgetType.ROUTE_BUDGETS.equals(action)) {
+            whenUnlocked(() -> dailyScreen().budgets());
+        } else if (WidgetType.ROUTE_LABEL_SPENDING.equals(action)) {
+            whenUnlocked(this::bulkReview);
+        } else if (WidgetType.ROUTE_NEEDS_YOU.equals(action) && fp != null && !fp.isEmpty()) {
+            for (var m : messages) {
+                if (fp.equals(m.fingerprint())) {
+                    whenUnlocked(() -> showMessage(m));
+                    break;
+                }
+            }
+        }
     }
 
     private void openNoticeIfReady() {
@@ -448,6 +467,55 @@ public final class MainActivity extends GateActivity {
     }
 
     private boolean selectIntentTab(Intent intent) {
+        if (WidgetRenderer.ACTION_WIDGET_LINK.equals(intent.getAction())) {
+            var uri = intent.getData();
+            String route = uri != null && !uri.getPathSegments().isEmpty()
+                ? uri.getPathSegments().get(0)
+                : intent.getStringExtra(WidgetRenderer.EXTRA_WIDGET_ROUTE);
+            if (route == null) route = WidgetType.ROUTE_TODAY;
+            String fp = uri != null ? uri.getQueryParameter("fp") : intent.getStringExtra(WidgetRenderer.EXTRA_WIDGET_FP);
+            switch (route) {
+                case WidgetType.ROUTE_ACTIVITY -> {
+                    page = "Activity";
+                    dailyMethod = "All methods";
+                }
+                case "activity_upi" -> {
+                    page = "Activity";
+                    expandedSpendingDay = LocalDate.now(zone);
+                    month = YearMonth.from(expandedSpendingDay);
+                    dailySearch = "";
+                    dailyMethod = "UPI";
+                    oldestFirst = false;
+                    dailyRows = 25;
+                }
+                case WidgetType.ROUTE_PLAN -> page = "Plan";
+                case WidgetType.ROUTE_INSIGHTS -> {
+                    page = "Insights";
+                    month = YearMonth.now(zone);
+                }
+                case WidgetType.ROUTE_ACCOUNTS -> page = "Accounts";
+                case WidgetType.ROUTE_SETTINGS_WIDGETS -> page = "Settings";
+                case WidgetType.ROUTE_BUDGETS -> {
+                    page = "Plan";
+                    pendingWidgetAction = WidgetType.ROUTE_BUDGETS;
+                }
+                case WidgetType.ROUTE_LABEL_SPENDING -> {
+                    page = "Insights";
+                    pendingWidgetAction = WidgetType.ROUTE_LABEL_SPENDING;
+                }
+                case WidgetType.ROUTE_PAUSE, WidgetType.ROUTE_WAITING, WidgetType.ROUTE_SET_PACE -> {
+                    page = homePageName();
+                    pendingWidgetAction = route;
+                }
+                case WidgetType.ROUTE_NEEDS_YOU -> {
+                    page = homePageName();
+                    pendingWidgetAction = WidgetType.ROUTE_NEEDS_YOU;
+                    pendingWidgetFp = fp;
+                }
+                default -> page = homePageName();
+            }
+            return true;
+        }
         if (PaydayWidget.OPEN.equals(intent.getAction())) { page = homePageName(); return true; }
         if (PaydayWidgetRenderer.ACTION_SETUP_PAYDAY.equals(intent.getAction())) {
             page = homePageName();
@@ -3076,6 +3144,17 @@ public final class MainActivity extends GateActivity {
                 rules.read(message, false); screen.dismiss(); render(); return true;
             });
         }
+        if (ManualCash.isManual(message) && !demo && store != null) {
+            actions.add("Delete Cash Entry").setOnMenuItemClickListener(item -> {
+                screen.dismiss();
+                run(() -> new InboxData(store.deleteManualEntry(message.fingerprint())), updated -> {
+                    setInbox(updated);
+                    render();
+                    toast("Deleted Cash Entry");
+                });
+                return true;
+            });
+        }
         if (!message.sender.isEmpty() && threadSender == null) {
             actions.add("Open conversation").setOnMenuItemClickListener(item -> {
                 screen.dismiss(); openConversation(message.sender); return true;
@@ -3327,11 +3406,53 @@ public final class MainActivity extends GateActivity {
         });
     }
 
-    private void addSpendingWidget(Class<? extends SpendingWidget> provider, int title) {
-        if (!SpendingWidget.pin(this, provider)) {
+    private void addSpendingWidget(Class<? extends android.appwidget.AppWidgetProvider> provider, int title) {
+        var manager = android.appwidget.AppWidgetManager.getInstance(this);
+        boolean pinned = manager != null && manager.isRequestPinAppWidgetSupported()
+            && manager.requestPinAppWidget(new android.content.ComponentName(this, provider), null, null);
+        if (!pinned) {
             new AlertDialog.Builder(dialogContext()).setTitle(title)
                 .setMessage(R.string.widget_add_instructions).setPositiveButton(android.R.string.ok, null).show();
+        } else if (WidgetPrivacy.shouldShowFirstRunTip(this)) {
+            toast("Tip: You Can Hide Widget Amounts Anytime in Settings > Widgets");
+            WidgetPrivacy.dismissFirstRunTip(this);
         }
+    }
+
+    private void editCashChipAmounts() {
+        int[] current = WidgetPrivacy.cashChips(this);
+        var panel = column();
+        panel.setPadding(dp(20), dp(12), dp(20), dp(8));
+        var inputs = new EditText[3];
+        for (int i = 0; i < 3; i++) {
+            var field = new EditText(dialogContext());
+            field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+            field.setSingleLine(true);
+            field.setHint("Preset " + (i + 1) + " (₹)");
+            field.setText(Integer.toString(current[i]));
+            field.setTextColor(INK);
+            panel.addView(field);
+            inputs[i] = field;
+        }
+        var dialog = new AlertDialog.Builder(dialogContext())
+            .setTitle("Cash Quick-Tap Amounts")
+            .setView(panel)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save", null)
+            .show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            try {
+                int a = Integer.parseInt(inputs[0].getText().toString().trim());
+                int b = Integer.parseInt(inputs[1].getText().toString().trim());
+                int c = Integer.parseInt(inputs[2].getText().toString().trim());
+                if (a <= 0 || b <= 0 || c <= 0) throw new IllegalArgumentException();
+                WidgetPrivacy.setCashChips(this, a, b, c);
+                toast("Saved Cash Quick-Tap Amounts");
+                dialog.dismiss();
+            } catch (Exception invalid) {
+                toast("Enter Positive Rupee Amounts");
+            }
+        });
     }
 
     private void settingsRow(LinearLayout group, int iconRes, String title, String description, Runnable action) {
@@ -3535,22 +3656,56 @@ public final class MainActivity extends GateActivity {
 
         var widgetGroup = card(content, SURFACE);
         text(widgetGroup, "Widgets", 16, theme.accentSurface(), true);
-        settingsSwitchRow(widgetGroup, R.drawable.nav_spending, getString(R.string.widget_show_amounts),
-            getString(R.string.widget_privacy), SpendingWidget.showAmounts(this, false),
-            (view, enabled) -> SpendingWidget.setShowAmounts(this, false, enabled));
-        settingsSwitchRow(widgetGroup, R.drawable.nav_accounts, getString(R.string.widget_cc_amounts),
-            "Show credit card due and spend figures on home-screen widgets.", SpendingWidget.showAmounts(this, true),
-            (view, enabled) -> SpendingWidget.setShowAmounts(this, true, enabled));
+        if (WidgetPrivacy.shouldShowFirstRunTip(this)) {
+            var tipRow = card(widgetGroup, theme.surfaceRaised());
+            text(tipRow, "Privacy Tip", 13, theme.attention(), true);
+            text(tipRow, "Widgets show today's pace and amounts by default. Turn on Hide Amounts Below If Others See Your Home Screen.", 13, MUTED, false);
+            var tipBtn = button(tipRow, "Got It", () -> {
+                WidgetPrivacy.dismissFirstRunTip(this);
+                render();
+            });
+            tipBtn.setTextSize(13);
+        }
+        settingsSwitchRow(widgetGroup, R.drawable.nav_spending, getString(R.string.widget_hide_amounts),
+            getString(R.string.widget_hide_amounts_summary), WidgetPrivacy.hideAmountsSetting(this),
+            (view, enabled) -> {
+                WidgetPrivacy.setHideAmounts(this, enabled);
+                toast(enabled ? "Widget Amounts Hidden" : "Widget Amounts Shown");
+            });
         settingsRow(widgetGroup, R.drawable.nav_home, getString(R.string.payday_label),
-            "Add Payday Pace combined, UPI, or Card widget.", () -> addSpendingWidget(PaydayWidget.class, R.string.payday_label));
+            "Add Daily Pace 4x2 widget.", () -> addSpendingWidget(PaydayWidget.class, R.string.payday_label));
+        settingsRow(widgetGroup, R.drawable.nav_home, getString(R.string.widget_pace_ring_label),
+            getString(R.string.widget_pace_ring_description), () -> addSpendingWidget(PaceRingWidget.class, R.string.widget_pace_ring_label));
+        settingsRow(widgetGroup, R.drawable.nav_home, getString(R.string.widget_quick_pace_label),
+            getString(R.string.widget_quick_pace_description), () -> addSpendingWidget(QuickPaceWidget.class, R.string.widget_quick_pace_label));
+        settingsRow(widgetGroup, R.drawable.nav_inbox, getString(R.string.widget_needs_you_label),
+            getString(R.string.widget_needs_you_description), () -> addSpendingWidget(NeedsYouWidget.class, R.string.widget_needs_you_label));
+        settingsRow(widgetGroup, R.drawable.nav_home, getString(R.string.widget_pause_label),
+            getString(R.string.widget_pause_description), () -> addSpendingWidget(PauseWidget.class, R.string.widget_pause_label));
+        settingsRow(widgetGroup, R.drawable.nav_plan, getString(R.string.widget_waiting_label),
+            getString(R.string.widget_waiting_description), () -> addSpendingWidget(WaitingListWidget.class, R.string.widget_waiting_label));
+        settingsRow(widgetGroup, R.drawable.nav_spending, getString(R.string.widget_saved_label),
+            getString(R.string.widget_saved_description), () -> addSpendingWidget(SavedByWaitingWidget.class, R.string.widget_saved_label));
         settingsRow(widgetGroup, R.drawable.nav_spending, getString(R.string.widget_add),
             getString(R.string.widget_description), () -> addSpendingWidget(SpendingWidget.class, R.string.widget_label));
         settingsRow(widgetGroup, R.drawable.nav_spending, getString(R.string.widget_daily_add),
             getString(R.string.widget_daily_description), () -> addSpendingWidget(DailySpendingWidget.class, R.string.widget_daily_label));
-        settingsRow(widgetGroup, R.drawable.nav_spending, "Add Category Budgets Widget",
+        settingsRow(widgetGroup, R.drawable.nav_spending, "Add Category Limit Widget",
             getString(R.string.widget_category_description), () -> addSpendingWidget(CategoryBudgetWidget.class, R.string.widget_category_label));
-        settingsRow(widgetGroup, R.drawable.nav_spending, "Add Monthly Outlook Widget",
+        settingsRow(widgetGroup, R.drawable.nav_spending, getString(R.string.widget_label_spending_label),
+            getString(R.string.widget_label_spending_description), () -> addSpendingWidget(LabelSpendingWidget.class, R.string.widget_label_spending_label));
+        settingsRow(widgetGroup, R.drawable.nav_activity, getString(R.string.widget_week_streak_label),
+            getString(R.string.widget_week_streak_description), () -> addSpendingWidget(WeekStreakWidget.class, R.string.widget_week_streak_label));
+        settingsRow(widgetGroup, R.drawable.nav_spending, getString(R.string.widget_log_cash_label),
+            getString(R.string.widget_log_cash_description), () -> addSpendingWidget(LogCashWidget.class, R.string.widget_log_cash_label));
+        settingsRow(widgetGroup, R.drawable.nav_spending, "Cash Quick-Tap Amounts",
+            "Customize ₹50, ₹100, ₹200 preset chips on the Log Cash widget.", this::editCashChipAmounts);
+        settingsRow(widgetGroup, R.drawable.nav_spending, "Add Payday Plan Widget",
             getString(R.string.widget_outlook_description), () -> addSpendingWidget(MonthlyOutlookWidget.class, R.string.widget_outlook_label));
+        settingsRow(widgetGroup, R.drawable.nav_plan, getString(R.string.widget_coming_up_label),
+            getString(R.string.widget_coming_up_description), () -> addSpendingWidget(ComingUpWidget.class, R.string.widget_coming_up_label));
+        settingsRow(widgetGroup, R.drawable.nav_plan, getString(R.string.widget_countdown_label),
+            getString(R.string.widget_countdown_description), () -> addSpendingWidget(PaydayCountdownWidget.class, R.string.widget_countdown_label));
         settingsRow(widgetGroup, R.drawable.nav_accounts, getString(R.string.widget_cc_add),
             getString(R.string.widget_cc_description), () -> addSpendingWidget(CreditCardWidget.class, R.string.widget_cc_label));
 
@@ -3567,6 +3722,10 @@ public final class MainActivity extends GateActivity {
                 (view, enabled) -> preferences.edit().putBoolean("enabled", enabled).remove("visible_until").apply());
         }
         if (BuildConfig.DEBUG) {
+            settingsRow(advancedGroup, R.drawable.nav_settings, "Widget Gallery (Debug)",
+                "Preview all 15 Home Widgets across states, sizes, and 130% text scale.", () -> {
+                    startActivity(new Intent().setClassName(this, "app.smsworkbench.WidgetGalleryActivity"));
+                });
             settingsRow(advancedGroup, R.drawable.nav_settings, "Rebuild Derived Index",
                 "Recompute indexed transactions table from stored SMS.", () -> {
                     if (busy || !archiveReady || store == null) return;

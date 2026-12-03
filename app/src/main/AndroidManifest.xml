@@ -31,12 +31,55 @@
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/category_budget_info" />
         </receiver>
         <receiver android:name="app.smsworkbench.PaydayWidget"
-            android:exported="false" android:label="Safe to spend until payday">
+            android:exported="false" android:label="@string/payday_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/payday_info" />
         </receiver>
+        <receiver android:name="app.smsworkbench.PaceRingWidget"
+            android:exported="false" android:label="@string/widget_pace_ring_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/pace_ring_info" />
+        </receiver>
+        <receiver android:name="app.smsworkbench.QuickPaceWidget"
+            android:exported="false" android:label="@string/widget_quick_pace_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/quick_pace_info" />
+        </receiver>
+        <receiver android:name="app.smsworkbench.NeedsYouWidget"
+            android:exported="false" android:label="@string/widget_needs_you_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/needs_you_info" />
+        </receiver>
+        <receiver android:name="app.smsworkbench.PauseWidget"
+            android:exported="false" android:label="@string/widget_pause_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/pause_info" />
+        </receiver>
+        <receiver android:name="app.smsworkbench.WaitingListWidget"
+            android:exported="false" android:label="@string/widget_waiting_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/waiting_list_info" />
+        </receiver>
+        <receiver android:name="app.smsworkbench.SavedByWaitingWidget"
+            android:exported="false" android:label="@string/widget_saved_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/saved_waiting_info" />
+        </receiver>
+        <receiver android:name="app.smsworkbench.WidgetActionReceiver" android:exported="false" />
         <receiver android:name="app.smsworkbench.UpiPaydayWidget"
             android:exported="false" android:label="UPI · Safe to spend">
             <intent-filter>
@@ -53,10 +96,15 @@
         </receiver>
         <receiver android:name="app.smsworkbench.PaydayMidnightReceiver" android:exported="false">
             <intent-filter>
+                <action android:name="app.smsworkbench.PAYDAY_MIDNIGHT" />
+            </intent-filter>
+        </receiver>
+        <receiver android:name="app.smsworkbench.WidgetSystemReceiver" android:exported="false">
+            <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
-                <action android:name="app.smsworkbench.PAYDAY_MIDNIGHT" />
             </intent-filter>
         </receiver>
         <service android:name="app.smsworkbench.CheckBuyTileService"
@@ -75,6 +123,54 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/monthly_outlook_info" />
         </receiver>
+        <receiver android:name="app.smsworkbench.ComingUpWidget"
+            android:exported="false" android:label="@string/widget_coming_up_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/coming_up_info" />
+        </receiver>
+        <receiver android:name="app.smsworkbench.PaydayCountdownWidget"
+            android:exported="false" android:label="@string/widget_countdown_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/payday_countdown_info" />
+        </receiver>
+        <receiver android:name="app.smsworkbench.LabelSpendingWidget"
+            android:exported="false" android:label="@string/widget_label_spending_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/label_spending_info" />
+        </receiver>
+        <receiver android:name="app.smsworkbench.WeekStreakWidget"
+            android:exported="false" android:label="@string/widget_week_streak_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/week_streak_info" />
+        </receiver>
+        <receiver android:name="app.smsworkbench.LogCashWidget"
+            android:exported="false" android:label="@string/widget_log_cash_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/log_cash_info" />
+        </receiver>
+        <activity android:name="app.smsworkbench.QuickCashActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/WidgetSheetTheme" />
+        <activity android:name="app.smsworkbench.CategoryWidgetConfigActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:theme="@style/WidgetSheetTheme">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
         <receiver android:name="app.smsworkbench.CreditCardWidget"
             android:exported="false" android:label="@string/widget_cc_label">
             <intent-filter>

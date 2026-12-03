@@ -16,6 +16,9 @@
     <dimen name="pill_padding_v">6dp</dimen>
     <dimen name="widget_padding_h">14dp</dimen>
     <dimen name="widget_padding_v">12dp</dimen>
+    <dimen name="widget_corner">24dp</dimen>
+    <dimen name="widget_pad">16dp</dimen>
+    <dimen name="widget_pad_dense">14dp</dimen>
 
     <dimen name="text_screen_title">28sp</dimen>
     <dimen name="text_hero_amount">34sp</dimen>

@@ -154,6 +154,55 @@ class MigrationAndBackupTest(unittest.TestCase):
             self.assertEqual(cur.execute("PRAGMA user_version").fetchone()[0], 8)
             conn.close()
 
+    def test_migration_8_to_9_adds_daily_pace_table(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_path = os.path.join(tmpdir, "workbench_v8.sqlite")
+            conn = sqlite3.connect(db_path)
+            cur = conn.cursor()
+            cur.execute("CREATE TABLE transactions (fingerprint TEXT NOT NULL PRIMARY KEY, timestamp INTEGER NOT NULL, amount INTEGER NOT NULL, direction TEXT NOT NULL, method TEXT NOT NULL, bank TEXT, account_suffix TEXT, merchant TEXT, merchant_display TEXT, category TEXT, category_source TEXT, confidence TEXT, is_financial INTEGER NOT NULL, parser_version INTEGER NOT NULL, rules_version INTEGER NOT NULL, balance_paise INTEGER, balance_daily_report INTEGER NOT NULL, credit_card INTEGER NOT NULL, flow_type TEXT NOT NULL DEFAULT 'SPEND', flow_type_source TEXT NOT NULL DEFAULT 'AUTO', paired_transaction_id TEXT, effective_spend_paise INTEGER NOT NULL DEFAULT 0, held_until INTEGER, note TEXT, trip_tag TEXT)")
+            cur.execute("INSERT INTO transactions VALUES ('fp_keep', 1764300000000, 64900, 'DEBIT', 'UPI', 'HDFC', '6897', 'swiggy', 'Swiggy', 'Food', 'user', 'high', 1, 3, 1, 7232411, 0, 0, 'SPEND', 'AUTO', NULL, 64900, NULL, NULL, NULL)")
+            cur.execute("PRAGMA user_version = 8")
+            conn.commit()
+
+            # Apply exact MIGRATION_8_9 statement from WorkbenchDatabase.java
+            cur.execute("CREATE TABLE IF NOT EXISTS `daily_pace` (`date` TEXT NOT NULL, `pace_paise` INTEGER NOT NULL, PRIMARY KEY(`date`))")
+            cur.execute("PRAGMA user_version = 9")
+            conn.commit()
+
+            cur.execute("INSERT INTO daily_pace VALUES ('2026-12-02', 109000)")
+            conn.commit()
+            pace = cur.execute("SELECT date, pace_paise FROM daily_pace WHERE date = '2026-12-02'").fetchone()
+            self.assertEqual(pace, ("2026-12-02", 109000))
+            tx_count = cur.execute("SELECT COUNT(*) FROM transactions WHERE fingerprint = 'fp_keep'").fetchone()[0]
+            self.assertEqual(tx_count, 1)
+            self.assertEqual(cur.execute("PRAGMA user_version").fetchone()[0], 9)
+            conn.close()
+
+    def test_migration_9_to_10_adds_source_column(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_path = os.path.join(tmpdir, "workbench_v9.sqlite")
+            conn = sqlite3.connect(db_path)
+            cur = conn.cursor()
+            cur.execute("CREATE TABLE transactions (fingerprint TEXT NOT NULL PRIMARY KEY, timestamp INTEGER NOT NULL, amount INTEGER NOT NULL, direction TEXT NOT NULL, method TEXT NOT NULL, bank TEXT, account_suffix TEXT, merchant TEXT, merchant_display TEXT, category TEXT, category_source TEXT, confidence TEXT, is_financial INTEGER NOT NULL, parser_version INTEGER NOT NULL, rules_version INTEGER NOT NULL, balance_paise INTEGER, balance_daily_report INTEGER NOT NULL, credit_card INTEGER NOT NULL, flow_type TEXT NOT NULL DEFAULT 'SPEND', flow_type_source TEXT NOT NULL DEFAULT 'AUTO', paired_transaction_id TEXT, effective_spend_paise INTEGER NOT NULL DEFAULT 0, held_until INTEGER, note TEXT, trip_tag TEXT)")
+            cur.execute("INSERT INTO transactions VALUES ('fp_sms', 1764300000000, 64900, 'DEBIT', 'UPI', 'HDFC', '6897', 'swiggy', 'Swiggy', 'Food', 'user', 'high', 1, 3, 1, 7232411, 0, 0, 'SPEND', 'AUTO', NULL, 64900, NULL, NULL, NULL)")
+            cur.execute("PRAGMA user_version = 9")
+            conn.commit()
+
+            # Apply exact MIGRATION_9_10 statement from WorkbenchDatabase.java
+            cur.execute("ALTER TABLE `transactions` ADD COLUMN `source` TEXT NOT NULL DEFAULT 'SMS'")
+            cur.execute("PRAGMA user_version = 10")
+            conn.commit()
+
+            cur.execute("INSERT INTO transactions VALUES ('fp_cash', 1764300005000, 10000, 'DEBIT', 'CASH', NULL, NULL, 'cash', 'Cash', 'Cash', 'user', 'high', 1, 4, 1, NULL, 0, 0, 'SPEND', 'USER', NULL, 10000, NULL, 'Quick cash', NULL, 'MANUAL')")
+            conn.commit()
+            rows = cur.execute("SELECT fingerprint, source, method, effective_spend_paise FROM transactions ORDER BY fingerprint").fetchall()
+            self.assertEqual(rows, [
+                ("fp_cash", "MANUAL", "CASH", 10000),
+                ("fp_sms", "SMS", "UPI", 64900),
+            ])
+            self.assertEqual(cur.execute("PRAGMA user_version").fetchone()[0], 10)
+            conn.close()
+
 
 if __name__ == "__main__":
     unittest.main()
