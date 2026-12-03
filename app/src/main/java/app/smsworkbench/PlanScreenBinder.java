@@ -32,6 +32,7 @@ final class PlanScreenBinder {
         void openAllBudgets();
         void openSavingsWhatIf();
         void openTrips();
+        void openDeductions();
     }
 
     private static final DateTimeFormatter SHORT_MONTH = DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH);
@@ -335,6 +336,18 @@ final class PlanScreenBinder {
         whatIfCard.setOnClickListener(v -> cb.openSavingsWhatIf());
         tripsSub.setText("Tag & split shared trips");
         tripsCard.setOnClickListener(v -> cb.openTrips());
+
+        var dedBtn = new Button(activity);
+        dedBtn.setText("View Deductions & Commitments ›");
+        dedBtn.setAllCaps(false);
+        dedBtn.setTextSize(14);
+        dedBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        dedBtn.setTextColor(theme.accent());
+        dedBtn.setBackgroundColor(Color.TRANSPARENT);
+        dedBtn.setMinimumHeight(ThemeAttrs.dp(activity, 48));
+        dedBtn.setStateListAnimator(null);
+        dedBtn.setOnClickListener(v -> cb.openDeductions());
+        breakdownCard.addView(dedBtn);
 
         return root;
     }

@@ -34,6 +34,7 @@ enum WidgetType {
     static final String ROUTE_ACCOUNTS = "accounts";
     static final String ROUTE_INSIGHTS = "insights";
     static final String ROUTE_SETTINGS_WIDGETS = "settings_widgets";
+    static final String ROUTE_DEDUCTIONS = "deductions";
 
     final String id;
     final int requestCode;

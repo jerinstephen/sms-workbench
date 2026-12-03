@@ -33,6 +33,8 @@ final class WidgetStateLoader {
         Map<String, Long> dailyPaceMap = new LinkedHashMap<>();
         Long monthSpendPaise = null;
         Map<String, BigDecimal> monthCatTotals = null;
+        CommitmentModels.CommitmentsSnapshot commitmentsSnap = null;
+        boolean commitmentsFailed = false;
 
         try {
             var store = new WorkbenchStore(context);
@@ -45,6 +47,8 @@ final class WidgetStateLoader {
             }
             rules = store.allPayeeRules();
             histories = BankBalances.history(messages, zone, daily);
+            commitmentsSnap = CommitmentsRepository.getOrCompute(context, store, false, zone);
+            commitmentsFailed = CommitmentsRepository.lastRefreshFailed();
 
             YearMonth thisMonth = YearMonth.from(today);
             long monthStart = thisMonth.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
@@ -83,14 +87,27 @@ final class WidgetStateLoader {
             }
         } catch (Exception ignored) {
             // Keep safe defaults so widgets degrade calmly rather than crashing.
+            if (commitmentsSnap == null) {
+                commitmentsSnap = CommitmentsRepository.peekBest(context);
+                commitmentsFailed = true;
+            }
         }
 
         var input = new WidgetStateRepository.WidgetInput(
             messages, daily, adjustments, rules, histories, pauseItems, dailyPaceMap,
-            monthSpendPaise, monthCatTotals, chips, hidden, today, zone, nowMs
+            monthSpendPaise, monthCatTotals, chips, hidden, today, zone, nowMs,
+            commitmentsSnap, commitmentsFailed
         );
         var states = WidgetStateRepository.buildAll(input);
         return new LoadedData(input, states);
+    }
+
+    /** Fast dedicated loader for Balance After Commitments widget refreshes without computing all 15 widgets. */
+    static WidgetStateRepository.BalanceAfterCommitmentsState loadPlanState(Context context, boolean forceRecompute) {
+        boolean hidden = WidgetPrivacy.hideAmounts(context);
+        ZoneId zone = ZoneId.systemDefault();
+        CommitmentModels.CommitmentsSnapshot snap = CommitmentsRepository.getOrCompute(context, null, forceRecompute, zone);
+        return WidgetStateRepository.buildCommitmentsState(snap, CommitmentsRepository.lastRefreshFailed(), hidden);
     }
 
     /** Called at day rollover (or midnight boundary) so W1 always judges past days against their own pace. */

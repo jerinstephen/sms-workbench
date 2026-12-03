@@ -37,8 +37,31 @@ final class WidgetStateRepository {
         boolean hideAmounts,
         LocalDate today,
         ZoneId zone,
-        long nowMs
-    ) {}
+        long nowMs,
+        CommitmentModels.CommitmentsSnapshot commitmentsSnapshot,
+        boolean commitmentsRefreshFailed
+    ) {
+        WidgetInput(
+            List<Ledger.Message> messages,
+            DailyLedger daily,
+            FinanceAdjustments adjustments,
+            Map<String, PayeeRule> payeeRules,
+            List<BankBalances.History> histories,
+            List<PauseItemInput> pauseItems,
+            Map<String, Long> dailyPacePaiseByDate,
+            Long canonicalMonthSpendPaise,
+            Map<String, BigDecimal> canonicalMonthCategoryTotals,
+            int[] cashChipRupees,
+            boolean hideAmounts,
+            LocalDate today,
+            ZoneId zone,
+            long nowMs
+        ) {
+            this(messages, daily, adjustments, payeeRules, histories, pauseItems, dailyPacePaiseByDate,
+                canonicalMonthSpendPaise, canonicalMonthCategoryTotals, cashChipRupees, hideAmounts,
+                today, zone, nowMs, null, false);
+        }
+    }
 
     enum PaceStatus { NORMAL, PAST_PACE, NEEDS_YOU, NOT_SET_UP }
 
@@ -132,6 +155,24 @@ final class WidgetStateRepository {
 
     record LogCashState(int[] chipRupees, long todayCashPaise, boolean hidden) {}
 
+    record BalanceAfterCommitmentsState(
+        boolean configured,
+        boolean hasBankBalance,
+        boolean staleData,
+        boolean shortfall,
+        String balanceSourceLabel,
+        String reservationPeriodLabel,
+        long availablePaise,
+        long bankBalancePaise,
+        long emiLoanPaise,
+        long cardOutstandingPaise,
+        long utilitiesPaise,
+        long subscriptionsPaise,
+        long updatedAtMs,
+        boolean refreshFailed,
+        boolean hidden
+    ) {}
+
     record AllWidgetStates(
         PaceState pace,
         NeedsYouState needsYou,
@@ -144,8 +185,31 @@ final class WidgetStateRepository {
         LabelSpendingState labelSpending,
         WeekStreakState weekStreak,
         LogCashState logCash,
-        long generatedAtMs
-    ) {}
+        long generatedAtMs,
+        BalanceAfterCommitmentsState commitments
+    ) {
+        AllWidgetStates(
+            PaceState pace,
+            NeedsYouState needsYou,
+            WaitingListState waitingList,
+            SavedByWaitingState savedByWaiting,
+            PlanState plan,
+            ComingUpState comingUp,
+            CountdownState countdown,
+            ThisMonthState thisMonth,
+            LabelSpendingState labelSpending,
+            WeekStreakState weekStreak,
+            LogCashState logCash,
+            long generatedAtMs
+        ) {
+            this(pace, needsYou, waitingList, savedByWaiting, plan, comingUp, countdown,
+                thisMonth, labelSpending, weekStreak, logCash, generatedAtMs,
+                new BalanceAfterCommitmentsState(
+                    false, false, false, false, "Missing", "", 0L, 0L, 0L, 0L, 0L, 0L,
+                    generatedAtMs, false, pace != null && pace.hidden()
+                ));
+        }
+    }
 
     private WidgetStateRepository() {}
 
@@ -183,10 +247,50 @@ final class WidgetStateRepository {
         LabelSpendingState labelSpending = buildLabelSpending(messages, daily, adjustments, hidden);
         WeekStreakState weekStreak = buildWeekStreak(spending, paceSnap, input.dailyPacePaiseByDate(), today, zone, hidden);
         LogCashState logCash = buildLogCash(spending, input.cashChipRupees(), today, zone, hidden);
+        CommitmentModels.CommitmentsSnapshot commSnap = input.commitmentsSnapshot() != null
+            ? input.commitmentsSnapshot()
+            : CommitmentEngine.compute(messages, daily, adjustments, rules, histories,
+                Collections.emptySet(), Collections.emptyMap(), today, zone, nowMs);
+        BalanceAfterCommitmentsState commitments = buildCommitmentsState(
+            commSnap, input.commitmentsRefreshFailed(), hidden);
 
         return new AllWidgetStates(
             pace, needsYou, waitingList, savedByWaiting, plan, comingUp, countdown,
-            thisMonth, labelSpending, weekStreak, logCash, nowMs
+            thisMonth, labelSpending, weekStreak, logCash, nowMs, commitments
+        );
+    }
+
+    static BalanceAfterCommitmentsState buildCommitmentsState(
+            CommitmentModels.CommitmentsSnapshot snap,
+            boolean refreshFailed,
+            boolean hidden
+    ) {
+        if (snap == null) {
+            return new BalanceAfterCommitmentsState(
+                false, false, false, false, "Missing", "",
+                0L, 0L, 0L, 0L, 0L, 0L, 0L, refreshFailed, hidden
+            );
+        }
+        boolean configured = snap.hasBankBalance()
+            || snap.totalCommitmentsPaise() > 0L
+            || !snap.commitments().isEmpty()
+            || !snap.cards().isEmpty();
+        return new BalanceAfterCommitmentsState(
+            configured,
+            snap.hasBankBalance(),
+            snap.staleData(),
+            snap.shortfall(),
+            snap.overallBalanceKind().label,
+            snap.reservationPeriodLabel(),
+            snap.availablePaise(),
+            snap.bankBalancePaise(),
+            snap.emiLoanPaise(),
+            snap.cardOutstandingPaise(),
+            snap.utilitiesPaise(),
+            snap.subscriptionsPaise(),
+            snap.updatedAtMs(),
+            refreshFailed,
+            hidden
         );
     }
 

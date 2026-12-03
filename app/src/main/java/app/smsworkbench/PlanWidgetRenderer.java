@@ -1,15 +1,28 @@
 package app.smsworkbench;
 
+import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
 import android.content.Context;
+import android.content.Intent;
+import android.os.Build;
+import android.os.Bundle;
+import android.util.SizeF;
 import android.view.View;
 import android.widget.RemoteViews;
 
-import java.util.ArrayList;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Set;
 
-/** Maps Plan (4x2), Coming Up (W4 4x2), and Payday Countdown (W9 2x1) states to RemoteViews. */
+/** Maps Balance After Commitments (expanded + compact), Coming Up (W4 4x2), and Payday Countdown (W9 2x1) states to RemoteViews. */
 final class PlanWidgetRenderer {
+    private static final int RC_PLAN_DEDUCTIONS = 4210;
+    private static final int RC_PLAN_REFRESH = 4211;
+    private static final DateTimeFormatter TIME_HM = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH);
+
     private PlanWidgetRenderer() {}
 
     static void updatePlanFamily(
@@ -22,10 +35,7 @@ final class PlanWidgetRenderer {
         ThemeTokens tokens = WidgetTheme.tokens(context);
 
         if (filter.contains(WidgetType.PLAN_4X2)) {
-            int[] ids = WidgetUpdater.widgetIds(manager, context, MonthlyOutlookWidget.class);
-            if (ids.length > 0) {
-                manager.updateAppWidget(ids, buildPlan(context, states.plan(), tokens));
-            }
+            updateBalanceWidget(context, manager, states.commitments(), tokens);
         }
 
         if (filter.contains(WidgetType.COMING_UP_4X2)) {
@@ -43,55 +53,168 @@ final class PlanWidgetRenderer {
         }
     }
 
-    static RemoteViews buildPlan(
+    static void updateBalanceWidget(
             Context context,
-            WidgetStateRepository.PlanState state,
+            AppWidgetManager manager,
+            WidgetStateRepository.BalanceAfterCommitmentsState state
+    ) {
+        updateBalanceWidget(context, manager, state, WidgetTheme.tokens(context));
+    }
+
+    static void updateBalanceWidget(
+            Context context,
+            AppWidgetManager manager,
+            WidgetStateRepository.BalanceAfterCommitmentsState state,
+            ThemeTokens tokens
+    ) {
+        if (manager == null || state == null) return;
+        int[] ids = WidgetUpdater.widgetIds(manager, context, MonthlyOutlookWidget.class);
+        if (ids.length == 0) return;
+
+        if (Build.VERSION.SDK_INT >= 31) {
+            RemoteViews compact = buildBalanceCompact(context, state, tokens);
+            RemoteViews expanded = buildBalanceExpanded(context, state, tokens);
+            var map = new LinkedHashMap<SizeF, RemoteViews>(4);
+            map.put(new SizeF(110f, 90f), compact);
+            map.put(new SizeF(250f, 110f), compact);
+            map.put(new SizeF(250f, 195f), compact);
+            map.put(new SizeF(250f, 245f), expanded);
+            manager.updateAppWidget(ids, new RemoteViews(map));
+            return;
+        }
+        for (int id : ids) {
+            Bundle opts = manager.getAppWidgetOptions(id);
+            int minW = opts != null ? opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250) : 250;
+            int minH = opts != null ? opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 245) : 245;
+            boolean compact = minW < 230 || minH < 235;
+            manager.updateAppWidget(id, compact ? buildBalanceCompact(context, state, tokens) : buildBalanceExpanded(context, state, tokens));
+        }
+    }
+
+    static RemoteViews buildBalanceExpanded(
+            Context context,
+            WidgetStateRepository.BalanceAfterCommitmentsState state,
             ThemeTokens tokens
     ) {
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_plan);
-        String route = state.configured() ? WidgetType.ROUTE_PLAN : WidgetType.ROUTE_SET_PACE;
-        WidgetRenderer.applyStandardSurfaceAndTap(context, views, tokens,
-            WidgetRenderer.deepLink(context, WidgetType.PLAN_4X2, route, WidgetType.PLAN_4X2.requestCode, null));
+        PendingIntent openDeductions = WidgetRenderer.deepLink(
+            context, WidgetType.PLAN_4X2, WidgetType.ROUTE_DEDUCTIONS, RC_PLAN_DEDUCTIONS, null);
+        WidgetRenderer.applyStandardSurfaceAndTap(context, views, tokens, openDeductions);
 
-        views.setTextColor(R.id.plan_eyebrow, tokens.muted());
-        if (state.configured()) {
-            String dayUnit = state.daysLeft() == 1 ? "day" : "days";
-            views.setTextViewText(R.id.plan_countdown, state.daysLeft() + " " + dayUnit + " · " + state.paydayDateLabel());
-        } else {
-            views.setTextViewText(R.id.plan_countdown, "Not set up");
-        }
-        views.setTextColor(R.id.plan_countdown, tokens.muted());
+        PendingIntent refreshTap = PendingIntent.getBroadcast(
+            context,
+            RC_PLAN_REFRESH,
+            new Intent(context, WidgetActionReceiver.class)
+                .setAction(WidgetActionReceiver.ACTION_REFRESH_COMMITMENTS),
+            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT
+        );
+        views.setOnClickPendingIntent(R.id.plan_refresh_btn, refreshTap);
+        views.setOnClickPendingIntent(R.id.plan_view_deductions_btn, openDeductions);
 
-        var segs = new ArrayList<WidgetBitmaps.Segment>(3);
-        if (state.billsPaise() > 0L) segs.add(new WidgetBitmaps.Segment(state.billsPaise(), WidgetTheme.lavenderColor(tokens)));
-        if (state.freePaise() > 0L) segs.add(new WidgetBitmaps.Segment(state.freePaise(), WidgetTheme.okColor(tokens)));
-        if (state.savedPaise() > 0L) segs.add(new WidgetBitmaps.Segment(state.savedPaise(), WidgetTheme.roseColor(tokens)));
-        views.setImageViewBitmap(R.id.plan_stacked_bar,
-            WidgetBitmaps.stackedBar(context, 220, 12, segs, false, tokens));
+        views.setInt(R.id.plan_refresh_label, "setBackgroundResource", WidgetTheme.chipDrawable(context, tokens));
+        views.setTextColor(R.id.plan_refresh_label, tokens.ink());
+        views.setTextColor(R.id.plan_app_title, tokens.muted());
+        views.setTextColor(R.id.plan_eyebrow, tokens.ink());
+        views.setTextColor(R.id.plan_view_deductions_label, WidgetTheme.roseColor(tokens));
 
         boolean hidden = state.hidden();
-        views.setTextViewText(R.id.plan_bills_label, "Bills " + WidgetStateRepository.formatMoney(state.billsPaise(), hidden));
-        views.setTextColor(R.id.plan_bills_label, tokens.ink());
-        views.setTextViewText(R.id.plan_free_label, "Free " + WidgetStateRepository.formatMoney(state.freePaise(), hidden));
-        views.setTextColor(R.id.plan_free_label, tokens.ink());
-
-        if (state.configured()) {
-            views.setTextViewText(R.id.plan_pace_footer,
-                WidgetStateRepository.formatMoney(state.dailyPacePaise(), hidden) + " a day");
+        if (hidden) {
+            views.setTextViewText(R.id.plan_hero_balance, WidgetStateRepository.MASKED);
+            views.setTextColor(R.id.plan_hero_balance, tokens.ink());
+            views.setTextViewText(R.id.plan_hero_sub, "Amounts Hidden In Workbench Privacy");
+            views.setTextColor(R.id.plan_hero_sub, tokens.muted());
+        } else if (!state.hasBankBalance()) {
+            views.setTextViewText(R.id.plan_hero_balance, "—");
+            views.setTextColor(R.id.plan_hero_balance, WidgetTheme.amberText(tokens));
+            views.setTextViewText(R.id.plan_hero_sub, "Balance Not Reported Yet");
+            views.setTextColor(R.id.plan_hero_sub, WidgetTheme.amberText(tokens));
         } else {
-            views.setTextViewText(R.id.plan_pace_footer, "Set your payday");
+            views.setTextViewText(R.id.plan_hero_balance, MoneyFormat.wholePaise(state.availablePaise()));
+            views.setTextColor(R.id.plan_hero_balance, state.shortfall() ? WidgetTheme.amberText(tokens) : tokens.ink());
+            views.setTextViewText(R.id.plan_hero_sub, state.shortfall() ? "Shortfall After Unpaid Bills" : "Available After Unpaid Bills");
+            views.setTextColor(R.id.plan_hero_sub, state.shortfall() ? WidgetTheme.amberText(tokens) : tokens.muted());
         }
-        views.setTextColor(R.id.plan_pace_footer, tokens.ink());
 
-        if (state.nextBillSummary().isEmpty()) {
-            views.setViewVisibility(R.id.plan_next_bill, View.GONE);
+        views.setTextColor(R.id.plan_row_bank_label, tokens.muted());
+        views.setTextColor(R.id.plan_row_emi_label, tokens.muted());
+        views.setTextColor(R.id.plan_row_card_label, tokens.muted());
+        views.setTextColor(R.id.plan_row_util_label, tokens.muted());
+        views.setTextColor(R.id.plan_row_sub_label, tokens.muted());
+
+        String bankVal = hidden ? WidgetStateRepository.MASKED
+            : (!state.hasBankBalance() ? "—" : MoneyFormat.wholePaise(state.bankBalancePaise()));
+        views.setTextViewText(R.id.plan_row_bank_val, bankVal);
+        views.setTextColor(R.id.plan_row_bank_val, !hidden && !state.hasBankBalance() ? WidgetTheme.amberText(tokens) : tokens.ink());
+
+        bindDeductionValue(views, R.id.plan_row_emi_val, state.emiLoanPaise(), hidden, tokens);
+        bindDeductionValue(views, R.id.plan_row_card_val, state.cardOutstandingPaise(), hidden, tokens);
+        bindDeductionValue(views, R.id.plan_row_util_val, state.utilitiesPaise(), hidden, tokens);
+        bindDeductionValue(views, R.id.plan_row_sub_val, state.subscriptionsPaise(), hidden, tokens);
+
+        views.setTextViewText(R.id.plan_updated_text, formatUpdatedText(state));
+        views.setTextColor(R.id.plan_updated_text, state.refreshFailed() ? WidgetTheme.amberText(tokens) : tokens.muted());
+        return views;
+    }
+
+    static RemoteViews buildBalanceCompact(
+            Context context,
+            WidgetStateRepository.BalanceAfterCommitmentsState state,
+            ThemeTokens tokens
+    ) {
+        RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_plan_compact);
+        PendingIntent openDeductions = WidgetRenderer.deepLink(
+            context, WidgetType.PLAN_4X2, WidgetType.ROUTE_DEDUCTIONS, RC_PLAN_DEDUCTIONS, null);
+        WidgetRenderer.applyStandardSurfaceAndTap(context, views, tokens, openDeductions);
+        views.setOnClickPendingIntent(R.id.plan_view_deductions_btn, openDeductions);
+
+        views.setTextColor(R.id.plan_compact_eyebrow, tokens.muted());
+        views.setTextColor(R.id.plan_view_deductions_label, WidgetTheme.roseColor(tokens));
+
+        if (state.hidden()) {
+            views.setTextViewText(R.id.plan_compact_hero, WidgetStateRepository.MASKED);
+            views.setTextColor(R.id.plan_compact_hero, tokens.ink());
+            views.setTextViewText(R.id.plan_compact_updated, "Amounts Hidden");
+            views.setTextColor(R.id.plan_compact_updated, tokens.muted());
+        } else if (!state.hasBankBalance()) {
+            views.setTextViewText(R.id.plan_compact_hero, "—");
+            views.setTextColor(R.id.plan_compact_hero, WidgetTheme.amberText(tokens));
+            views.setTextViewText(R.id.plan_compact_updated, "Balance Not Reported");
+            views.setTextColor(R.id.plan_compact_updated, WidgetTheme.amberText(tokens));
         } else {
-            views.setViewVisibility(R.id.plan_next_bill, View.VISIBLE);
-            views.setTextViewText(R.id.plan_next_bill, state.nextBillSummary());
-            views.setTextColor(R.id.plan_next_bill,
-                state.nextBillCovered() ? WidgetTheme.okColor(tokens) : WidgetTheme.amberText(tokens));
+            views.setTextViewText(R.id.plan_compact_hero, MoneyFormat.wholePaise(state.availablePaise()));
+            views.setTextColor(R.id.plan_compact_hero, state.shortfall() ? WidgetTheme.amberText(tokens) : tokens.ink());
+            views.setTextViewText(R.id.plan_compact_updated, formatUpdatedText(state));
+            views.setTextColor(R.id.plan_compact_updated, state.refreshFailed() ? WidgetTheme.amberText(tokens) : tokens.muted());
         }
         return views;
+    }
+
+    private static void bindDeductionValue(
+            RemoteViews views,
+            int viewId,
+            long paise,
+            boolean hidden,
+            ThemeTokens tokens
+    ) {
+        if (hidden) {
+            views.setTextViewText(viewId, WidgetStateRepository.MASKED);
+        } else if (paise <= 0L) {
+            views.setTextViewText(viewId, MoneyFormat.wholePaise(0L));
+        } else {
+            views.setTextViewText(viewId, "−" + MoneyFormat.wholePaise(paise));
+        }
+        views.setTextColor(viewId, tokens.ink());
+    }
+
+    private static String formatUpdatedText(WidgetStateRepository.BalanceAfterCommitmentsState state) {
+        if (state.updatedAtMs() <= 0L) {
+            return "Updated From SMS";
+        }
+        String timeStr = TIME_HM.format(Instant.ofEpochMilli(state.updatedAtMs()).atZone(ZoneId.systemDefault()));
+        if (state.refreshFailed()) {
+            return "Saved · " + timeStr;
+        }
+        return "Updated From SMS · " + timeStr;
     }
 
     static RemoteViews buildComingUp(

@@ -23,6 +23,7 @@ public final class WidgetActionReceiver extends BroadcastReceiver {
     static final String ACTION_WAIT_SKIP = "app.smsworkbench.WIDGET_WAIT_SKIP";
     static final String ACTION_WAIT_BOUGHT = "app.smsworkbench.WIDGET_WAIT_BOUGHT";
     static final String ACTION_LOG_CASH = "app.smsworkbench.WIDGET_LOG_CASH";
+    static final String ACTION_REFRESH_COMMITMENTS = "app.smsworkbench.WIDGET_REFRESH_COMMITMENTS";
 
     static final String EXTRA_FP = "fp";
     static final String EXTRA_PAIR_FP = "pair_fp";
@@ -41,6 +42,17 @@ public final class WidgetActionReceiver extends BroadcastReceiver {
         String action = intent.getAction();
         WORKER.execute(() -> {
             try {
+                if (ACTION_REFRESH_COMMITMENTS.equals(action)) {
+                    var manager = android.appwidget.AppWidgetManager.getInstance(app);
+                    var state = WidgetStateLoader.loadPlanState(app, true);
+                    PlanWidgetRenderer.updateBalanceWidget(app, manager, state);
+                    if (!GateActivity.pinEnabled(app)) {
+                        showToast(app, CommitmentsRepository.lastRefreshFailed()
+                            ? "Refresh Failed; Kept Saved Balance"
+                            : "Refreshed Balance After Commitments");
+                    }
+                    return;
+                }
                 // A widget may still hold a broadcast PendingIntent created before PIN setup.
                 if (GateActivity.pinEnabled(app)) {
                     WidgetUpdater.updateAll(app);

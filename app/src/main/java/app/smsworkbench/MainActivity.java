@@ -494,6 +494,7 @@ public final class MainActivity extends GateActivity {
                     dailyRows = 25;
                 }
                 case WidgetType.ROUTE_PLAN -> page = "Plan";
+                case WidgetType.ROUTE_DEDUCTIONS -> page = "Deductions";
                 case WidgetType.ROUTE_INSIGHTS -> {
                     page = "Insights";
                     month = YearMonth.now(zone);
@@ -645,6 +646,7 @@ public final class MainActivity extends GateActivity {
         if (!Arrays.asList(TABS).contains(page)) {
             inboxIcon(header, R.drawable.trip_back, "Back", false, () -> {
                 if ("Balance history".equals(page)) navigate("Accounts");
+                else if ("Deductions".equals(page)) navigate("Plan");
                 else if ("Appearance".equals(page) || "Backup".equals(page) || "Inbox".equals(page)) navigate("Settings");
                 else navigate("Today");
             });
@@ -671,6 +673,9 @@ public final class MainActivity extends GateActivity {
                 ? planPrepared.subtitle()
                 : PlanScreenBinder.quickSubtitle(daily, zone);
             text(title, planSubtitle, 14, MUTED, false)
+                .setPadding(0, dp(2), 0, 0);
+        } else if ("Deductions".equals(page)) {
+            text(title, "Balance After Commitments", 14, MUTED, false)
                 .setPadding(0, dp(2), 0, 0);
         }
 
@@ -734,6 +739,7 @@ public final class MainActivity extends GateActivity {
                 todayShellScreen();
                 break;
             case "Plan": planShellScreen(); break;
+            case "Deductions": deductionsScreen(); break;
             case "Accounts": accountsScreen(); break;
             case "Balance history": balanceTrend(); break;
             case "Insights":
@@ -975,6 +981,79 @@ public final class MainActivity extends GateActivity {
             if ("Activity".equals(page)) render();
         });
     }
+
+    private CommitmentModels.CommitmentsSnapshot deductionsPrepared;
+    private long deductionsPreparedRevision = -1;
+    private boolean deductionsPreparedDemo;
+    private boolean preparingDeductions;
+    private boolean deductionsRefreshing;
+    private long deductionsPrepareFailedAt;
+
+    private void prepareDeductionsInBackground(boolean forceRefresh) {
+        long now = System.currentTimeMillis();
+        long revision = WorkbenchStore.revision();
+        if (deductionsPrepared != null && deductionsPreparedDemo != demo) {
+            deductionsPrepared = null;
+        }
+        if (preparingDeductions) return;
+        if (!forceRefresh && now - deductionsPrepareFailedAt < 10_000) return;
+        if (!forceRefresh && deductionsPrepared != null && deductionsPreparedRevision == revision
+                && now - deductionsPrepared.updatedAtMs() < 60_000
+                && Instant.ofEpochMilli(deductionsPrepared.updatedAtMs()).atZone(zone).toLocalDate().equals(LocalDate.now(zone))) {
+            return;
+        }
+        var rows = messages;
+        var journal = daily;
+        var adjusted = adjustments;
+        var balances = bankBalances;
+        var activeStore = store;
+        boolean preview = demo;
+        boolean full = archiveReady;
+        ZoneId z = zone;
+        LocalDate today = LocalDate.now(z);
+        preparingDeductions = true;
+        deductionsRefreshing = forceRefresh;
+        runBackground(() -> {
+            try {
+                if (preview) {
+                    var demoRules = PayeeRule.fromDaily(journal);
+                    return CommitmentEngine.compute(
+                        rows, journal, adjusted, demoRules, balances,
+                        Collections.emptySet(), Collections.emptyMap(),
+                        today, z, System.currentTimeMillis()
+                    );
+                }
+                if (full) {
+                    var rules = activeStore != null ? activeStore.allPayeeRules() : PayeeRule.fromDaily(journal);
+                    return CommitmentsRepository.recomputeIncremental(
+                        this, rows, journal, adjusted, rules, balances, z
+                    );
+                }
+                if (forceRefresh && activeStore != null) {
+                    return CommitmentsRepository.getOrCompute(this, activeStore, true, z);
+                }
+                return CommitmentsRepository.peekBest(this);
+            } catch (Exception unavailable) {
+                return null;
+            }
+        }, snap -> {
+            preparingDeductions = false;
+            deductionsRefreshing = false;
+            if (snap == null) {
+                deductionsPrepareFailedAt = System.currentTimeMillis();
+                if (forceRefresh) toast("Couldn't Refresh; Keeping Last Saved Data");
+            } else if (revision == WorkbenchStore.revision() && preview == demo) {
+                deductionsPrepared = snap;
+                deductionsPreparedRevision = revision;
+                deductionsPreparedDemo = preview;
+                if (forceRefresh) {
+                    toast("Updated Balance After Commitments");
+                    if (!preview) WidgetUpdater.update(this, WidgetType.PLAN_4X2);
+                }
+            }
+            if ("Deductions".equals(page)) render();
+        });
+    }
     private boolean loadingWeeklyAllowance;
     private long weeklyAllowanceLoadedAt;
     private long weeklyAllowanceAttemptAt;
@@ -1141,6 +1220,88 @@ public final class MainActivity extends GateActivity {
                 @Override public void openAllBudgets() { dailyScreen().budgets(); }
                 @Override public void openSavingsWhatIf() { savingsScenario(); }
                 @Override public void openTrips() { MainActivity.this.openTrips(); }
+                @Override public void openDeductions() { navigate("Deductions"); }
+            }
+        );
+        content.addView(view);
+    }
+
+    private void deductionsScreen() {
+        if (!archiveReady && !demo && store != null) {
+            loadFullInboxAsync(android.os.SystemClock.elapsedRealtime(), summaryReady);
+        }
+        prepareDeductionsInBackground(false);
+        View view = DeductionsScreenBinder.buildView(
+            this, theme, deductionsPrepared, preparingDeductions || !archiveReady,
+            CommitmentsRepository.lastRefreshFailed(), messages, zone,
+            new DeductionsScreenBinder.Callbacks() {
+                @Override public void onRefreshRequested() {
+                    if (demo) { toast("Refresh Uses Sample Data In Preview Mode"); return; }
+                    toast("Refreshing Balance After Commitments…");
+                    prepareDeductionsInBackground(true);
+                }
+                @Override public void onAddCommitment(
+                        CommitmentModels.CommitmentCategory category, String title, long amountPaise,
+                        LocalDate dueDate, CommitmentModels.CommitmentRecurrence recurrence, String accountHint) {
+                    saveDaily(d -> CommitmentEngine.addManualCommitment(d, category, title, amountPaise, dueDate, recurrence, accountHint), () -> {
+                        toast("Saved Commitment: " + title);
+                        render();
+                    });
+                }
+                @Override public void onEditCommitment(
+                        CommitmentModels.CommitmentRecord original, CommitmentModels.CommitmentCategory category,
+                        String title, long amountPaise, LocalDate dueDate,
+                        CommitmentModels.CommitmentRecurrence recurrence, String accountHint) {
+                    saveDaily(d -> CommitmentEngine.saveManualOrUpdated(
+                            d, original.id(), category, title, amountPaise, dueDate, recurrence, accountHint, original.sourceRef()),
+                        () -> {
+                            toast("Updated Commitment: " + title);
+                            render();
+                        });
+                }
+                @Override public void onMarkPaid(CommitmentModels.CommitmentRecord record, long paidPaise, String linkedFingerprint) {
+                    final YearMonth activePeriod = YearMonth.now(zone);
+                    saveDaily(d -> CommitmentEngine.markPaid(d, record, activePeriod, paidPaise, linkedFingerprint), () -> {
+                        toast(paidPaise >= record.amountPaise() ? "Marked Paid: " + record.title() : "Recorded Partial Payment: " + record.title());
+                        render();
+                    });
+                }
+                @Override public void onSetSkipped(CommitmentModels.CommitmentRecord record, boolean skipped) {
+                    final YearMonth activePeriod = YearMonth.now(zone);
+                    saveDaily(d -> CommitmentEngine.setSkipped(d, record, activePeriod, skipped), () -> {
+                        toast((skipped ? "Skipped: " : "Reopened: ") + record.title());
+                        render();
+                    });
+                }
+                @Override public void onRejectCandidate(CommitmentModels.CommitmentRecord record, String candidateFp) {
+                    saveDaily(d -> CommitmentEngine.rejectCandidate(d, record, candidateFp), () -> {
+                        toast("Dismissed Candidate Payment");
+                        render();
+                    });
+                }
+                @Override public void onSetManualBalance(long paise) {
+                    final long ts = System.currentTimeMillis();
+                    saveDaily(d -> CommitmentEngine.setManualBankBalance(d, paise, ts), () -> {
+                        toast("Saved Manual Bank Balance");
+                        render();
+                    });
+                }
+                @Override public void onClearManualBalance() {
+                    saveDaily(CommitmentEngine::clearManualBankBalance, () -> {
+                        toast("Switched Back To SMS Bank Balances");
+                        render();
+                    });
+                }
+                @Override public void onInspectSms(String fingerprint) {
+                    for (var m : messages) {
+                        if (fingerprint.equals(m.fingerprint())) {
+                            showMessage(m);
+                            return;
+                        }
+                    }
+                    toast("Original SMS Is Not Available In Local Archive");
+                }
+                @Override public void onOpenAccounts() { navigate("Accounts"); }
             }
         );
         content.addView(view);
@@ -1924,6 +2085,7 @@ public final class MainActivity extends GateActivity {
 
     @Override public void onBackPressed() {
         if ("Balance history".equals(page)) { navigate("Accounts"); return; }
+        if ("Deductions".equals(page)) { navigate("Plan"); return; }
         if ("Backup".equals(page) || "Appearance".equals(page)
                 || ("Inbox".equals(page) && threadSender == null && !selecting)) {
             navigate("Settings"); return;
@@ -3305,6 +3467,18 @@ public final class MainActivity extends GateActivity {
                 @Override public void attachSmsActions(LinearLayout actionsHost) {
                     smsActions(actionsHost, message);
                 }
+                @Override public void onSetSalaryOverride(Boolean salaryOrNull) {
+                    saveDaily(d -> SalaryDetector.setSalaryOverride(d, message, salaryOrNull), () -> {
+                        String msg = salaryOrNull == null ? "Reset Salary Classification to Automatic"
+                            : Boolean.TRUE.equals(salaryOrNull) ? "Marked As Salary Credit"
+                            : "Marked As Not Salary Credit";
+                        toast(msg);
+                        if (!isDestroyed()) {
+                            screen.dismiss();
+                            showRedesignedPayment(message, transaction, displayedAmount);
+                        }
+                    });
+                }
             }
         );
         body.addView(sheetView);
@@ -4017,7 +4191,7 @@ public final class MainActivity extends GateActivity {
             getString(R.string.widget_log_cash_description), () -> addSpendingWidget(LogCashWidget.class, R.string.widget_log_cash_label));
         settingsRow(widgetGroup, R.drawable.nav_spending, "Cash Quick-Tap Amounts",
             "Customize ₹50, ₹100, ₹200 preset chips on the Log Cash widget.", this::editCashChipAmounts);
-        settingsRow(widgetGroup, R.drawable.nav_spending, "Add Payday Plan Widget",
+        settingsRow(widgetGroup, R.drawable.nav_spending, "Add Balance After Commitments Widget",
             getString(R.string.widget_outlook_description), () -> addSpendingWidget(MonthlyOutlookWidget.class, R.string.widget_outlook_label));
         settingsRow(widgetGroup, R.drawable.nav_plan, getString(R.string.widget_coming_up_label),
             getString(R.string.widget_coming_up_description), () -> addSpendingWidget(ComingUpWidget.class, R.string.widget_coming_up_label));
@@ -5573,7 +5747,8 @@ public final class MainActivity extends GateActivity {
         saveDailyInternal(update, done, true, null);
     }
 
-    private record DailySaveResult(InboxData inbox, HomeSummaryCodec.Summary summary, DailyLedger journal) {}
+    private record DailySaveResult(InboxData inbox, HomeSummaryCodec.Summary summary, DailyLedger journal,
+                                   CommitmentModels.CommitmentsSnapshot commitments) {}
 
     private void saveDailyInternal(java.util.function.UnaryOperator<DailyLedger> update, Runnable done,
                                    boolean deferRender, Ledger.Message editedMessage) {
@@ -5584,14 +5759,25 @@ public final class MainActivity extends GateActivity {
         boolean full = archiveReady;
         var previousJournal = daily;
         var previousAdjustments = adjustments;
+        var rowsSnapshot = messages;
+        var balancesSnapshot = bankBalances;
         boolean autoEnabled = new NotificationPreferences(this).feature("auto_categorize", true);
         run(() -> {
             var nextDaily = store.putDailyOnly(update);
             if (ParsedSmsIndex.rulesVersion(previousJournal, previousAdjustments, autoEnabled)
-                    == ParsedSmsIndex.rulesVersion(nextDaily, previousAdjustments, autoEnabled))
-                return new DailySaveResult(null, null, nextDaily);
-            if (full) return new DailySaveResult(new InboxData(nextDaily), null, nextDaily);
-            return new DailySaveResult(null, new HomeSummaryController().refresh(store, zone), nextDaily);
+                    == ParsedSmsIndex.rulesVersion(nextDaily, previousAdjustments, autoEnabled)) {
+                CommitmentModels.CommitmentsSnapshot commSnap = null;
+                if (full && dailySaveAffectsCommitments(previousJournal, nextDaily)) {
+                    commSnap = CommitmentsRepository.recomputeIncremental(
+                        this, rowsSnapshot, nextDaily, previousAdjustments,
+                        store.allPayeeRules(), balancesSnapshot, zone
+                    );
+                    WidgetUpdater.update(this, WidgetType.PLAN_4X2);
+                }
+                return new DailySaveResult(null, null, nextDaily, commSnap);
+            }
+            if (full) return new DailySaveResult(new InboxData(nextDaily), null, nextDaily, null);
+            return new DailySaveResult(null, new HomeSummaryController().refresh(store, zone), nextDaily, null);
         }, result -> {
             if (result.inbox() != null) {
                 archiveReady = true;
@@ -5600,6 +5786,7 @@ public final class MainActivity extends GateActivity {
                 todayPreparedRevision = -1;
                 planPreparedRevision = -1;
                 activityPreparedRevision = -1;
+                deductionsPreparedRevision = -1;
                 applyHomeSummary(result.summary());
             } else {
                 daily = result.journal();
@@ -5609,6 +5796,13 @@ public final class MainActivity extends GateActivity {
                     || key.startsWith("budget:") || previousJournal.get(key).equals(daily.get(key)));
                 planPreparedRevision = -1;
                 activityPreparedRevision = -1;
+                if (result.commitments() != null) {
+                    deductionsPrepared = result.commitments();
+                    deductionsPreparedRevision = WorkbenchStore.revision();
+                    deductionsPreparedDemo = demo;
+                } else {
+                    deductionsPreparedRevision = -1;
+                }
                 if (onlyLimits && todayPrepared != null) {
                     todayPrepared = new TodayScreenBinder.Prepared(todayPrepared.messages(), daily, todayPrepared.adjustments(),
                         todayPrepared.spending(), todayPrepared.pace(), todayPrepared.needs(),
@@ -5623,6 +5817,22 @@ public final class MainActivity extends GateActivity {
                 render();
             }
         });
+    }
+
+    private static boolean dailySaveAffectsCommitments(DailyLedger prev, DailyLedger next) {
+        var keys = new HashSet<>(prev.keys());
+        keys.addAll(next.keys());
+        for (String key : keys) {
+            if (!Objects.equals(prev.get(key), next.get(key))) {
+                if (key.startsWith("commit") || key.startsWith("expectedemi:") || key.startsWith("emipaid:")
+                        || key.startsWith("manualbill:") || key.startsWith("paid:") || key.startsWith("billmatch:")
+                        || key.startsWith("due") || key.startsWith("payday:") || key.startsWith("cardpayacct:")
+                        || key.startsWith("salaryov:")) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     void flushPendingRefresh() {
@@ -5710,6 +5920,7 @@ public final class MainActivity extends GateActivity {
         todayPreparedRevision = -1;
         planPreparedRevision = -1;
         activityPreparedRevision = -1;
+        deductionsPreparedRevision = -1;
         appliedInboxRevision = WorkbenchStore.inboxRevision();
         messages = data.items;
         deletedMessages = data.deleted;

@@ -119,8 +119,10 @@ public final class WidgetGalleryActivity extends Activity {
             PaceWidgetRenderer.buildQuickPace(scaledCtx, states.pace(), tokens));
         addWidgetCard(scaledCtx, root, tokens, "Pause 2x2", w2, h2,
             PauseWidgetRenderer.buildPause(scaledCtx));
-        addWidgetCard(scaledCtx, root, tokens, "Plan 4x2", w4, h2,
-            PlanWidgetRenderer.buildPlan(scaledCtx, states.plan(), tokens));
+        addWidgetCard(scaledCtx, root, tokens, "Balance After Commitments (Expanded)", w4, dp(scaledCtx, 255),
+            PlanWidgetRenderer.buildBalanceExpanded(scaledCtx, states.commitments(), tokens));
+        addWidgetCard(scaledCtx, root, tokens, "Balance After Commitments (Compact)", w2, dp(scaledCtx, 136),
+            PlanWidgetRenderer.buildBalanceCompact(scaledCtx, states.commitments(), tokens));
         addWidgetCard(scaledCtx, root, tokens, "W1 Week Streak 4x2", w4, h2,
             WeekStreakWidgetRenderer.buildWeekStreak(scaledCtx, states.weekStreak(), tokens));
         addWidgetCard(scaledCtx, root, tokens, "W2 Saved by Waiting 2x2", w2, h2,
@@ -278,9 +280,26 @@ public final class WidgetGalleryActivity extends Activity {
         );
         var week = new WidgetStateRepository.WeekStreakState(streakDays, empty ? 0 : 3, !unset, false, hidden);
         var cash = new WidgetStateRepository.LogCashState(new int[]{50, 100, 200}, empty ? 0L : 150_00L, hidden);
+        var commitments = new WidgetStateRepository.BalanceAfterCommitmentsState(
+            !unset && !empty,
+            !unset && !empty,
+            false,
+            mode == FixtureMode.PAST_PACE,
+            "Estimated",
+            "December 2026",
+            mode == FixtureMode.PAST_PACE ? -4_000_00L : 20_000_00L,
+            50_000_00L,
+            10_000_00L,
+            15_000_00L,
+            4_000_00L,
+            1_000_00L,
+            System.currentTimeMillis(),
+            false,
+            hidden
+        );
 
         return new WidgetStateRepository.AllWidgetStates(
-            pace, ny, waiting, saved, plan, comingUp, countdown, month, label, week, cash, System.currentTimeMillis()
+            pace, ny, waiting, saved, plan, comingUp, countdown, month, label, week, cash, System.currentTimeMillis(), commitments
         );
     }
 

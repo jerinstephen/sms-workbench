@@ -40,8 +40,10 @@
     <string name="widget_unclear">Spending Purpose Unclear</string>
     <string name="widget_category_label">Category Limit</string>
     <string name="widget_category_description">Track spending against a chosen category limit</string>
-    <string name="widget_outlook_label">Payday Plan</string>
-    <string name="widget_outlook_description">Bills reserved, free to spend, and protected savings until payday</string>
+    <string name="widget_outlook_label">Balance After Commitments</string>
+    <string name="widget_outlook_description">Available bank balance after unpaid EMIs, card bills, utilities, and subscriptions</string>
+    <string name="widget_refresh">Refresh</string>
+    <string name="widget_view_deductions">View Deductions ›</string>
     <string name="payday_label">Daily Pace</string>
     <string name="widget_pace_description">Today’s safe pace, left today, and pause before buying</string>
     <string name="widget_pace_ring_label">Pace Ring</string>

@@ -29,6 +29,10 @@ final class WidgetUpdater {
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static volatile boolean scheduled;
+    private static final Object QUEUE_LOCK = new Object();
+    private static final Set<WidgetType> PENDING_TYPES = EnumSet.noneOf(WidgetType.class);
+    private static boolean pendingPlanForceRecompute;
+    private static boolean workerRunning;
 
     private WidgetUpdater() {}
 
@@ -36,7 +40,7 @@ final class WidgetUpdater {
         if (context == null) return;
         Context app = context.getApplicationContext();
         ensureScheduled(app);
-        WORKER.execute(() -> refreshBlocking(app));
+        enqueue(app, EnumSet.allOf(WidgetType.class), false);
     }
 
     static void update(Context context, WidgetType... types) {
@@ -46,7 +50,45 @@ final class WidgetUpdater {
         Set<WidgetType> filter = types == null || types.length == 0
             ? EnumSet.allOf(WidgetType.class)
             : EnumSet.of(types[0], types);
-        WORKER.execute(() -> refreshFilteredBlocking(app, filter));
+        enqueue(app, filter, false);
+    }
+
+    static void refreshCommitments(Context context, boolean forceRecompute) {
+        if (context == null) return;
+        Context app = context.getApplicationContext();
+        ensureScheduled(app);
+        enqueue(app, EnumSet.of(WidgetType.PLAN_4X2), forceRecompute);
+    }
+
+    private static void enqueue(Context app, Set<WidgetType> types, boolean forcePlan) {
+        boolean shouldSchedule;
+        synchronized (QUEUE_LOCK) {
+            PENDING_TYPES.addAll(types);
+            if (forcePlan) pendingPlanForceRecompute = true;
+            shouldSchedule = !workerRunning;
+            if (shouldSchedule) workerRunning = true;
+        }
+        if (shouldSchedule) {
+            WORKER.execute(() -> drainQueue(app));
+        }
+    }
+
+    private static void drainQueue(Context app) {
+        while (true) {
+            Set<WidgetType> batch;
+            boolean forcePlan;
+            synchronized (QUEUE_LOCK) {
+                if (PENDING_TYPES.isEmpty()) {
+                    workerRunning = false;
+                    return;
+                }
+                batch = EnumSet.copyOf(PENDING_TYPES);
+                PENDING_TYPES.clear();
+                forcePlan = pendingPlanForceRecompute;
+                pendingPlanForceRecompute = false;
+            }
+            refreshFilteredBlocking(app, batch, forcePlan);
+        }
     }
 
     static void onSystemBoundary(Context app, BroadcastReceiver.PendingResult pending) {
@@ -94,12 +136,25 @@ final class WidgetUpdater {
     }
 
     static void refreshBlocking(Context app) {
-        refreshFilteredBlocking(app, EnumSet.allOf(WidgetType.class));
+        refreshFilteredBlocking(app, EnumSet.allOf(WidgetType.class), false);
     }
 
     static void refreshFilteredBlocking(Context app, Set<WidgetType> filter) {
+        refreshFilteredBlocking(app, filter, false);
+    }
+
+    static void refreshFilteredBlocking(Context app, Set<WidgetType> filter, boolean forcePlanRecompute) {
         AppWidgetManager manager = AppWidgetManager.getInstance(app);
         if (manager == null) return;
+        if (filter != null && filter.size() == 1 && filter.contains(WidgetType.PLAN_4X2)) {
+            int[] planIds = widgetIds(manager, app, MonthlyOutlookWidget.class);
+            if (planIds.length > 0) {
+                var state = WidgetStateLoader.loadPlanState(app, forcePlanRecompute);
+                PlanWidgetRenderer.updateBalanceWidget(app, manager, state);
+            }
+            return;
+        }
+        if (forcePlanRecompute) CommitmentsRepository.invalidateMemory();
         // Pre-warm canonical repository state and record today's DailyPace snapshot on the worker thread.
         WidgetStateLoader.LoadedData loaded = WidgetStateLoader.load(app);
         PaceWidgetRenderer.updatePaceFamily(app, manager, loaded.states(), filter);

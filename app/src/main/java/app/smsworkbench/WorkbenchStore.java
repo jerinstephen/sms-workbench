@@ -417,6 +417,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
             var full = cached != null ? cached : readLocked();
             rebuildParsedIndex(full.inbox().messages(), finalDaily, full.adjustments(), zone);
             bumpRevisions(false);
+            CommitmentsRepository.invalidateMemory();
             SpendingWidget.refresh(context);
             return finalDaily;
         }
@@ -448,6 +449,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
             var full = cached != null ? cached : readLocked();
             rebuildParsedIndex(full.inbox().messages(), previousDaily, full.adjustments(), zone);
             bumpRevisions(false);
+            CommitmentsRepository.invalidateMemory();
             SpendingWidget.refresh(context);
             return previousDaily;
         }
@@ -1076,6 +1078,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
                     rebuildParsedIndex(cached.inbox().messages(), next, adjusted, java.time.ZoneId.systemDefault());
             }
             bumpRevisions(false);
+            CommitmentsRepository.invalidateMemory();
             if (priorFinance != null) {
                 var previous = priorFinance.data();
                 cachedFinanceState = new FinanceState(new WorkbenchData(previous.inbox(), previous.trips(), next), priorFinance.messageCount());
@@ -1101,6 +1104,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
             var previous = readLocked();
             var kept = new ArrayList<Ledger.Message>();
             for (var m : previous.inbox().messages()) if (m.type == StatementCsv.TYPE || m.type == ManualCash.TYPE) kept.add(m);
+            CommitmentsRepository.clearPersisted(context);
             return write(previous, new WorkbenchData(
                 new Archive.State(kept, previous.inbox().deleted()),
                 previous.trips(), previous.daily().withMessageDetailsFor(kept)));
@@ -1446,6 +1450,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         bumpRevisions(previous.inbox() != data.inbox());
         cached = data;
         pageCache.clear();
+        CommitmentsRepository.invalidateMemory();
         SpendingWidget.refresh(context);
         return data;
     }

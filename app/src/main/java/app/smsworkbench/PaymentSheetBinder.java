@@ -28,6 +28,7 @@ final class PaymentSheetBinder {
         void openSplitWithPeople();
         void openMapPin();
         void attachSmsActions(LinearLayout actionsHost);
+        void onSetSalaryOverride(Boolean salaryOrNull);
     }
 
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.ENGLISH);
@@ -261,6 +262,29 @@ final class PaymentSheetBinder {
             locTitle.setTextColor(theme.ink());
             locationCard.addView(locTitle);
             locationCard.setOnClickListener(v -> cb.openMapPin());
+        } else if (tx.kind == FinanceSms.Kind.CREDIT) {
+            boolean forced = SalaryDetector.isUserForcedSalary(message, daily);
+            boolean rejected = SalaryDetector.isUserRejectedSalary(message, daily);
+            boolean autoSal = SalaryDetector.isKeywordSalary(message);
+            boolean activeSalary = !rejected && (forced || autoSal);
+            locationCard.setVisibility(View.VISIBLE);
+            locationCard.setVariant(WorkbenchCardView.VARIANT_SURFACE, theme);
+            var salTitle = new TextView(activity);
+            salTitle.setText(activeSalary
+                ? "Salary Credit · Tap to Change Classification"
+                : "Credit Income · Tap to Mark As Salary");
+            salTitle.setTextSize(14);
+            salTitle.setTextColor(activeSalary ? theme.income() : theme.ink());
+            locationCard.addView(salTitle);
+            locationCard.setOnClickListener(v -> {
+                String[] choices = {"Mark As Salary Credit", "Not Salary Credit", "Use Automatic Detection"};
+                new AlertDialog.Builder(activity.dialogContext())
+                    .setTitle("Salary Classification")
+                    .setItems(choices, (d, idx) ->
+                        cb.onSetSalaryOverride(idx == 0 ? Boolean.TRUE : idx == 1 ? Boolean.FALSE : null))
+                    .setNegativeButton("Cancel", null)
+                    .show();
+            });
         }
 
         // Collapsible Original SMS (collapsed by default)
