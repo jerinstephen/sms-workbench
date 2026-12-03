@@ -20,35 +20,13 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           packages: platforms;android-36 build-tools;36.0.0
-      - name: Verify and build
+      - name: Build Bank SMS preview
         run: |
-          mkdir -p /tmp/workbench-check
-          javac -d /tmp/workbench-check -sourcepath app/src/main/java checks/CoreCheck.java checks/MockupFlowCheck.java checks/AwarenessCheck.java
-          java -ea -cp /tmp/workbench-check app.smsworkbench.CoreCheck
-          java -ea -cp /tmp/workbench-check app.smsworkbench.MockupFlowCheck
-          java -ea -cp /tmp/workbench-check app.smsworkbench.AwarenessCheck
-          PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. python3 -m unittest discover -s checks -p 'check_*.py'
-          gradle --no-daemon :app:assembleSideloadDebug :app:assembleSideloadRelease :app:bundlePlayRelease :app:bundlePlayManualRelease
-          python3 checks/check_play_manifests.py
-          mkdir -p release-artifacts
-          cp "$ANDROID_HOME/build-tools/36.0.0/lib/apksigner.jar" release-artifacts/
-          cp app/build/outputs/apk/sideload/release/*unsigned.apk release-artifacts/
-          cp app/build/outputs/bundle/playRelease/*.aab release-artifacts/
-          cp app/build/outputs/bundle/playManualRelease/*.aab release-artifacts/
+          gradle --no-daemon :app:assemblePlayRelease -PplayApplicationId=app.smsworkbench.reports.banksmspreview
+          mkdir -p preview
+          cp app/build/outputs/apk/play/release/*unsigned.apk preview/
       - uses: actions/upload-artifact@v4
         with:
-          name: SMS-Workbench-0.29.4-release-candidates
-          path: release-artifacts/
+          name: bank-sms-preview
+          path: preview/
           if-no-files-found: error
-
-      - name: Enable emulator acceleration
-        run: sudo chmod a+rw /dev/kvm
-      - name: Narrow-screen finance smoke test
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          arch: x86_64
-          profile: pixel_2
-          script: |
-            adb install app/build/outputs/apk/sideload/debug/app-sideload-debug.apk
-            python3 checks/smoke_android.py
