@@ -10,7 +10,7 @@ import java.util.regex.Pattern;
 record DueReminder(String id, String label, long paise, LocalDateTime at, Ledger.Message message) {
     private static final Pattern BILL = Pattern.compile("(?i)\\b(?:due|emi|installment|autopay)\\b");
     private static final Pattern EVENT = Pattern.compile("(?i)\\b(?:appointment|booking|train|flight|departs|departure|check-in)\\b");
-    private static final Pattern DATE = Pattern.compile("(?i)\\b(\\d{4}-\\d{2}-\\d{2}|\\d{1,2}[-/]\\d{1,2}[-/]\\d{4}|\\d{1,2}[- ](?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[- ]\\d{4})(?:[ T,]+(?:at\\s+)?(\\d{1,2}):(\\d{2})\\s*(am|pm)?)?\\b");
+    private static final Pattern DATE = Pattern.compile("(?i)\\b(\\d{4}-\\d{2}-\\d{2}|\\d{1,2}[-/]\\d{1,2}[-/](?:\\d{4}|\\d{2})|\\d{1,2}[- ](?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[- ]\\d{4})(?:[ T,]+(?:at\\s+)?(\\d{1,2}):(\\d{2})\\s*(am|pm)?)?\\b");
     private static final DateTimeFormatter WORDS = new DateTimeFormatterBuilder().parseCaseInsensitive()
         .appendPattern("d MMM uuuu").toFormatter(Locale.ENGLISH).withResolverStyle(ResolverStyle.STRICT);
 
@@ -53,9 +53,9 @@ record DueReminder(String id, String label, long paise, LocalDateTime at, Ledger
 
     private static LocalDate parseDay(String raw) {
         if (raw.matches("\\d{4}-.*")) return LocalDate.parse(raw);
-        if (raw.matches("\\d{1,2}[-/]\\d{1,2}[-/]\\d{4}")) {
+        if (raw.matches("\\d{1,2}[-/]\\d{1,2}[-/](?:\\d{4}|\\d{2})")) {
             String[] parts = raw.split("[-/]");
-            return LocalDate.of(Integer.parseInt(parts[2]), Integer.parseInt(parts[1]), Integer.parseInt(parts[0]));
+            return LocalDate.of(parts[2].length() == 2 ? 2000 + Integer.parseInt(parts[2]) : Integer.parseInt(parts[2]), Integer.parseInt(parts[1]), Integer.parseInt(parts[0]));
         }
         return LocalDate.parse(raw.replace('-', ' '), WORDS);
     }

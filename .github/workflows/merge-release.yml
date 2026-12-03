@@ -67,10 +67,11 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/core" dist
-          javac -d "$RUNNER_TEMP/core" -sourcepath app/src/main/java checks/CoreCheck.java checks/MockupFlowCheck.java checks/AwarenessCheck.java
+          javac -d "$RUNNER_TEMP/core" -sourcepath app/src/main/java checks/CoreCheck.java checks/MockupFlowCheck.java checks/AwarenessCheck.java checks/MandateNoticeCheck.java
           java -ea -cp "$RUNNER_TEMP/core" app.smsworkbench.CoreCheck
           java -ea -cp "$RUNNER_TEMP/core" app.smsworkbench.MockupFlowCheck
           java -ea -cp "$RUNNER_TEMP/core" app.smsworkbench.AwarenessCheck
+          java -ea -cp "$RUNNER_TEMP/core" app.smsworkbench.MandateNoticeCheck
           PYTHONPATH=. python3 -m unittest discover -s checks -p 'check_*.py'
           if [[ -f gradlew ]]; then runner=(bash gradlew); else runner=(gradle); fi
           "${runner[@]}" --no-daemon :app:assembleSideloadRelease :app:bundlePlayRelease :app:bundlePlayManualRelease

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.29.36
+
+- Persist the first-frame Home snapshot on the saved-summary path, keep saved figures visible during automatic refresh, and make refresh retries silent background tasks.
+- Treat future debit/charge notices as bills rather than completed expenses, including the HDFC Google Play E-Mandate format. Recognize DD/MM/YY reminder dates and upgrade the parser index so existing saved notices are reclassified automatically.
+
+
 ## Unreleased — performance and UX stabilization
 
 - Removed the blocking startup inbox dialog. Home reads saved financial and action summaries, including upcoming commitments and review counts; financial refresh runs independently of full inbox hydration.

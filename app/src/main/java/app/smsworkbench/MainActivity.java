@@ -1965,7 +1965,7 @@ public final class MainActivity extends GateActivity {
             control(row, "Retry", true, "chip", this::retryRefresh);
             return;
         }
-        if ("loaded".equals(freshnessState)) {
+        if ("loaded".equals(freshnessState) || snapshot != null || summaryReady || archiveReady) {
             var chip = text(content, "Saved data · " + timeLabel, 12, theme.income(), true);
             chip.setBackground(shape(SURFACE, 999));
             chip.setPadding(dp(10), dp(4), dp(10), dp(4));
@@ -1983,7 +1983,7 @@ public final class MainActivity extends GateActivity {
     private void retryRefresh() {
         freshnessState = "updating";
         render();
-        run("Refreshing...", () -> {
+        runBackground(() -> {
             if (store == null) store = new WorkbenchStore(this);
             var synced = canReadSms() ? store.syncNewSms() : null;
             return new InboxData(synced == null ? store.read() : synced);
@@ -2122,7 +2122,8 @@ public final class MainActivity extends GateActivity {
         var currentMessages = messages;
         var currentDaily = daily;
         var currentAdj = adjustments;
-        HomeSnapshot.save(this, acct, bal, est, stats.total.expenses, stats.total.income, txCount, BigDecimal.ZERO, 0);
+        HomeSnapshot.save(this, acct, bal, est, stats.total.expenses, stats.total.income, txCount, BigDecimal.ZERO, homeActions.reviewCount());
+        if (!archiveReady) return;
         mainHandler.postDelayed(() -> {
             if (isDestroyed() || demo) return;
             worker.execute(() -> {
@@ -5566,6 +5567,8 @@ public final class MainActivity extends GateActivity {
         summaryReady = true;
         appliedInboxRevision = s.inboxRevision();
         if (s.messageCount() == 0) archiveReady = true;
+        // Keep the first-frame snapshot current even when no full inbox is opened.
+        saveHomeSnapshot();
     }
 
     private void saveHomeSummaryAsync(InboxData data) {

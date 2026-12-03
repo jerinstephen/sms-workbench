@@ -88,8 +88,17 @@ final class FinanceSms {
         return CardAccounts.isCreditCard(body) && CARD_PAYMENT.matcher(body).find();
     }
 
+    // Future tense is a notice even when an embedded mandate ID looks like a UPI payment.
+    private static final Pattern FUTURE_DEBIT = pattern(
+        "\\b(?:will\\s+be|(?:is|has\\s+been)\\s+scheduled\\s+to\\s+be|(?:is|has\\s+been)\\s+scheduled\\s+for)\\s+(?:deduct(?:ed|ion)|debit(?:ed)?|charg(?:ed|e))\\b");
+
     static Transaction parse(int messageType, String body) {
         if (messageType != 1 || OtpCode.isOtp(body) || CardAccounts.isBillOffer(body)) return null;
+        if (FUTURE_DEBIT.matcher(body).find()) {
+            if (UNSUCCESSFUL.matcher(body).find()) return null;
+            var amount = AMOUNT.matcher(body);
+            return amount.find() ? transaction(Kind.BILL, amount.group(1)) : null;
+        }
         boolean upi = isUpi(body);
         // Bank help footers can contain words such as "initiated" even after a completed debit.
         if (upi) body = paymentDetails(body);
