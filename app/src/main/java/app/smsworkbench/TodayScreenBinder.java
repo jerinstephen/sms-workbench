@@ -83,6 +83,31 @@ final class TodayScreenBinder {
             ZoneId zone,
             Callbacks cb
     ) {
+        return inflateAndBind(
+            activity, container, theme, archiveReady, summaryReady, demo, showBalance, false,
+            selectedHistory, messages, cardAccounts, daily, adjustments, homeActions, snapshot, zone, cb
+        );
+    }
+
+    static View inflateAndBind(
+            MainActivity activity,
+            LinearLayout container,
+            ThemeTokens theme,
+            boolean archiveReady,
+            boolean summaryReady,
+            boolean demo,
+            boolean showBalance,
+            boolean importingSms,
+            BankBalances.History selectedHistory,
+            List<Ledger.Message> messages,
+            List<CardAccounts.Account> cardAccounts,
+            DailyLedger daily,
+            FinanceAdjustments adjustments,
+            HomeActionSummary homeActions,
+            HomeSnapshot snapshot,
+            ZoneId zone,
+            Callbacks cb
+    ) {
         View root = LayoutInflater.from(activity).inflate(R.layout.screen_today, container, false);
         var todayDate = LocalDate.now(zone);
         long nowMs = System.currentTimeMillis();
@@ -141,6 +166,10 @@ final class TodayScreenBinder {
             balanceRow.setVisibility(View.GONE);
             paceCard.setVisibility(View.GONE);
             pauseCard.setVisibility(View.GONE);
+            if (importingSms) {
+                emptyCard.setVisibility(View.GONE);
+                return root;
+            }
             emptyCard.setVisibility(View.VISIBLE);
             emptyCard.setVariant(WorkbenchCardView.VARIANT_SURFACE, theme);
             emptyCard.removeAllViews();
@@ -171,6 +200,10 @@ final class TodayScreenBinder {
             balanceRow.setVisibility(View.GONE);
             paceCard.setVisibility(View.GONE);
             pauseCard.setVisibility(View.GONE);
+            if (importingSms) {
+                emptyCard.setVisibility(View.GONE);
+                return root;
+            }
             emptyCard.setVisibility(View.VISIBLE);
             emptyCard.setVariant(WorkbenchCardView.VARIANT_SURFACE, theme);
             emptyCard.removeAllViews();

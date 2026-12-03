@@ -248,9 +248,13 @@ final class BankBalances {
         return account == null ? "" : account.bank() + " · •••• " + account.suffix();
     }
 
+    static String bankForSender(String sender) {
+        if (sender == null || sender.isEmpty()) return null;
+        return bankName(SenderHeader.normalize(sender));
+    }
+
     static String bankFor(Ledger.Message message) {
-        String key = SenderHeader.normalize(message.sender);
-        return key.matches("^[A-Z]{3,9}$") ? bankName(key) : null;
+        return message == null ? null : bankForSender(message.sender);
     }
 
     private static Account accountFor(Ledger.Message message, String bank, FinanceSms.Kind kind) {

@@ -7,6 +7,9 @@ import java.util.*;
 
 final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
     private static final Object LOCK = new Object();
+    // Serializes Android SMS provider scans independently of store read/write lock.
+    private static final Object SMS_SYNC_LOCK = new Object();
+    private static volatile PhoneInboxScanner.Progress activeUiSyncProgress;
     // All store instances serialize writes under LOCK. A successful write invalidates other snapshots.
     private static volatile long generation;
     private static volatile long inboxGeneration;
@@ -804,24 +807,65 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
     WorkbenchData syncNewSms() throws Exception { return syncNewSms(null); }
 
     WorkbenchData syncNewSms(PhoneInbox.Progress progress) throws Exception {
-        synchronized (LOCK) {
-            if (!PhoneSmsConsent.canRead(context)) return cached;
-            var prefs = context.getSharedPreferences("phone_sms", Context.MODE_PRIVATE);
-            long last = db.parts().exists("sync/provider-id")
-                ? new DataInputStream(new ByteArrayInputStream(db.get("sync/provider-id"))).readLong()
-                : prefs.getLong("last_provider_id", -1);
-            long[] highest = {last};
-            var deleted = cached != null ? cached.inbox().deleted() : readDeletedOnly();
-            var latest = PhoneInbox.read(context.getContentResolver(), Integer.MAX_VALUE, deleted, last, highest, progress);
-            if (highest[0] == last) return cached;
-            if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException("SMS sync stopped.");
-            var old = readLocked();
-            var state = Archive.merge(old.inbox(), new Archive.State(latest, Collections.emptySet()));
-            if (state.messages().size() == old.inbox().messages().size()) {
-                db.runInTransaction(() -> { saveProviderId(highest[0]); return old; });
-                return old;
+        if (!PhoneSmsConsent.canRead(context)) return cached;
+        final boolean isUiSync = progress != null;
+        if (isUiSync) activeUiSyncProgress = progress;
+        try {
+            synchronized (SMS_SYNC_LOCK) {
+                if (!PhoneSmsConsent.canRead(context)) return cached;
+                long last;
+                Set<String> deleted;
+                synchronized (LOCK) {
+                    var prefs = context.getSharedPreferences("phone_sms", Context.MODE_PRIVATE);
+                    last = db.parts().exists("sync/provider-id")
+                        ? new DataInputStream(new ByteArrayInputStream(db.get("sync/provider-id"))).readLong()
+                        : prefs.getLong("last_provider_id", -1);
+                    deleted = cached != null ? cached.inbox().deleted() : readDeletedOnly();
+                }
+                long[] highest = {last};
+                PhoneInbox.Progress effectiveProgress = new PhoneInbox.Progress() {
+                    @Override public void onProgress(int processed, int total, List<Ledger.Message> snapshot) {
+                        if (progress != null) {
+                            progress.onProgress(processed, total, snapshot);
+                        } else {
+                            var ui = activeUiSyncProgress;
+                            if (ui != null) ui.onProgress(processed, total, snapshot);
+                        }
+                    }
+                    @Override public boolean isPaused() {
+                        if (progress != null) return progress.isPaused();
+                        var ui = activeUiSyncProgress;
+                        return ui != null && ui.isPaused();
+                    }
+                    @Override public void onStage(String stage) {
+                        if (progress != null) {
+                            progress.onStage(stage);
+                        } else {
+                            var ui = activeUiSyncProgress;
+                            if (ui != null) ui.onStage(stage);
+                        }
+                    }
+                };
+                var latest = PhoneInbox.read(context.getContentResolver(), Integer.MAX_VALUE, deleted, last, highest, effectiveProgress);
+                if (highest[0] == last) return cached;
+                if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException("SMS sync stopped.");
+                effectiveProgress.onStage("Saving Bank Alerts");
+                synchronized (LOCK) {
+                    long currentLast = db.parts().exists("sync/provider-id")
+                        ? new DataInputStream(new ByteArrayInputStream(db.get("sync/provider-id"))).readLong()
+                        : -1L;
+                    long nextHighest = Math.max(currentLast, highest[0]);
+                    var old = readLocked();
+                    var state = Archive.merge(old.inbox(), new Archive.State(latest, Collections.emptySet()));
+                    if (state.messages().size() == old.inbox().messages().size()) {
+                        db.runInTransaction(() -> { saveProviderId(nextHighest); return old; });
+                        return old;
+                    }
+                    return write(old, new WorkbenchData(state, old.trips(), old.daily()), nextHighest, BuildConfig.FINANCE_ONLY, effectiveProgress);
+                }
             }
-            return write(old, new WorkbenchData(state, old.trips(), old.daily()), highest[0]);
+        } finally {
+            if (isUiSync && activeUiSyncProgress == progress) activeUiSyncProgress = null;
         }
     }
 
@@ -991,21 +1035,33 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
     }
 
     private void writeInboxRows(Archive.State old, Archive.State next) throws Exception {
+        writeInboxRows(old, next, null);
+    }
+
+    private void writeInboxRows(Archive.State old, Archive.State next, PhoneInboxScanner.Progress progress) throws Exception {
         var prior = new HashMap<String, Ledger.Message>();
         if (old != null) for (var m : old.messages()) prior.put(m.fingerprint(),m);
         var changed = new ArrayList<Ledger.Message>();
         var bytes = new ByteArrayOutputStream();
+        int savedIdx = 0;
+        int totalRows = next.messages().size();
+        if (progress != null && totalRows > 0) progress.onProgress(0, totalRows, Collections.emptyList());
         try (var index = new DataOutputStream(bytes)) {
-            index.writeInt(next.messages().size());
+            index.writeInt(totalRows);
             for (var m : next.messages()) {
+                savedIdx++;
                 String id = m.fingerprint();
                 index.writeUTF(id);
                 if (prior.remove(id) != m) {
                     db.put("sms:" + id, Archive.encodeRows(new Archive.State(Collections.singletonList(m),Collections.emptySet())));
                     changed.add(m);
                 }
+                if (progress != null && (savedIdx % 100 == 0 || savedIdx == totalRows)) {
+                    progress.onProgress(savedIdx, totalRows, Collections.emptyList());
+                }
             }
         }
+        if (progress != null) progress.onStage("Updating Your Ledger");
         var months = changedSummaryMonths();
         if (months != null) {
             var changedMonths = new HashSet<java.time.YearMonth>(months);
@@ -1225,8 +1281,12 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
     }
 
     private void writeSections(WorkbenchData previous, WorkbenchData data) throws Exception {
+        writeSections(previous, data, null);
+    }
+
+    private void writeSections(WorkbenchData previous, WorkbenchData data, PhoneInboxScanner.Progress progress) throws Exception {
         if (previous == null || previous.inbox() != data.inbox())
-            writeInboxRows(previous == null ? null : previous.inbox(), data.inbox());
+            writeInboxRows(previous == null ? null : previous.inbox(), data.inbox(), progress);
         if (previous == null || previous.daily() != data.daily()) {
             db.put("daily", data.daily().encode());
             if (previous != null && previous.inbox() == data.inbox()) {
@@ -1263,11 +1323,21 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
     }
 
     private WorkbenchData write(WorkbenchData previous, WorkbenchData data) throws Exception {
-        return write(previous, data, null);
+        return write(previous, data, null, false, null);
     }
 
     private WorkbenchData write(WorkbenchData previous, WorkbenchData data, Long providerId) throws Exception {
-        if (BuildConfig.FINANCE_ONLY) {
+        return write(previous, data, providerId, false, null);
+    }
+
+    private WorkbenchData write(
+            WorkbenchData previous,
+            WorkbenchData data,
+            Long providerId,
+            boolean alreadyScoped,
+            PhoneInboxScanner.Progress progress
+    ) throws Exception {
+        if (BuildConfig.FINANCE_ONLY && !alreadyScoped) {
             var filtered = BankSmsScope.filter(data.inbox());
             if (filtered.messages().size() != data.inbox().messages().size())
                 data = new WorkbenchData(filtered, data.trips(), data.daily());
@@ -1275,7 +1345,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         data.validate();
         var next = data;
         db.runInTransaction(() -> {
-            writeSections(previous, next);
+            writeSections(previous, next, progress);
             db.put("summary/dirty", new byte[]{1});
             if (previous.daily() != next.daily() || previous.trips() != next.trips()) db.put("summary/all", new byte[]{1});
             if (providerId != null) saveProviderId(providerId);
