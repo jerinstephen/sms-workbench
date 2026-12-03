@@ -70,7 +70,8 @@ final class SpendingLedger {
     ) {
         DailyLedger safeDaily = daily == null ? DailyLedger.EMPTY : daily;
         FinanceAdjustments safeAdj = adjustments == null ? FinanceAdjustments.EMPTY : adjustments;
-        Map<String, PayeeRule> mergedRules = new LinkedHashMap<>(PayeeRule.fromDaily(safeDaily));
+        var dailyPayeeRules = PayeeRule.fromDaily(safeDaily);
+        Map<String, PayeeRule> mergedRules = new LinkedHashMap<>(dailyPayeeRules);
         if (payeeRules != null) mergedRules.putAll(payeeRules);
 
         var detectedSuggestions = TransferDetector.detect(messages, safeDaily, safeAdj, mergedRules, zone);
@@ -169,7 +170,7 @@ final class SpendingLedger {
             // 7. AutoCategorizer / VendorRules non-spending exclusion
             String merchantDisplay = ManualCash.isManual(m) ? ManualCash.merchantLabel(m) : CategoryReview.merchant(m);
             String merchantKey = DailyLedger.key(merchantDisplay);
-            var catResult = AutoCategorizer.classify(m, safeDaily, dictionary, autoCategorize);
+            var catResult = AutoCategorizer.classify(m, safeDaily, dailyPayeeRules, dictionary, autoCategorize);
             if (flowType == null && Ledger.EXCLUDED.equals(catResult.category())) {
                 flowType = FlowType.EXCLUDED;
                 flowSource = FlowTypeSource.AUTO;

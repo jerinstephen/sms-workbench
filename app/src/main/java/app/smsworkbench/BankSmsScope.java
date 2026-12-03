@@ -12,6 +12,12 @@ final class BankSmsScope {
 
     private BankSmsScope() {}
 
+    static boolean mightInclude(int type, String sender, String body) {
+        if (type == StatementCsv.TYPE || type == ManualCash.TYPE) return true;
+        if (type != 1 || body == null || body.isEmpty() || BankBalances.bankForSender(sender) == null) return false;
+        return !OtpCode.isOtp(body) && !MARKETING.matcher(body).find();
+    }
+
     static boolean includes(Ledger.Message message) {
         if (message.type == StatementCsv.TYPE || message.type == ManualCash.TYPE) return message.transaction() != null;
         if (message.type != 1 || BankBalances.bankFor(message) == null || OtpCode.isOtp(message.body)

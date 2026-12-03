@@ -59,6 +59,16 @@ final class AutoCategorizer {
     }
 
     static Result classify(Ledger.Message message, DailyLedger daily, Map<String, String> dictionary, boolean autoEnabled) {
+        return classify(message, daily, null, dictionary, autoEnabled);
+    }
+
+    static Result classify(
+            Ledger.Message message,
+            DailyLedger daily,
+            Map<String, PayeeRule> payeeRules,
+            Map<String, String> dictionary,
+            boolean autoEnabled
+    ) {
         if (message == null) return new Result(null, null, CONF_LOW);
         var tx = message.transaction();
         if (tx == null || tx.kind != FinanceSms.Kind.EXPENSE || FinanceSms.cardPayment(message.body)) {
@@ -81,7 +91,8 @@ final class AutoCategorizer {
             }
             String pKey = PayeeRule.normalizeKey(message);
             if (!pKey.isEmpty()) {
-                var rule = PayeeRule.fromDaily(daily).get(pKey);
+                var resolvedRules = payeeRules != null ? payeeRules : PayeeRule.fromDaily(daily);
+                var rule = resolvedRules.get(pKey);
                 if (rule != null && rule.flowType() == FlowType.SPEND && rule.category() != null && !rule.category().isEmpty()) {
                     return new Result(rule.category(), SOURCE_RULE, CONF_HIGH);
                 }

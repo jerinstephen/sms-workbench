@@ -71,6 +71,7 @@ public final class MainActivity extends GateActivity {
     private static final int CHART_MUTED = 0xFF7FAF9C;
     private int EXPENSE_BAR;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final ExecutorService smsExecutor = Executors.newSingleThreadExecutor();
     private final ZoneId zone = ZoneId.systemDefault();
     List<Ledger.Message> messages = new ArrayList<>();
     private Map<YearMonth, Map<String, BigDecimal>> spendingByMonth = Collections.emptyMap();
@@ -793,7 +794,7 @@ public final class MainActivity extends GateActivity {
         var snapshot = GateActivity.pinEnabled(this) ? null : HomeSnapshot.read(this);
         freshnessBanner(snapshot);
         View todayView = TodayScreenBinder.inflateAndBind(
-            this, content, theme, archiveReady, summaryReady, demo, showBalance,
+            this, content, theme, archiveReady, summaryReady, demo, showBalance, importingSms,
             selectedHistory(), messages, cardAccounts, daily, adjustments, homeActions, snapshot, zone,
             new TodayScreenBinder.Callbacks() {
                 @Override public void openAccounts() { navigate("Accounts"); }
@@ -2017,7 +2018,7 @@ public final class MainActivity extends GateActivity {
         });
     }
 
-    private String importCardTitle = "Reading your SMS";
+    private String importCardTitle = "Reading Your SMS";
 
     private void ensureParsedIndexIfNeeded() {
         if (demo || store == null) return;
@@ -2036,7 +2037,7 @@ public final class MainActivity extends GateActivity {
                     @Override public void onProgress(int processed, int total) {
                         runOnUiThread(() -> {
                             importingSms = true;
-                            importCardTitle = "Optimizing local storage";
+                            importCardTitle = "Optimizing Local Storage";
                             importProcessed = processed;
                             importTotal = total;
                             if (!isDestroyed() && ("Home".equals(page) || "Today".equals(page))) render();
@@ -2050,7 +2051,7 @@ public final class MainActivity extends GateActivity {
                 runOnUiThread(() -> {
                     importingSms = false;
                     importPaused = false;
-                    importCardTitle = "Reading your SMS";
+                    importCardTitle = "Reading Your SMS";
                     if (!isDestroyed() && ("Home".equals(page) || "Today".equals(page))) render();
                 });
             }
@@ -2076,15 +2077,15 @@ public final class MainActivity extends GateActivity {
         cardView.addView(bar, barLp);
         var fmt = java.text.NumberFormat.getIntegerInstance();
         String countText = importTotal > 0
-            ? fmt.format(importProcessed) + " of " + fmt.format(importTotal) + " messages"
-            : fmt.format(importProcessed) + " messages read";
+            ? fmt.format(importProcessed) + " of " + fmt.format(importTotal) + " Messages"
+            : fmt.format(importProcessed) + " Messages Read";
         var row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         cardView.addView(row);
         var info = column();
         row.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
         text(info, countText, 13, INK, true);
-        text(info, "You can keep using the app", 12, MUTED, false);
+        text(info, "You Can Keep Using the App", 12, MUTED, false);
         control(row, importPaused ? "Resume" : "Pause", false, "chip", () -> {
             importPaused = !importPaused;
             render();
@@ -4848,6 +4849,7 @@ public final class MainActivity extends GateActivity {
 
     private void connectSms() {
         if (store == null) return;
+        if (importingSms) { toast("SMS Import Already in Progress."); return; }
         if (busy) { toast("Another operation is in progress."); return; }
         if (!BuildConfig.PHONE_SMS) { choose(IMPORT, false); return; }
         if (!getPackageManager().hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) {
@@ -4964,7 +4966,7 @@ public final class MainActivity extends GateActivity {
     private record RecentRefresh(InboxData inbox, HomeSummaryCodec.Summary summary, HomeActionSummary actions) {}
 
     private void refreshRecentSms() {
-        if (!inboxForeground || (!archiveReady && !summaryReady) || demo || !canReadSms() || !liveFinancePage()) return;
+        if (importingSms || !inboxForeground || (!archiveReady && !summaryReady) || demo || !canReadSms() || !liveFinancePage()) return;
         final long shownRevision = appliedInboxRevision;
         final boolean full = archiveReady;
         runBackground(() -> {
@@ -5054,35 +5056,100 @@ public final class MainActivity extends GateActivity {
     }
 
     private void syncSms() {
+        if (importingSms) return;
         importingSms = true;
+        importCardTitle = "Reading Your SMS";
         importProcessed = 0;
         importTotal = 0;
         importPaused = false;
         render();
-        runBackground(() -> {
-            var synced = store.syncNewSms(new PhoneInbox.Progress() {
-                private long reported;
-                @Override public void onProgress(int processed, int total, List<Ledger.Message> ignored) {
-                    long now = android.os.SystemClock.elapsedRealtime();
-                    if (processed < total && now - reported < 1000) return;
-                    reported = now;
+        smsExecutor.execute(() -> {
+            boolean uiHandled = false;
+            try {
+                var activeStore = store != null ? store : new WorkbenchStore(this);
+                var synced = activeStore.syncNewSms(new PhoneInbox.Progress() {
+                    private long reported;
+                    private boolean hasTotals;
+                    @Override public void onStage(String stage) {
+                        if (stage == null || stage.isEmpty()) return;
+                        reported = 0L;
+                        hasTotals = false;
+                        runOnUiThread(() -> {
+                            if (!importingSms || isDestroyed()) return;
+                            importCardTitle = stage;
+                            if ("Home".equals(page) || "Today".equals(page)) render();
+                        });
+                    }
+                    @Override public void onProgress(int processed, int total, List<Ledger.Message> ignored) {
+                        long now = android.os.SystemClock.elapsedRealtime();
+                        boolean firstTotals = !hasTotals && total > 0;
+                        if (!firstTotals && processed < total && now - reported < 350) return;
+                        reported = now;
+                        if (total > 0) hasTotals = true;
+                        runOnUiThread(() -> {
+                            if (!importingSms || isDestroyed()) return;
+                            importProcessed = processed;
+                            importTotal = total;
+                            if ("Home".equals(page) || "Today".equals(page)) render();
+                        });
+                    }
+                    @Override public boolean isPaused() { return importPaused; }
+                });
+                var result = new InboxData(synced == null ? activeStore.read() : synced);
+                uiHandled = true;
+                runOnUiThread(() -> {
+                    if (store == null) store = activeStore;
+                    importingSms = false;
+                    importPaused = false;
+                    importCardTitle = "Reading Your SMS";
+                    if (isDestroyed()) return;
+                    setInbox(result);
+                    archiveReady = true;
+                    freshnessState = "loaded";
+                    lastLoadedAt = System.currentTimeMillis();
+                    saveHomeSnapshot();
+                    render();
+                    toast(result.items.isEmpty() ? "No Supported Bank SMS Found." : "Phone SMS Synced.");
+                });
+            } catch (java.io.InterruptedIOException stopped) {
+                uiHandled = true;
+                runOnUiThread(() -> {
+                    importingSms = false;
+                    importPaused = false;
+                    importCardTitle = "Reading Your SMS";
+                    if (!isDestroyed()) render();
+                });
+            } catch (Exception error) {
+                uiHandled = true;
+                runOnUiThread(() -> {
+                    importingSms = false;
+                    importPaused = false;
+                    importCardTitle = "Reading Your SMS";
+                    freshnessState = "failed";
+                    if (isDestroyed()) return;
+                    render();
+                    String detail = error instanceof IOException && error.getMessage() != null && !error.getMessage().isEmpty()
+                        ? error.getMessage()
+                        : "Check SMS Permission in App Info or Retry Reading Your Inbox.";
+                    new AlertDialog.Builder(dialogContext())
+                        .setTitle("Could Not Read Phone SMS")
+                        .setMessage(detail)
+                        .setNegativeButton("Close", null)
+                        .setPositiveButton("Retry", (d, w) -> syncSms())
+                        .show();
+                });
+            } finally {
+                if (!uiHandled) {
                     runOnUiThread(() -> {
-                        importProcessed = processed;
-                        importTotal = total;
-                        if (!isDestroyed() && ("Home".equals(page) || "Today".equals(page))) render();
+                        if (importingSms) {
+                            importingSms = false;
+                            importPaused = false;
+                            importCardTitle = "Reading Your SMS";
+                            if (!isDestroyed()) render();
+                        }
                     });
                 }
-                @Override public boolean isPaused() { return importPaused; }
-            });
-            return new InboxData(synced == null ? store.read() : synced);
-        }, result -> {
-            setInbox(result);
-            archiveReady = true;
-            freshnessState = "loaded";
-            lastLoadedAt = System.currentTimeMillis();
-            saveHomeSnapshot();
-            render();
-            toast("Phone SMS synced.");
+            }
         });
     }
 
@@ -5601,8 +5668,6 @@ public final class MainActivity extends GateActivity {
                     runOnUiThread(() -> {
                         taskRunning = false;
                         busy = false;
-                        importingSms = false;
-                        importPaused = false;
                         updateBusyBar();
                         if (!isDestroyed()) done.accept(value);
                         drainTaskQueue();
@@ -5611,8 +5676,6 @@ public final class MainActivity extends GateActivity {
                     runOnUiThread(() -> {
                         taskRunning = false;
                         busy = false;
-                        importingSms = false;
-                        importPaused = false;
                         loadingArchive = false;
                         freshnessState = "failed";
                         updateBusyBar();
@@ -5644,7 +5707,7 @@ public final class MainActivity extends GateActivity {
         next.execute().run();
     }
 
-    @Override protected void onDestroy() { worker.shutdown(); super.onDestroy(); }
+    @Override protected void onDestroy() { worker.shutdown(); smsExecutor.shutdownNow(); super.onDestroy(); }
 
     private LinearLayout column() {
         LinearLayout layout = new LinearLayout(this);

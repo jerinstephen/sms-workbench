@@ -146,10 +146,19 @@ final class ParsedSmsIndex {
             cardLast4 = TransactionParties.cardSuffix(m.body);
             creditCard = CardAccounts.isCreditCard(m.body) && !CardAccounts.isDebitCard(m.body);
         }
-        var catResult = AutoCategorizer.classify(m, daily, dictionary, autoEnabled);
-        String category = resolved != null ? resolved.category() : (catResult.applied() ? catResult.category() : null);
-        String catSource = resolved != null ? resolved.categorySource() : catResult.source();
-        String confidence = resolved != null ? resolved.confidence() : catResult.confidence();
+        String category;
+        String catSource;
+        String confidence;
+        if (resolved != null) {
+            category = resolved.category();
+            catSource = resolved.categorySource();
+            confidence = resolved.confidence();
+        } else {
+            var catResult = AutoCategorizer.classify(m, daily, dictionary, autoEnabled);
+            category = catResult.applied() ? catResult.category() : null;
+            catSource = catResult.source();
+            confidence = catResult.confidence();
+        }
         String merchantDisplay = resolved != null ? resolved.merchantDisplay() : CategoryReview.merchant(m);
         String merchant = resolved != null ? resolved.merchantKey() : DailyLedger.key(merchantDisplay);
         Long balancePaise = null;
