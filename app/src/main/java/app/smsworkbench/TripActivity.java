@@ -1610,47 +1610,20 @@ public final class TripActivity extends GateActivity {
         });
     }
 
+    private TripReportBinder reportBinder() {
+        return new TripReportBinder(this,
+            (selected, summary, journal, ready) -> run(() -> TripReportFiles.generate(this, selected, summary, journal.get()), ready),
+            this::toast, button -> icon(button, "copy", true));
+    }
+
     private void shareReport(Trip.Summary summary) {
         if (busy) return;
-        Trip selected = trip;
-        new AlertDialog.Builder(dialogContext()).setTitle("Share trip report")
-            .setItems(new String[]{"PDF table", "Text message"}, (dialog, option) -> {
-                if (option == 1) {
-                    var intent = new Intent(Intent.ACTION_SEND).setType("text/plain")
-                        .putExtra(Intent.EXTRA_TEXT, selected.report(summary, catalog));
-                    openReportShare(intent);
-                } else {
-                    toast("Preparing PDF…");
-                    run(() -> TripReportFiles.generate(this, selected, summary, catalog), uri -> {
-                        var intent = new Intent(Intent.ACTION_SEND).setType(TripReportFiles.MIME)
-                            .putExtra(Intent.EXTRA_STREAM, uri)
-                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                        intent.setClipData(ClipData.newUri(getContentResolver(), "Trip expense report", uri));
-                        openReportShare(intent);
-                    });
-                }
-            }).setNegativeButton("Cancel", null).show();
+        reportBinder().shareReport(trip, summary, () -> catalog);
     }
 
-    private void openReportShare(Intent intent) {
-        try {
-            startActivity(Intent.createChooser(intent, "Share trip report"));
-        } catch (RuntimeException error) {
-            toast("Could not open sharing. Try copying the report.");
-        }
-    }
+    private void openReportShare(Intent intent) { reportBinder().openReportShare(intent); }
 
-    private void copyReport(Button button, String report) {
-        try {
-            SensitiveClipboard.copy(this, "Trip expense report", report);
-            button.setText("Copied");
-            icon(button, "copy", true);
-            button.postDelayed(() -> button.setText("Copy"), 1800);
-            toast("Report copied");
-        } catch (RuntimeException error) {
-            toast("Could not copy this report.");
-        }
-    }
+    private void copyReport(Button button, String report) { reportBinder().copyReport(button, report); }
 
     private void flash(String label, String name) {
         var notice = button(page, label, name, false, () -> {});
