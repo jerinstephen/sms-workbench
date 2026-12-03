@@ -4,7 +4,7 @@ import java.time.ZoneId;
 import java.util.*;
 
 final class ParsedSmsIndex {
-    static final int PARSER_VERSION = 4;
+    static final int PARSER_VERSION = 5;
 
     record Row(String fingerprint, long date, int type, boolean financial, int parserVersion, int rulesVersion,
                int kind, long amountPaise, String method, String bank, String cardLast4, boolean creditCard,

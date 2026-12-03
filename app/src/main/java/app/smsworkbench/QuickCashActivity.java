@@ -1,6 +1,5 @@
 package app.smsworkbench;
 
-import android.app.Activity;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
@@ -20,9 +19,12 @@ import java.util.List;
 import java.util.concurrent.Executors;
 
 /** Small translucent bottom-sheet Activity for entering custom cash spend from W8 Log Cash widget. */
-public final class QuickCashActivity extends Activity {
+public final class QuickCashActivity extends GateActivity {
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // GateActivity applies the app theme; retain the widget's translucent sheet window.
+        setTheme(R.style.WidgetSheetTheme);
+        applyScreenshotPreference();
         ThemeTokens theme = WidgetTheme.tokens(this);
 
         var outer = new LinearLayout(this);
@@ -147,7 +149,7 @@ public final class QuickCashActivity extends Activity {
         saveBtn.setLayoutParams(btnLp);
         sheet.addView(saveBtn);
 
-        saveBtn.setOnClickListener(v -> {
+        saveBtn.setOnClickListener(v -> whenUnlocked(() -> {
             String raw = amountInput.getText().toString().trim();
             long paise;
             try {
@@ -184,7 +186,7 @@ public final class QuickCashActivity extends Activity {
                     }
                 });
             });
-        });
+        }));
 
         outer.addView(sheet, new LinearLayout.LayoutParams(-1, -2));
         setContentView(outer);

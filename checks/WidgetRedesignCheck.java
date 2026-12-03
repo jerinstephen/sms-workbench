@@ -219,6 +219,33 @@ public final class WidgetRedesignCheck {
         assertEq(cashStates.pace().spentTodayPaise(), 550_00L, "Pace spentToday includes ManualCash (400+150)");
         assertEq(cashStates.labelSpending().unlabelledGroupCount(), 0, "ManualCash excluded from ReviewBatch");
 
+        var defaultCash = SpendingLedger.build(List.of(cashMsg), DailyLedger.EMPTY, FinanceAdjustments.EMPTY,
+            null, null, null, true, zone, nowMs).rowFor(cashMsg.fingerprint());
+        assertEq(defaultCash.flowType(), FlowType.SPEND, "Cash defaults to spending");
+        assertEq(defaultCash.flowTypeSource(), FlowTypeSource.USER, "Cash default is confirmed");
+        var staleCashFlow = Map.of(cashMsg.fingerprint(), new SpendingLedger.WorkbenchStoreFlowOverride(
+            FlowType.SPEND, FlowTypeSource.USER, null));
+        for (var choice : List.of(FlowType.EXCLUDED, FlowType.TRANSFER, FlowType.NOT_ME, FlowType.SPEND)) {
+            var cashDaily = DailyLedger.EMPTY.with("flow:" + cashMsg.fingerprint(), choice.name())
+                .with("flowsrc:" + cashMsg.fingerprint(), FlowTypeSource.USER.name());
+            for (var persisted : List.of(Collections.<String, SpendingLedger.WorkbenchStoreFlowOverride>emptyMap(), staleCashFlow)) {
+                var cashLedger = SpendingLedger.build(List.of(cashMsg), cashDaily, FinanceAdjustments.EMPTY,
+                    null, persisted, null, true, zone, nowMs);
+                var resolved = cashLedger.rowFor(cashMsg.fingerprint());
+                assertEq(resolved.flowType(), choice, "Cash honors journal choice even with stale Room default");
+                assertEq(resolved.effectiveSpendPaise(), choice == FlowType.SPEND ? 150_00L : 0L,
+                    "Cash classification updates spending totals");
+                var indexed = ParsedSmsIndex.parse(cashMsg, cashDaily, FinanceAdjustments.EMPTY, zone,
+                    ParsedSmsIndex.PARSER_VERSION, 0, null, true, resolved);
+                assertEq(indexed.countsAsSpend(nowMs), choice == FlowType.SPEND, "Index honors cash classification");
+            }
+            var storedChoice = Map.of(cashMsg.fingerprint(), new SpendingLedger.WorkbenchStoreFlowOverride(
+                choice, FlowTypeSource.USER, null));
+            var fromRoom = SpendingLedger.build(List.of(cashMsg), DailyLedger.EMPTY, FinanceAdjustments.EMPTY,
+                null, storedChoice, null, true, zone, nowMs).rowFor(cashMsg.fingerprint());
+            assertEq(fromRoom.flowType(), choice, "Cash honors Room choice without journal override");
+        }
+
         System.out.println("WidgetRedesignCheck: ALL PASSED");
     }
 }

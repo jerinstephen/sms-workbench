@@ -41,9 +41,26 @@ public final class WidgetActionReceiver extends BroadcastReceiver {
         String action = intent.getAction();
         WORKER.execute(() -> {
             try {
+                // A widget may still hold a broadcast PendingIntent created before PIN setup.
+                if (GateActivity.pinEnabled(app)) {
+                    WidgetUpdater.updateAll(app);
+                    showToast(app, "Unlock Workbench and tap the widget again");
+                    return;
+                }
                 handleAction(app, action, intent);
             } finally {
                 if (pending != null) pending.finish();
+            }
+        });
+    }
+
+    /** Only the PIN-gated activity may use this entry point while PIN protection is enabled. */
+    static void handleAuthenticatedAction(Context app, Intent intent, Runnable finished) {
+        WORKER.execute(() -> {
+            try {
+                handleAction(app, intent.getAction(), intent);
+            } finally {
+                MAIN.post(finished);
             }
         });
     }

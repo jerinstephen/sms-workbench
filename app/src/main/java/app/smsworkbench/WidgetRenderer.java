@@ -82,6 +82,12 @@ final class WidgetRenderer {
         if (id != null) intent.putExtra(WidgetActionReceiver.EXTRA_ID, id);
         if (amountPaise > 0L) intent.putExtra(WidgetActionReceiver.EXTRA_AMOUNT_PAISE, amountPaise);
         if (label != null) intent.putExtra(WidgetActionReceiver.EXTRA_LABEL, label);
+        if (GateActivity.pinEnabled(context)) {
+            intent.setClass(context, WidgetActionActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            return PendingIntent.getActivity(context, requestCode, intent,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        }
         return PendingIntent.getBroadcast(context, requestCode, intent,
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }

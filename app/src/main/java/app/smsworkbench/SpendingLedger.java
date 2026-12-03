@@ -110,13 +110,13 @@ final class SpendingLedger {
             FlowTypeSource flowSource = FlowTypeSource.AUTO;
             String pairedId = null;
 
-            // 1. Manual cash entries always remain USER-confirmed SPEND
-            if (ManualCash.isManual(m)) {
-                flowType = FlowType.SPEND;
-                flowSource = FlowTypeSource.USER;
-            }
-            // 2. Persisted Room USER override (never overwritten by re-parsing/imports)
-            if (flowType == null && persistedUserFlows != null && persistedUserFlows.containsKey(fp)) {
+            // 1. Persisted Room USER override (never overwritten by re-parsing/imports)
+            // Cash rows were previously indexed as USER SPEND regardless of the saved choice.
+            // Prefer the current journal decision over that stale indexed default.
+            boolean cashUserDecision = ManualCash.isManual(m)
+                && FlowTypeSource.USER.name().equals(safeDaily.get("flowsrc:" + fp))
+                && FlowType.fromStored(safeDaily.get("flow:" + fp), null) != null;
+            if (!cashUserDecision && persistedUserFlows != null && persistedUserFlows.containsKey(fp)) {
                 var ov = persistedUserFlows.get(fp);
                 if (ov.flowTypeSource() == FlowTypeSource.USER) {
                     flowType = ov.flowType();
@@ -151,6 +151,11 @@ final class SpendingLedger {
             // 5. Existing FinanceAdjustments (confirmed review Own transfer / Card repayment / Duplicate)
             if (flowType == null && isDup) {
                 flowType = FlowType.EXCLUDED;
+                flowSource = FlowTypeSource.USER;
+            }
+            // Manual cash defaults to confirmed spending, after explicit user decisions.
+            if (flowType == null && ManualCash.isManual(m)) {
+                flowType = FlowType.SPEND;
                 flowSource = FlowTypeSource.USER;
             }
             // 6. PayeeRule (only applies when not USER-overridden on this row)
