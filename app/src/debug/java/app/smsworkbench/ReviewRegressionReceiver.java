@@ -13,6 +13,25 @@ public final class ReviewRegressionReceiver extends BroadcastReceiver {
         new Thread(() -> {
             try {
                 var store = new WorkbenchStore(context);
+                if (intent.getBooleanExtra("schedule_job", false)) {
+                    SmsSyncJob.schedule(context);
+                    android.util.Log.i("SmsWorkbenchReview", "READY scheduled SMS job");
+                    return;
+                }
+                if (intent.getBooleanExtra("pause_before_write", false)) {
+                    store.syncNewSms(new PhoneInbox.Progress() {
+                        public void onProgress(int done, int total, List<Ledger.Message> rows) {}
+                        public boolean isPaused() { return false; }
+                        public void onStage(String stage) {
+                            if (stage.equals("Saving Bank Alerts")) {
+                                android.util.Log.i("SmsWorkbenchReview", "READY process-death boundary");
+                                try { Thread.sleep(60_000); }
+                                catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
+                            }
+                        }
+                    });
+                    return;
+                }
                 if (intent.getBooleanExtra("interrupt_sync", false)) {
                     var db = WorkbenchDatabase.open(context);
                     byte[] checkpoint = db.get("sync/provider-id");

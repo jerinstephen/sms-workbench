@@ -40,6 +40,7 @@ android {
         test.java.srcDir '../checks'
         test.java.exclude 'out/**'
         androidTest.assets.srcDir 'schemas'
+        androidTest.assets.srcDir layout.buildDirectory.dir('generated/synthetic-inbox').get().asFile
     }
     testOptions {
         unitTests.all {
@@ -72,6 +73,16 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+}
+
+def syntheticInbox = tasks.register('generateSyntheticInbox', Exec) {
+    def fixture = layout.buildDirectory.file('generated/synthetic-inbox/sms_30k.xml')
+    inputs.file rootProject.file('checks/generate_30k_sms.py')
+    outputs.file fixture
+    commandLine 'python', rootProject.file('checks/generate_30k_sms.py'), '--out', fixture.get().asFile, '--count', '30000'
+}
+tasks.configureEach {
+    if (name == 'mergeSideloadDebugAndroidTestAssets') dependsOn syntheticInbox
 }
 
 dependencies {

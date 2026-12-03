@@ -28,6 +28,7 @@ public final class SmsSyncJob extends JobService {
             boolean retry = false;
             try {
                 new WorkbenchStore(this).syncNewSms();
+                if (BuildConfig.DEBUG) android.util.Log.i("SmsWorkbenchReview", "PASS SmsSyncJob completed sync");
                 if (!Thread.currentThread().isInterrupted()) SmartAlerts.refreshIfDue(this);
             } catch (Exception unavailable) { retry = true; }
             final boolean needsRetry = retry;
