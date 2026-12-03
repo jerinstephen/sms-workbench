@@ -37,7 +37,65 @@ final class PlanScreenBinder {
     private static final DateTimeFormatter SHORT_MONTH = DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH);
     private static final DateTimeFormatter DUE_FMT = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH);
 
+    record Prepared(
+        YearMonth month,
+        SpendingLedger spending,
+        PaydayPlan.PaceSnapshot pace,
+        List<DueReminder> upcomingBills,
+        Map<String, BigDecimal> monthCategorySpend,
+        String subtitle,
+        long computedAt
+    ) {}
+
     private PlanScreenBinder() {}
+
+    static String quickSubtitle(DailyLedger daily, ZoneId zone) {
+        if (daily == null || daily.get("payday:date").isEmpty()) return "Set up your payday plan";
+        try {
+            LocalDate today = LocalDate.now(zone);
+            LocalDate payday = LocalDate.parse(daily.get("payday:date"));
+            long days = Math.max(0L, ChronoUnit.DAYS.between(today, payday));
+            return days + (days == 1 ? " day to payday · " : " days to payday · ")
+                + payday.format(DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH));
+        } catch (Exception ignored) {
+            return "Set up your payday plan";
+        }
+    }
+
+    /** Computes Plan projections on a background worker so tab navigation never blocks the UI thread. */
+    static Prepared prepare(
+            List<Ledger.Message> messages,
+            DailyLedger daily,
+            FinanceAdjustments adjustments,
+            Map<String, PayeeRule> rules,
+            List<BankBalances.History> balances,
+            YearMonth month,
+            ZoneId zone,
+            long nowMs
+    ) {
+        var today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate();
+        var effectiveRules = rules != null ? rules : PayeeRule.fromDaily(daily);
+        var spending = SpendingLedger.build(messages, daily, adjustments, effectiveRules, null, null, true, zone, nowMs);
+        var snap = PaydayPlan.pace(daily, spending, today, zone, balances, null);
+        var upcoming = new ArrayList<DueReminder>();
+        for (var b : DueReminder.all(messages, daily)) {
+            if (b.closed(daily) || b.at().toLocalDate().isBefore(today)) continue;
+            upcoming.add(b);
+        }
+        String subtitle;
+        if (!snap.hasPayday()) {
+            subtitle = "Set up your payday plan";
+        } else {
+            LocalDate payday = today.plusDays(snap.daysLeft());
+            try { payday = LocalDate.parse(daily.get("payday:date")); } catch (Exception ignored) {}
+            subtitle = snap.daysLeft() + (snap.daysLeft() == 1 ? " day to payday · " : " days to payday · ")
+                + payday.format(DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH));
+        }
+        return new Prepared(
+            month, spending, snap, Collections.unmodifiableList(upcoming),
+            spending.categoryTotals(month, zone), subtitle, nowMs
+        );
+    }
 
     static String subtitleFor(DailyLedger daily, List<Ledger.Message> messages, FinanceAdjustments adjustments,
                               List<BankBalances.History> balances, ZoneId zone) {
@@ -63,6 +121,26 @@ final class PlanScreenBinder {
             FinanceAdjustments adjustments,
             Map<String, PayeeRule> rules,
             List<BankBalances.History> balances,
+            Callbacks cb
+    ) {
+        return inflateAndBind(
+            activity, container, theme, month, zone, archiveReady, messages, daily, adjustments, rules, balances, null, cb
+        );
+    }
+
+    static View inflateAndBind(
+            MainActivity activity,
+            LinearLayout container,
+            ThemeTokens theme,
+            YearMonth month,
+            ZoneId zone,
+            boolean archiveReady,
+            List<Ledger.Message> messages,
+            DailyLedger daily,
+            FinanceAdjustments adjustments,
+            Map<String, PayeeRule> rules,
+            List<BankBalances.History> balances,
+            Prepared prepared,
             Callbacks cb
     ) {
         View root = LayoutInflater.from(activity).inflate(R.layout.screen_plan, container, false);
@@ -100,10 +178,28 @@ final class PlanScreenBinder {
         addReminderBtn.setTextColor(theme.accent());
         divider.setBackgroundColor(theme.divider());
 
+        if (!archiveReady && prepared == null) {
+            unsetBox.setVisibility(View.GONE);
+            activeBox.setVisibility(View.GONE);
+            limitsCard.setVisibility(View.GONE);
+            whatIfCard.setVisibility(View.GONE);
+            tripsCard.setVisibility(View.GONE);
+            var loadingCard = new WorkbenchCardView(activity);
+            loadingCard.setVariant(WorkbenchCardView.VARIANT_SURFACE, theme);
+            var tv = new TextView(activity);
+            tv.setText("Loading Plan…");
+            tv.setTextColor(theme.muted());
+            loadingCard.addView(tv);
+            billsContainer.addView(loadingCard);
+            return root;
+        }
+
         long nowMs = System.currentTimeMillis();
         LocalDate today = LocalDate.now(zone);
-        var spending = SpendingLedger.build(messages, daily, adjustments, rules, null, null, true, zone, nowMs);
-        var snap = PaydayPlan.pace(daily, spending, today, zone, balances, null);
+        Prepared active = prepared != null
+            ? prepared
+            : prepare(messages, daily, adjustments, rules, balances, month, zone, nowMs);
+        var snap = active.pace();
 
         if (!snap.hasPayday()) {
             unsetBox.setVisibility(View.VISIBLE);
@@ -150,11 +246,7 @@ final class PlanScreenBinder {
 
         // Coming up bills/reminders
         addReminderBtn.setOnClickListener(v -> showAddReminderDialog(activity, today, cb));
-        var upcoming = new ArrayList<DueReminder>();
-        for (var b : DueReminder.all(messages, daily)) {
-            if (b.closed(daily) || b.at().toLocalDate().isBefore(today)) continue;
-            upcoming.add(b);
-        }
+        var upcoming = active.upcomingBills();
         if (upcoming.isEmpty()) {
             var emptyBillCard = new WorkbenchCardView(activity);
             emptyBillCard.setVariant(WorkbenchCardView.VARIANT_SURFACE, theme);
@@ -238,7 +330,7 @@ final class PlanScreenBinder {
         }
 
         // Monthly Limits card (Page 6 "Start with one" OR configured limit progress list)
-        bindMonthlyLimitsCard(activity, limitsCard, theme, month, spending.categoryTotals(month, zone), daily, cb);
+        bindMonthlyLimitsCard(activity, limitsCard, theme, month, active.monthCategorySpend(), daily, cb);
 
         whatIfCard.setOnClickListener(v -> cb.openSavingsWhatIf());
         tripsSub.setText("Tag & split shared trips");

@@ -7,6 +7,7 @@ import java.util.*;
 
 final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
     private static final Object LOCK = new Object();
+    private static final Object REVISION_LOCK = new Object();
     // Serializes Android SMS provider scans independently of store read/write lock.
     private static final Object SMS_SYNC_LOCK = new Object();
     private static volatile PhoneInboxScanner.Progress activeUiSyncProgress;
@@ -20,7 +21,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
 
     private static void ensureRevisionsLoaded(Context context) {
         if (revisionsLoaded) return;
-        synchronized (LOCK) {
+        synchronized (REVISION_LOCK) {
             if (revisionsLoaded) return;
             var prefs = context.getApplicationContext().getSharedPreferences("workbench_revisions", Context.MODE_PRIVATE);
             generation = prefs.getLong("generation", 0L);
@@ -233,7 +234,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
             FlowType ft = FlowType.fromStored(r.flowType, null);
             if (ft != null) map.put(r.payeeKey, new PayeeRule(r.payeeKey, ft, r.category, r.createdAt));
         }
-        cachedPayeeRules = map;
+        PAYEE_RULE_CACHE.replace(map);
         return map;
     }
 
@@ -252,7 +253,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
                 existingRoomRules.put(rule.payeeKey(), rule);
             }
         }
-        cachedPayeeRules = existingRoomRules;
+        PAYEE_RULE_CACHE.replace(existingRoomRules);
     }
 
     private static void addAllocationRows(List<WorkbenchDatabase.TransactionAllocationRow> out, SpendingLedger.ResolvedRow resolved) {
@@ -323,21 +324,18 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
     }
 
     Map<String, PayeeRule> allPayeeRules() {
-        var map = cachedPayeeRules;
-        if (map != null) {
-            return new LinkedHashMap<>(map);
-        }
+        var cachedCopy = PAYEE_RULE_CACHE.peekCopy();
+        if (cachedCopy != null) return cachedCopy;
         // Check before acquiring LOCK: import/index writes may hold it for seconds.
         if (android.os.Looper.getMainLooper() == android.os.Looper.myLooper()) return Collections.emptyMap();
         synchronized (LOCK) {
-            if (cachedPayeeRules != null) {
-                return new LinkedHashMap<>(cachedPayeeRules);
-            }
-            if (android.os.Looper.getMainLooper() == android.os.Looper.myLooper()) {
-                return Collections.emptyMap();
-            }
-            return loadPayeeRulesLocked();
+            var syncedCopy = PAYEE_RULE_CACHE.peekCopy();
+            return syncedCopy != null ? syncedCopy : new LinkedHashMap<>(loadPayeeRulesLocked());
         }
+    }
+
+    Map<String, PayeeRule> payeeRulesForUi(DailyLedger daily) {
+        return PAYEE_RULE_CACHE.peekCopyOrDaily(daily);
     }
 
     void savePayeeRule(PayeeRule rule) {
@@ -349,9 +347,8 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
             row.category = rule.category();
             row.createdAt = rule.createdAt();
             db.spending().upsertPayeeRule(row);
-            if (cachedPayeeRules != null) {
-                cachedPayeeRules.put(rule.payeeKey(), rule);
-            }
+            if (!PAYEE_RULE_CACHE.isReady()) loadPayeeRulesLocked();
+            else PAYEE_RULE_CACHE.upsert(rule);
         }
     }
 
@@ -360,9 +357,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         synchronized (LOCK) {
             String norm = PayeeRule.normalizeKey(payeeKey);
             db.spending().deletePayeeRule(norm);
-            if (cachedPayeeRules != null) {
-                cachedPayeeRules.remove(norm);
-            }
+            PAYEE_RULE_CACHE.remove(norm);
         }
     }
 
@@ -429,6 +424,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
 
     DailyLedger restoreDailyAndSync(DailyLedger previousDaily, List<PayeeRule> previousRules, java.time.ZoneId zone) throws Exception {
         synchronized (LOCK) {
+            var restoredRules = new LinkedHashMap<String, PayeeRule>();
             db.runInTransaction(() -> {
                 db.put("daily", previousDaily.encode());
                 db.put("summary/dirty", new byte[]{1});
@@ -442,10 +438,12 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
                         row.category = r.category();
                         row.createdAt = r.createdAt();
                         db.spending().upsertPayeeRule(row);
+                        restoredRules.put(r.payeeKey(), r);
                     }
                 }
                 return null;
             });
+            PAYEE_RULE_CACHE.replace(restoredRules);
             if (cached != null) cached = new WorkbenchData(cached.inbox(), cached.trips(), previousDaily);
             var full = cached != null ? cached : readLocked();
             rebuildParsedIndex(full.inbox().messages(), previousDaily, full.adjustments(), zone);
@@ -519,7 +517,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
     private static WorkbenchData cached;
     private static FinanceState cachedFinanceState;
     private static long cachedFinanceRevision = -1;
-    private static volatile Map<String, PayeeRule> cachedPayeeRules;
+    private static final PayeeRuleSnapshot PAYEE_RULE_CACHE = new PayeeRuleSnapshot();
     private static final int PAGE_CACHE_MAX = 12;
     private static final LinkedHashMap<String, List<Ledger.Message>> pageCache =
         new LinkedHashMap<>(16, 0.75f, true) {
@@ -539,7 +537,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
             cached = null;
             cachedFinanceState = null;
             cachedFinanceRevision = -1;
-            cachedPayeeRules = null;
+            PAYEE_RULE_CACHE.clear();
             pageCache.clear();
         }
     }
@@ -657,31 +655,48 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
 
     WeeklyAllowanceState weeklyAllowance(List<Ledger.Message> receipts, Ledger.Message incoming,
                                           java.time.ZoneId zone, long nowMs) throws Exception {
+        var today = java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate();
+        WorkbenchData data;
+        long capturedRev;
+        Map<String, PayeeRule> dbRules;
+        Map<String, SpendingLedger.WorkbenchStoreFlowOverride> persistedFlows;
+        Map<String, String> dict;
+        boolean autoEnabled;
+        Map<String, java.math.BigDecimal> precomputedTotals = null;
         synchronized (LOCK) {
             if (!db.parts().exists("sms-index")) readLocked();
             var journal = DailyLedger.decode(db.get("daily"));
-            var today = java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate();
+            capturedRev = revision();
             if (WeeklyAllowance.amount(journal).signum() <= 0)
-                return new WeeklyAllowanceState(WeeklyAllowance.from(journal, today, Collections.emptyMap()), revision(), List.of(), false);
-            var data = readFinanceState().data();
-            var pending = WeeklyAllowance.pending(data.inbox(), receipts, zone, nowMs);
-            if (incoming == null && pending.isEmpty()) {
+                return new WeeklyAllowanceState(WeeklyAllowance.from(journal, today, Collections.emptyMap()), capturedRev, List.of(), false);
+            data = readFinanceState().data();
+            capturedRev = revision();
+            dbRules = PAYEE_RULE_CACHE.peekCopy();
+            if (dbRules == null) dbRules = loadPayeeRulesLocked();
+            persistedFlows = loadPersistedUserFlowsLocked();
+            dict = dictionary();
+            autoEnabled = autoCategorizeEnabled();
+            var quickPending = WeeklyAllowance.pending(data.inbox(), receipts, zone, nowMs);
+            if (incoming == null && quickPending.isEmpty()) {
                 long first = WeeklyAllowance.start(today).atStartOfDay(zone).toInstant().toEpochMilli();
-                return new WeeklyAllowanceState(WeeklyAllowance.from(data.daily(), today,
-                    spendCategoryTotalsBetween(first, nowMs + 1)), revision(), pending, false);
+                precomputedTotals = spendCategoryTotalsBetween(first, nowMs + 1);
             }
-            var messages = new ArrayList<>(data.inbox().messages());
-            messages.addAll(pending);
-            var spending = SpendingLedger.build(messages, data.daily(), data.adjustments(), loadPayeeRulesLocked(),
-                loadPersistedUserFlowsLocked(), dictionary(), autoCategorizeEnabled(), zone, nowMs);
-            var snapshot = WeeklyAllowance.from(data.daily(), spending, zone, nowMs);
-            var row = incoming == null ? null : spending.rowFor(incoming.fingerprint());
-            long first = snapshot.start().atStartOfDay(zone).toInstant().toEpochMilli();
-            boolean included = row != null && row.countsAsSpend(nowMs) && incoming.date >= first && incoming.date <= nowMs
-                && WeeklyAllowance.included(data.daily(), row.categoryPaise().entrySet().stream().collect(
-                    java.util.stream.Collectors.toMap(Map.Entry::getKey, e -> CategorySplit.rupees(e.getValue())))).signum() > 0;
-            return new WeeklyAllowanceState(snapshot, revision(), pending, included);
         }
+        var pending = WeeklyAllowance.pending(data.inbox(), receipts, zone, nowMs);
+        if (precomputedTotals != null && pending.isEmpty()) {
+            return new WeeklyAllowanceState(WeeklyAllowance.from(data.daily(), today, precomputedTotals), capturedRev, pending, false);
+        }
+        var messages = new ArrayList<>(data.inbox().messages());
+        messages.addAll(pending);
+        var spending = SpendingLedger.build(messages, data.daily(), data.adjustments(), dbRules,
+            persistedFlows, dict, autoEnabled, zone, nowMs);
+        var snapshot = WeeklyAllowance.from(data.daily(), spending, zone, nowMs);
+        var row = incoming == null ? null : spending.rowFor(incoming.fingerprint());
+        long first = snapshot.start().atStartOfDay(zone).toInstant().toEpochMilli();
+        boolean included = row != null && row.countsAsSpend(nowMs) && incoming.date >= first && incoming.date <= nowMs
+            && WeeklyAllowance.included(data.daily(), row.categoryPaise().entrySet().stream().collect(
+                java.util.stream.Collectors.toMap(Map.Entry::getKey, e -> CategorySplit.rupees(e.getValue())))).signum() > 0;
+        return new WeeklyAllowanceState(snapshot, capturedRev, pending, included);
     }
 
     FinanceState readFinanceState() throws Exception {

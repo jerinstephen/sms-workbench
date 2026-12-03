@@ -35,7 +35,24 @@ final class ActivityScreenBinder {
     private static final DateTimeFormatter DAY_HEADER = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH);
     private static final DateTimeFormatter TIME_HM = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH);
 
+    record Prepared(SpendingLedger spending, ReviewBatch reviewBatch, long computedAt) {}
+
     private ActivityScreenBinder() {}
+
+    /** Computes Activity rows and pending review groups off the main thread. */
+    static Prepared prepare(
+            List<Ledger.Message> messages,
+            DailyLedger daily,
+            FinanceAdjustments adjustments,
+            Map<String, PayeeRule> rules,
+            ZoneId zone,
+            long nowMs
+    ) {
+        var effectiveRules = rules != null ? rules : PayeeRule.fromDaily(daily);
+        var spending = SpendingLedger.build(messages, daily, adjustments, effectiveRules, null, null, true, zone, nowMs);
+        var batch = new ReviewBatch(ParsedSmsIndex.filterFinancial(messages), daily, adjustments);
+        return new Prepared(spending, batch, nowMs);
+    }
 
     static View inflateAndBind(
             MainActivity activity,
@@ -54,6 +71,32 @@ final class ActivityScreenBinder {
             boolean oldestFirst,
             boolean selecting,
             Set<String> selectedFingerprints,
+            Callbacks cb
+    ) {
+        return inflateAndBind(
+            activity, container, theme, month, zone, archiveReady, messages, daily, adjustments, rules,
+            dailySearch, dailyMethod, dailyFlowFilter, oldestFirst, selecting, selectedFingerprints, null, cb
+        );
+    }
+
+    static View inflateAndBind(
+            MainActivity activity,
+            LinearLayout container,
+            ThemeTokens theme,
+            YearMonth month,
+            ZoneId zone,
+            boolean archiveReady,
+            List<Ledger.Message> messages,
+            DailyLedger daily,
+            FinanceAdjustments adjustments,
+            Map<String, PayeeRule> rules,
+            String dailySearch,
+            String dailyMethod,
+            String dailyFlowFilter,
+            boolean oldestFirst,
+            boolean selecting,
+            Set<String> selectedFingerprints,
+            Prepared prepared,
             Callbacks cb
     ) {
         View root = LayoutInflater.from(activity).inflate(R.layout.screen_activity, container, false);
@@ -79,7 +122,7 @@ final class ActivityScreenBinder {
         batchDot.setBackground(ThemeAttrs.rounded(activity, theme.accent(), 99, 0));
         batchChev.setColorFilter(theme.muted());
 
-        if (!archiveReady) {
+        if (!archiveReady || (!messages.isEmpty() && prepared == null)) {
             var load = new WorkbenchCardView(activity);
             load.setVariant(WorkbenchCardView.VARIANT_SURFACE, theme);
             var tv = new TextView(activity);
@@ -96,7 +139,8 @@ final class ActivityScreenBinder {
         long nowMs = System.currentTimeMillis();
         long monthStart = month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
         long monthEnd = month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
-        var spending = SpendingLedger.build(messages, daily, adjustments, rules, null, null, true, zone, nowMs);
+        Prepared active = prepared != null ? prepared : prepare(messages, daily, adjustments, rules, zone, nowMs);
+        var spending = active.spending();
 
         BigDecimal monthOut = BigDecimal.ZERO;
         int monthSpendCount = 0;
@@ -151,7 +195,7 @@ final class ActivityScreenBinder {
 
         // Batch label strip when uncategorized groups > 0
         if ("All".equals(dailyFlowFilter) || "Spending".equals(dailyFlowFilter)) {
-            var batch = new ReviewBatch(ParsedSmsIndex.filterFinancial(messages), daily, adjustments);
+            var batch = active.reviewBatch();
             if (!batch.pending.isEmpty()) {
                 int groupCount = batch.pending.size();
                 batchCard.setVisibility(View.VISIBLE);

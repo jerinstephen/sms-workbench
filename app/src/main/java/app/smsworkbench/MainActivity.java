@@ -215,6 +215,8 @@ public final class MainActivity extends GateActivity {
                         refreshHomeSummaryAsync(processStartMs);
                     }
                 });
+                store.allPayeeRules();
+                AlertHistory.hasUnread(this);
                 return;
             }
             android.util.Log.i("SmsWorkbenchPerf", String.format(Locale.ENGLISH,
@@ -222,6 +224,8 @@ public final class MainActivity extends GateActivity {
             runOnUiThread(() -> {
                 if (!isDestroyed()) refreshHomeSummaryAsync(processStartMs);
             });
+            store.allPayeeRules();
+            AlertHistory.hasUnread(this);
             } catch (Exception unavailable) {
                 runOnUiThread(() -> {
                     if (isDestroyed()) return;
@@ -659,7 +663,14 @@ public final class MainActivity extends GateActivity {
         screenTitle.setPadding(0, 0, 0, 0);
         if (android.os.Build.VERSION.SDK_INT >= 28) screenTitle.setAccessibilityHeading(true);
         if ("Plan".equals(page)) {
-            text(title, PlanScreenBinder.subtitleFor(daily, messages, adjustments, bankBalances, zone), 14, MUTED, false)
+            preparePlanInBackground();
+            String planSubtitle = planPrepared != null
+                    && planPreparedRevision == WorkbenchStore.revision()
+                    && planPreparedDemo == demo
+                    && month.equals(planPreparedMonth)
+                ? planPrepared.subtitle()
+                : PlanScreenBinder.quickSubtitle(daily, zone);
+            text(title, planSubtitle, 14, MUTED, false)
                 .setPadding(0, dp(2), 0, 0);
         }
 
@@ -778,8 +789,7 @@ public final class MainActivity extends GateActivity {
 
     private boolean hasUnresolvedNeedsYou() {
         if (todayPrepared != null && todayPrepared.needs() != null) return true;
-        for (var e : AlertHistory.read(this)) if (!e.read()) return true;
-        return false;
+        return AlertHistory.hasUnreadCached(this);
     }
 
     private void todayShellScreen() {
@@ -855,14 +865,20 @@ public final class MainActivity extends GateActivity {
         var rows = messages;
         var journal = daily;
         var adjusted = adjustments;
+        var activeStore = store;
         boolean full = archiveReady || demo;
         boolean preview = demo;
+        ZoneId z = zone;
         preparingToday = true;
         runBackground(() -> {
             try {
-                if (full) return TodayScreenBinder.prepare(rows, journal, adjusted, zone, System.currentTimeMillis());
-                var data = store.readFinanceState().data();
-                return TodayScreenBinder.prepare(data.inbox().messages(), data.daily(), data.adjustments(), zone, System.currentTimeMillis());
+                if (full) {
+                    var rules = activeStore != null && !preview ? activeStore.allPayeeRules() : PayeeRule.fromDaily(journal);
+                    return TodayScreenBinder.prepare(rows, journal, adjusted, rules, z, System.currentTimeMillis());
+                }
+                var data = activeStore.readFinanceState().data();
+                var rules = activeStore.allPayeeRules();
+                return TodayScreenBinder.prepare(data.inbox().messages(), data.daily(), data.adjustments(), rules, z, System.currentTimeMillis());
             } catch (Exception unavailable) { return null; }
         }, prepared -> {
             preparingToday = false;
@@ -873,6 +889,90 @@ public final class MainActivity extends GateActivity {
                 todayPreparedDemo = preview;
             }
             if ("Today".equals(page) || "Home".equals(page)) render();
+        });
+    }
+
+    private PlanScreenBinder.Prepared planPrepared;
+    private long planPreparedRevision = -1;
+    private YearMonth planPreparedMonth;
+    private boolean planPreparedDemo;
+    private boolean preparingPlan;
+    private long planPrepareFailedAt;
+
+    private void preparePlanInBackground() {
+        long now = System.currentTimeMillis();
+        long revision = WorkbenchStore.revision();
+        YearMonth targetMonth = month;
+        if (planPrepared != null && (planPreparedDemo != demo || !targetMonth.equals(planPreparedMonth))) {
+            planPrepared = null;
+        }
+        if (preparingPlan || (!archiveReady && !demo) || now - planPrepareFailedAt < 10_000) return;
+        if (planPrepared != null && planPreparedRevision == revision && now - planPrepared.computedAt() < 60_000
+                && Instant.ofEpochMilli(planPrepared.computedAt()).atZone(zone).toLocalDate().equals(LocalDate.now(zone))) {
+            return;
+        }
+        var rows = messages;
+        var journal = daily;
+        var adjusted = adjustments;
+        var balances = bankBalances;
+        var activeStore = store;
+        boolean preview = demo;
+        ZoneId z = zone;
+        preparingPlan = true;
+        runBackground(() -> {
+            try {
+                var rules = activeStore != null && !preview ? activeStore.allPayeeRules() : PayeeRule.fromDaily(journal);
+                return PlanScreenBinder.prepare(rows, journal, adjusted, rules, balances, targetMonth, z, System.currentTimeMillis());
+            } catch (Exception unavailable) { return null; }
+        }, prepared -> {
+            preparingPlan = false;
+            if (prepared == null) planPrepareFailedAt = System.currentTimeMillis();
+            else if (revision == WorkbenchStore.revision() && preview == demo && targetMonth.equals(month)) {
+                planPrepared = prepared;
+                planPreparedRevision = revision;
+                planPreparedMonth = targetMonth;
+                planPreparedDemo = preview;
+            }
+            if ("Plan".equals(page)) render();
+        });
+    }
+
+    private ActivityScreenBinder.Prepared activityPrepared;
+    private long activityPreparedRevision = -1;
+    private boolean activityPreparedDemo;
+    private boolean preparingActivity;
+    private long activityPrepareFailedAt;
+
+    private void prepareActivityInBackground() {
+        long now = System.currentTimeMillis();
+        long revision = WorkbenchStore.revision();
+        if (activityPrepared != null && activityPreparedDemo != demo) activityPrepared = null;
+        if (preparingActivity || (!archiveReady && !demo) || now - activityPrepareFailedAt < 10_000) return;
+        if (activityPrepared != null && activityPreparedRevision == revision && now - activityPrepared.computedAt() < 60_000
+                && Instant.ofEpochMilli(activityPrepared.computedAt()).atZone(zone).toLocalDate().equals(LocalDate.now(zone))) {
+            return;
+        }
+        var rows = messages;
+        var journal = daily;
+        var adjusted = adjustments;
+        var activeStore = store;
+        boolean preview = demo;
+        ZoneId z = zone;
+        preparingActivity = true;
+        runBackground(() -> {
+            try {
+                var rules = activeStore != null && !preview ? activeStore.allPayeeRules() : PayeeRule.fromDaily(journal);
+                return ActivityScreenBinder.prepare(rows, journal, adjusted, rules, z, System.currentTimeMillis());
+            } catch (Exception unavailable) { return null; }
+        }, prepared -> {
+            preparingActivity = false;
+            if (prepared == null) activityPrepareFailedAt = System.currentTimeMillis();
+            else if (revision == WorkbenchStore.revision() && preview == demo) {
+                activityPrepared = prepared;
+                activityPreparedRevision = revision;
+                activityPreparedDemo = preview;
+            }
+            if ("Activity".equals(page)) render();
         });
     }
     private boolean loadingWeeklyAllowance;
@@ -1002,9 +1102,24 @@ public final class MainActivity extends GateActivity {
     }
 
     private void planShellScreen() {
-        var rules = store != null && !demo ? store.allPayeeRules() : PayeeRule.fromDaily(daily);
+        preparePlanInBackground();
+        boolean readyPlan = planPrepared != null && planPreparedRevision == WorkbenchStore.revision()
+            && planPreparedDemo == demo && month.equals(planPreparedMonth);
+        var rules = store != null && !demo ? store.payeeRulesForUi(daily) : PayeeRule.fromDaily(daily);
+        PlanScreenBinder.Prepared prepared;
+        boolean effectiveArchiveReady;
+        if (readyPlan) {
+            prepared = planPrepared;
+            effectiveArchiveReady = archiveReady || demo;
+        } else if ((archiveReady || demo) && messages.isEmpty()) {
+            prepared = PlanScreenBinder.prepare(messages, daily, adjustments, rules, bankBalances, month, zone, System.currentTimeMillis());
+            effectiveArchiveReady = true;
+        } else {
+            prepared = null;
+            effectiveArchiveReady = false;
+        }
         View view = PlanScreenBinder.inflateAndBind(
-            this, content, theme, month, zone, archiveReady, messages, daily, adjustments, rules, bankBalances,
+            this, content, theme, month, zone, effectiveArchiveReady, messages, daily, adjustments, rules, bankBalances, prepared,
             new PlanScreenBinder.Callbacks() {
                 @Override public void openSetPace() { paydayPlan(); }
                 @Override public void openReminderOptions(DueReminder bill) {
@@ -1945,10 +2060,25 @@ public final class MainActivity extends GateActivity {
     }
 
     private void activityScreen() {
-        var rules = store != null && !demo ? store.allPayeeRules() : PayeeRule.fromDaily(daily);
+        prepareActivityInBackground();
+        boolean readyActivity = activityPrepared != null && activityPreparedRevision == WorkbenchStore.revision()
+            && activityPreparedDemo == demo;
+        var rules = store != null && !demo ? store.payeeRulesForUi(daily) : PayeeRule.fromDaily(daily);
+        ActivityScreenBinder.Prepared prepared;
+        boolean effectiveArchiveReady;
+        if (readyActivity) {
+            prepared = activityPrepared;
+            effectiveArchiveReady = archiveReady || demo;
+        } else if ((archiveReady || demo) && messages.isEmpty()) {
+            prepared = ActivityScreenBinder.prepare(messages, daily, adjustments, rules, zone, System.currentTimeMillis());
+            effectiveArchiveReady = true;
+        } else {
+            prepared = null;
+            effectiveArchiveReady = false;
+        }
         View view = ActivityScreenBinder.inflateAndBind(
-            this, content, theme, month, zone, archiveReady, messages, daily, adjustments, rules,
-            dailySearch, dailyMethod, dailyFlowFilter, oldestFirst, dailySelecting, dailySelected,
+            this, content, theme, month, zone, effectiveArchiveReady, messages, daily, adjustments, rules,
+            dailySearch, dailyMethod, dailyFlowFilter, oldestFirst, dailySelecting, dailySelected, prepared,
             new ActivityScreenBinder.Callbacks() {
                 @Override public void onMonthSelected(YearMonth selected) { month = selected; dailyRows = 25; render(); }
                 @Override public void onFlowFilterChanged(String f) { dailyFlowFilter = f; dailyRows = 25; render(); }
@@ -3055,7 +3185,7 @@ public final class MainActivity extends GateActivity {
         screen.menu(anchor -> transactionActions(screen, anchor, message));
         var body = screen.body();
         screen.scroll().addView(body);
-        var rules = store != null && !demo ? store.allPayeeRules() : PayeeRule.fromDaily(daily);
+        var rules = store != null && !demo ? store.payeeRulesForUi(daily) : PayeeRule.fromDaily(daily);
         BigDecimal amt = displayedAmount == null ? transaction.amount : displayedAmount;
         View sheetView = PaymentSheetBinder.inflateAndBind(
             this, body, screen.theme, message, transaction, amt, messages, daily, adjustments, rules, zone,
@@ -3093,8 +3223,9 @@ public final class MainActivity extends GateActivity {
                         DailyLedger testAdded = daily.addCategory(newCategoryName);
                         String createdName = Trip.cleanName(newCategoryName);
                         final DailyLedger prevDaily = daily;
-                        final List<PayeeRule> prevRules = store != null && !demo ? new ArrayList<>(store.allPayeeRules().values()) : Collections.emptyList();
+                        final List<PayeeRule> prevRules = new ArrayList<>();
                         run(() -> {
+                            if (store != null && !demo) prevRules.addAll(store.allPayeeRules().values());
                             DailyLedger next = prevDaily.addCategory(createdName)
                                 .with("category:" + message.fingerprint(), createdName)
                                 .with("flow:" + message.fingerprint(), FlowType.SPEND.name())
@@ -3130,8 +3261,9 @@ public final class MainActivity extends GateActivity {
                 }
                 @Override public void onSaveNoteAndTag(String note, String tripTag) {
                     final DailyLedger prevDaily = daily;
-                    final List<PayeeRule> prevRules = store != null && !demo ? new ArrayList<>(store.allPayeeRules().values()) : Collections.emptyList();
+                    final List<PayeeRule> prevRules = new ArrayList<>();
                     run(() -> {
+                        if (store != null && !demo) prevRules.addAll(store.allPayeeRules().values());
                         DailyLedger updated;
                         if (demo || store == null) {
                             updated = prevDaily.with("note:" + message.fingerprint(), note)
@@ -3228,8 +3360,9 @@ public final class MainActivity extends GateActivity {
             PayeeRule rule, String explicitCategory, String undoLabel, Runnable afterApply) {
         if (targets == null || targets.isEmpty() || busy) return;
         final DailyLedger prevDaily = daily;
-        final List<PayeeRule> prevRules = store != null && !demo ? new ArrayList<>(store.allPayeeRules().values()) : Collections.emptyList();
+        final List<PayeeRule> prevRules = new ArrayList<>();
         run(() -> {
+            if (store != null && !demo) prevRules.addAll(store.allPayeeRules().values());
             DailyLedger updatedDaily;
             if (demo || store == null) {
                 DailyLedger d = prevDaily;
@@ -5465,6 +5598,8 @@ public final class MainActivity extends GateActivity {
                 setInbox(result.inbox());
             } else if (result.summary() != null) {
                 todayPreparedRevision = -1;
+                planPreparedRevision = -1;
+                activityPreparedRevision = -1;
                 applyHomeSummary(result.summary());
             } else {
                 daily = result.journal();
@@ -5472,9 +5607,12 @@ public final class MainActivity extends GateActivity {
                 changedKeys.addAll(daily.keys());
                 boolean onlyLimits = changedKeys.stream().allMatch(key -> key.startsWith("plan:weekly:")
                     || key.startsWith("budget:") || previousJournal.get(key).equals(daily.get(key)));
+                planPreparedRevision = -1;
+                activityPreparedRevision = -1;
                 if (onlyLimits && todayPrepared != null) {
                     todayPrepared = new TodayScreenBinder.Prepared(todayPrepared.messages(), daily, todayPrepared.adjustments(),
-                        todayPrepared.spending(), todayPrepared.pace(), todayPrepared.needs(), todayPrepared.computedAt());
+                        todayPrepared.spending(), todayPrepared.pace(), todayPrepared.needs(),
+                        todayPrepared.nextBill(), todayPrepared.nextBillReady(), todayPrepared.computedAt());
                     todayPreparedRevision = WorkbenchStore.revision();
                 } else todayPreparedRevision = -1;
             }
@@ -5570,6 +5708,8 @@ public final class MainActivity extends GateActivity {
 
     private void setInbox(InboxData data) {
         todayPreparedRevision = -1;
+        planPreparedRevision = -1;
+        activityPreparedRevision = -1;
         appliedInboxRevision = WorkbenchStore.inboxRevision();
         messages = data.items;
         deletedMessages = data.deleted;

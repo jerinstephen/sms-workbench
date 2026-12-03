@@ -45,18 +45,40 @@ final class TodayScreenBinder {
 
     record Prepared(List<Ledger.Message> messages, DailyLedger daily, FinanceAdjustments adjustments,
                     SpendingLedger spending, PaydayPlan.PaceSnapshot pace, NeedsYouResolver.PendingItem needs,
-                    long computedAt) {}
+                    DueReminder nextBill, boolean nextBillReady, long computedAt) {
+        Prepared(List<Ledger.Message> messages, DailyLedger daily, FinanceAdjustments adjustments,
+                 SpendingLedger spending, PaydayPlan.PaceSnapshot pace, NeedsYouResolver.PendingItem needs,
+                 long computedAt) {
+            this(messages, daily, adjustments, spending, pace, needs, null, false, computedAt);
+        }
+    }
 
     /** Compute once on the worker; binding or refreshing progress must never rescan the inbox. */
     static Prepared prepare(List<Ledger.Message> messages, DailyLedger daily, FinanceAdjustments adjustments,
                             ZoneId zone, long nowMs) {
+        return prepare(messages, daily, adjustments, PayeeRule.fromDaily(daily), zone, nowMs);
+    }
+
+    static Prepared prepare(List<Ledger.Message> messages, DailyLedger daily, FinanceAdjustments adjustments,
+                            Map<String, PayeeRule> payeeRules, ZoneId zone, long nowMs) {
         var rows = ParsedSmsIndex.filterFinancial(messages);
         var today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate();
-        var rules = PayeeRule.fromDaily(daily);
+        var rules = payeeRules != null ? payeeRules : PayeeRule.fromDaily(daily);
         var spending = SpendingLedger.build(rows, daily, adjustments, rules, null, null, true, zone, nowMs);
         var pace = PaydayPlan.pace(daily, spending, today, zone, BankBalances.history(rows, zone, daily), null);
         var needs = NeedsYouResolver.resolveForApp(rows, daily, spending, pace, today, zone, nowMs);
-        return new Prepared(rows, daily, adjustments, spending, pace, needs, nowMs);
+        var nextBill = pickNextBill(rows, daily, today);
+        return new Prepared(rows, daily, adjustments, spending, pace, needs, nextBill, true, nowMs);
+    }
+
+    private static DueReminder pickNextBill(List<Ledger.Message> messages, DailyLedger daily, LocalDate today) {
+        DueReminder bestBill = null;
+        for (var b : DueReminder.all(messages, daily)) {
+            if (b.closed(daily) || b.paise() <= 0) continue;
+            if (b.at().toLocalDate().isBefore(today)) continue;
+            if (bestBill == null || b.at().isBefore(bestBill.at())) bestBill = b;
+        }
+        return bestBill;
     }
 
     static boolean hasNeedsYou(
@@ -341,7 +363,7 @@ final class TodayScreenBinder {
         }
 
         // Next upcoming bill row (opens Plan)
-        bindNextBillRow(billCard, billTitle, billSubtitle, messages, cardAccounts, daily, homeActions, todayDate, zone, cb);
+        bindNextBillRow(billCard, billTitle, billSubtitle, messages, cardAccounts, daily, homeActions, prepared, todayDate, zone, cb);
         return root;
     }
 
@@ -435,16 +457,14 @@ final class TodayScreenBinder {
             List<CardAccounts.Account> cardAccounts,
             DailyLedger daily,
             HomeActionSummary homeActions,
+            Prepared prepared,
             LocalDate today,
             ZoneId zone,
             Callbacks cb
     ) {
-        DueReminder bestBill = null;
-        for (var b : DueReminder.all(messages, daily)) {
-            if (b.closed(daily) || b.paise() <= 0) continue;
-            if (b.at().toLocalDate().isBefore(today)) continue;
-            if (bestBill == null || b.at().isBefore(bestBill.at())) bestBill = b;
-        }
+        DueReminder bestBill = prepared != null && prepared.nextBillReady()
+            ? prepared.nextBill()
+            : pickNextBill(messages, daily, today);
         if (bestBill != null) {
             card.setVisibility(View.VISIBLE);
             boolean reserved = daily != null && daily.on("reserve", bestBill.id());
