@@ -12,3 +12,4 @@ build/
 .env.*
 __pycache__/
 *.py[cod]
+checks/out/all_checks/

@@ -1,0 +1,132 @@
+package app.smsworkbench;
+
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+
+/**
+ * Pure-JVM regression tests for lock-free UI snapshots and concurrent PayeeRuleSnapshot reads/writes.
+ */
+public final class MainThreadSafetyCheck {
+    public static void main(String[] args) throws Exception {
+        testColdFallbackAndCopyIsolation();
+        testConcurrentReadersDuringWritesNeverFail();
+        System.out.println("MainThreadSafetyCheck: ALL PASSED");
+    }
+
+    private static void testColdFallbackAndCopyIsolation() {
+        var snap = new PayeeRuleSnapshot();
+        assert !snap.isReady() : "New snapshot should not be ready";
+        assert snap.peekCopy() == null : "Cold snapshot must return null copy";
+
+        DailyLedger daily = PayeeRule.writeToDaily(
+            DailyLedger.EMPTY,
+            new PayeeRule("swiggy", FlowType.SPEND, "Food", 1_000L)
+        );
+        Map<String, PayeeRule> coldUi = snap.peekCopyOrDaily(daily);
+        assert coldUi.size() == 1 && "Food".equals(coldUi.get("swiggy").category())
+            : "Cold UI read should fall back to DailyLedger";
+        coldUi.clear();
+        assert snap.peekCopyOrDaily(daily).size() == 1 : "Mutating UI fallback map must not affect DailyLedger";
+
+        snap.replace(Map.of("uber", new PayeeRule("uber", FlowType.SPEND, "Transport", 2_000L)));
+        assert snap.isReady() : "Snapshot should be ready after replace";
+        Map<String, PayeeRule> warmCopy = snap.peekCopy();
+        assert warmCopy != null && warmCopy.size() == 1 : "Warm snapshot should contain replaced entries";
+        warmCopy.remove("uber");
+        assert snap.peekCopy().containsKey("uber") : "Mutating returned copy must not alter snapshot";
+        assert snap.peekCopyOrDaily(daily).containsKey("uber") : "Warm snapshot must supersede cold daily fallback";
+
+        snap.upsert(new PayeeRule("netflix", FlowType.SPEND, "Subscriptions", 3_000L));
+        snap.remove("uber");
+        Map<String, PayeeRule> updated = snap.peekCopy();
+        assert updated != null && updated.size() == 1 && updated.containsKey("netflix")
+            : "Upsert and remove should update immutable snapshot";
+
+        snap.clear();
+        assert !snap.isReady() && snap.peekCopy() == null : "Clear must reset snapshot readiness";
+    }
+
+    private static void testConcurrentReadersDuringWritesNeverFail() throws Exception {
+        var snap = new PayeeRuleSnapshot();
+        var initial = new LinkedHashMap<String, PayeeRule>();
+        for (int i = 0; i < 30; i++) {
+            String key = "merchant-" + i;
+            initial.put(key, new PayeeRule(key, FlowType.SPEND, "Food", 10_000L + i));
+        }
+        snap.replace(initial);
+
+        var start = new CountDownLatch(1);
+        var doneWriting = new AtomicBoolean(false);
+        var failure = new AtomicReference<Throwable>();
+        var readers = new ArrayList<Thread>();
+
+        for (int r = 0; r < 4; r++) {
+            Thread reader = new Thread(() -> {
+                try {
+                    start.await();
+                    while (!doneWriting.get()) {
+                        Map<String, PayeeRule> copy = snap.peekCopyOrDaily(DailyLedger.EMPTY);
+                        for (var entry : copy.entrySet()) {
+                            if (entry.getKey() == null || entry.getValue() == null) {
+                                throw new AssertionError("Null key/value observed during concurrent iteration");
+                            }
+                        }
+                        Map<String, PayeeRule> peek = snap.peekCopy();
+                        if (peek != null) {
+                            peek.size();
+                        }
+                    }
+                } catch (Throwable t) {
+                    failure.compareAndSet(null, t);
+                }
+            }, "snapshot-reader-" + r);
+            readers.add(reader);
+            reader.start();
+        }
+
+        Thread writer = new Thread(() -> {
+            try {
+                start.await();
+                for (int step = 0; step < 1_500; step++) {
+                    String k = "merchant-" + (step % 40);
+                    if (step % 17 == 0) {
+                        snap.remove(k);
+                    } else if (step % 97 == 0) {
+                        var batch = new LinkedHashMap<String, PayeeRule>();
+                        for (int i = 0; i < 20; i++) {
+                            batch.put("batch-" + i, new PayeeRule("batch-" + i, FlowType.TRANSFER, "", step));
+                        }
+                        snap.replace(batch);
+                    } else {
+                        snap.upsert(new PayeeRule(k, FlowType.SPEND, "Dining", step));
+                    }
+                }
+                snap.replace(Map.of(
+                    "final-a", new PayeeRule("final-a", FlowType.SPEND, "Bills", 99L),
+                    "final-b", new PayeeRule("final-b", FlowType.EXCLUDED, "", 100L)
+                ));
+            } catch (Throwable t) {
+                failure.compareAndSet(null, t);
+            } finally {
+                doneWriting.set(true);
+            }
+        }, "snapshot-writer");
+        writer.start();
+
+        start.countDown();
+        writer.join(10_000);
+        for (var reader : readers) {
+            reader.join(10_000);
+        }
+
+        if (failure.get() != null) {
+            throw new AssertionError("Concurrent reader/writer failed", failure.get());
+        }
+        Map<String, PayeeRule> finalMap = snap.peekCopy();
+        assert finalMap != null && finalMap.size() == 2
+            && finalMap.containsKey("final-a") && finalMap.containsKey("final-b")
+            : "Final snapshot state mismatched after concurrent workload";
+    }
+}
