@@ -142,6 +142,14 @@ public final class HomeSummaryCheck {
         assert usage.getOrDefault("Groceries", 0) >= 1 : "categoryUsage should include Groceries";
         assert batch.groups(daily, adj) != null;
 
+        var actionSummary = new HomeActionSummary(17, 8, java.util.List.of(
+            new HomeActionSummary.Commitment("Fictional EMI", 125099, java.time.LocalDate.of(2026, 12, 6))));
+        var actionRoundTrip = HomeActionSummary.decode(actionSummary.encode());
+        assert actionRoundTrip.equals(actionSummary) : "Action summary preserves exact paise, count, date, and revision";
+        byte[] damagedActions = actionSummary.encode(); damagedActions[3] = 99;
+        try { HomeActionSummary.decode(damagedActions); throw new AssertionError("Invalid action schema accepted"); }
+        catch (java.io.IOException expected) { }
+
         System.out.println("HomeSummaryCheck passed: exact paise parity, category invalidation, corruption detection, and merchant cache parity.");
     }
 }

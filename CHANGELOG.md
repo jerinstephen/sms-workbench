@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased — performance and UX stabilization
+
+- Removed the blocking startup inbox dialog. Home reads saved financial and action summaries, including upcoming commitments and review counts; financial refresh runs independently of full inbox hydration.
+- Committed incremental SMS checkpoints with imported rows in SQLite, retained legacy checkpoint compatibility, added interruption handling, and avoided duplicate scheduled syncs.
+- Replaced full-archive sorting fallbacks with indexed SQLite pages; added the non-destructive Room 6 → 7 composite-index migration.
+- Updated only affected monthly totals/analytics, retained last saved figures on failure, and made summary invalidation durable across interruption.
+- Displayed OTPs when unlocked with an opt-out, always hid OTP notifications on the lock screen, and retained authenticated, expiring one-tap copy.
+- Unified financial notification cards and accessible fallbacks for debits, income, refunds, bills, transfers, and card repayments. Added payday-plan, card-balance, commitment, and confirmed refund-match actions.
+- Added an optional low-balance threshold and coalesced widget refreshes using financial data; extracted projection, home, and refund responsibilities from MainActivity.
+- Added Android storage/notification regression checks, summary action codec checks, SQLite query-plan tests, and 1k/10k/100k benchmark fixtures.
+
 ## 0.29.34
 
 - Fixed credit card bill payment handling so bank-side CC payment SMS reduce the main bank account's estimated balance, update `Paid Since Statement` and `Estimated Bill Remaining` even without manual cycle configuration, and show `Opening Balance`, `Payment Received`, `Recent` spending, and `Closing Balance` in Card Activity.

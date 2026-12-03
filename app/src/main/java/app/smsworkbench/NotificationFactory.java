@@ -14,7 +14,7 @@ import java.util.regex.Pattern;
 final class NotificationFactory {
     record UpiDebit(String header,String payee,BigDecimal amount,String balance,String reference) {}
     record CardSpend(String header,String merchant,BigDecimal amount,String outstanding,String reference,String category) {}
-    record Otp(String header,String context,long expiry) {}
+    record Otp(String header,String context,String code,long expiry) {}
     static final String GROUP="money";
     private static String match(String regex,String body) {
         var m=Pattern.compile(regex,Pattern.CASE_INSENSITIVE).matcher(body);
@@ -32,16 +32,16 @@ final class NotificationFactory {
         boolean compare = prefs.level() > 0 && prefs.feature("comparison",true);
         if (!prefs.feature("totals",true) && !compare) return Awareness.Summary.EMPTY;
         try {
-            var data = new WorkbenchStore(c).read();
-            var zone = java.time.ZoneId.systemDefault();
+            var saved = new WorkbenchStore(c).readHomeSummary();
             String comparison = "";
-            if (compare) {
-                var rows = data.inbox().messages();
-                var plan = PaydayPlan.today(data.daily(),rows,data.adjustments(),java.time.LocalDate.now(zone),zone,BankBalances.history(rows,zone,data.daily()));
-                comparison = Awareness.comparison(sms.transaction().amount,plan.invitation().isEmpty() ? plan.dayBudget() : BigDecimal.ZERO,
-                    PaydayPlan.amount(data.daily().get("payday:income")));
+            var zone = java.time.ZoneId.systemDefault();
+            if (compare && saved != null && saved.planDate().equals(java.time.LocalDate.now(zone))) {
+                var plan = saved.plan();
+                comparison = Awareness.comparison(sms.transaction().amount, plan.invitation().isEmpty() ? plan.dayBudget() : BigDecimal.ZERO,
+                    PaydayPlan.amount(saved.daily().get("payday:income")));
             }
-            return new Awareness.Summary(prefs.feature("totals",true) ? LiveDebitTotals.line(c,data,sms,zone) : "", comparison);
+            var data = WorkbenchStore.peekCached();
+            return new Awareness.Summary(prefs.feature("totals", true) && data != null ? LiveDebitTotals.line(c, data, sms, zone) : "", comparison);
         } catch (Exception unavailable) {
             return Awareness.Summary.EMPTY;
         }
@@ -52,6 +52,10 @@ final class NotificationFactory {
         String merchant=CategoryReview.merchant(sms);
         String ref=match("\\b(?:ref(?:erence)?(?:\\s*(?:no|id))?|utr|rrn)[. :#-]*([a-z0-9-]{6,32})\\b",sms.body);
         String suffix=TransactionParties.cardSuffix(sms.body);
+        boolean expense = tx.kind == FinanceSms.Kind.EXPENSE;
+        boolean repayment = FinanceSms.cardPayment(sms.body);
+        boolean incoming = tx.kind == FinanceSms.Kind.CREDIT || tx.kind == FinanceSms.Kind.REFUND;
+        String amountText = (expense ? "−" : incoming ? "+" : "") + money(tx.amount);
         String header,party,metric,category=Ledger.category(sms);
         if(card) {
             var d=new CardSpend(bank+" Card"+(suffix.isEmpty()?"":" ••"+suffix),merchant,tx.amount,currency(match("outstanding(?: balance| amount)?[. :]*"+AMOUNT,sms.body)),ref,Ledger.category(sms));
@@ -60,17 +64,32 @@ final class NotificationFactory {
             var d=new UpiDebit(bank+(FinanceSms.isUpi(sms.body)?" · UPI":" · Debit"),merchant,tx.amount,currency(match("(?:avail(?:able)?|avl|closing)\\.?\\s*(?:a/c\\s*)?bal(?:ance)?[. :]*"+AMOUNT,sms.body)),ref);
             header=d.header();party=d.payee().isEmpty()?"": "Sent to "+d.payee();metric=d.balance();
         }
-        var open=activity(c,sms,"details");
-        var b=base(c,false,header,"−"+money(tx.amount)).setContentIntent(open).setWhen(sms.date).setShowWhen(true);
+        if (!expense) {
+            var details = new AlertDetails(tx, sms.body, sms.sender);
+            header = details.heading;
+            party = repayment ? "Credit card payment received" : tx.kind.label
+                + (details.compact.equals(tx.kind.label) ? "" : " · " + details.compact);
+            category = repayment ? "Payment recorded · Excluded from purchase spending" : tx.kind.label;
+            var available = card ? CardAccounts.availableLimit(sms.body) : null;
+            if (card) metric = available == null ? "" : money(available);
+        }
+        boolean salary = tx.kind == FinanceSms.Kind.CREDIT && "Salary".equals(MonthAnalytics.source(sms.body));
+        boolean commitment = tx.kind == FinanceSms.Kind.BILL || "Loans & EMIs".equals(category);
+        String quickLabel = salary ? "Update payday plan" : repayment ? "Review card balance"
+            : tx.kind == FinanceSms.Kind.REFUND ? "Match refund" : commitment ? "Review commitment" : "Details";
+        String quickAction = salary ? "payday" : repayment ? "accounts" : tx.kind == FinanceSms.Kind.REFUND ? "refund" : commitment ? "commitments" : "details";
+        var open=activity(c,sms,quickAction);
+        var b=base(c,false,header,amountText).setContentIntent(open).setWhen(sms.date).setShowWhen(true);
         var extras=new android.os.Bundle(); extras.putString("workbench_fingerprint",sms.fingerprint()); b.addExtras(extras);
         var theme=new ThemePreferences(c).resolve(c);
         b.setColor(theme.accent());
         if (!customCards(c)) {
-            String detail = String.join("\n",java.util.Arrays.asList(party,summary.total(),summary.comparison())).trim();
-            return b.setContentTitle("−"+money(tx.amount)+" · "+header).setContentText(summary.total().isEmpty()?party:summary.total())
-                .setStyle(new Notification.BigTextStyle().bigText(detail))
-                .addAction(new Notification.Action.Builder(null,"Categorize",activity(c,sms,"category")).build())
-                .build();
+            String detail = String.join("\n",java.util.Arrays.asList(party,category,metric,summary.total(),summary.comparison())).trim();
+            b.setContentTitle(amountText+" · "+header).setContentText(summary.total().isEmpty()?party:summary.total())
+                .setStyle(new Notification.BigTextStyle().bigText(detail));
+            if (expense) b.addAction(new Notification.Action.Builder(null,"Change category",activity(c,sms,"category")).build());
+            if (!ref.isEmpty()) b.addAction(new Notification.Action.Builder(null,"Copy ref",copy(c,"reference",ref,sms.fingerprint())).build());
+            return b.addAction(new Notification.Action.Builder(null,quickLabel,open).build()).build();
         }
         for(boolean big:new boolean[]{false,true}) {
             var v=new RemoteViews(c.getPackageName(), card?(big?R.layout.notif_card_expanded:R.layout.notif_card):(big?R.layout.notif_upi_expanded:R.layout.notif_upi));
@@ -80,7 +99,8 @@ final class NotificationFactory {
             v.setTextViewText(R.id.notif_total,contextLine);
             v.setViewVisibility(R.id.notif_total,contextLine.isEmpty()?View.GONE:View.VISIBLE);
             v.setTextViewText(R.id.notif_header,header);
-            v.setTextViewText(R.id.notif_amount,"−"+money(tx.amount));
+            v.setTextViewText(R.id.notif_amount,amountText);
+            v.setTextViewText(R.id.notif_metric_label, !expense && card ? "Available credit" : card ? "Outstanding" : "Available balance");
             v.setTextViewText(R.id.notif_metric,metric);v.setViewVisibility(R.id.notif_side,metric.isEmpty()?View.GONE:View.VISIBLE);
             if(big){
                 v.setTextViewText(R.id.notif_party,party);
@@ -88,17 +108,20 @@ final class NotificationFactory {
                 v.setTextViewText(R.id.notif_details,"From  " + header + "\nTime  " + java.time.format.DateTimeFormatter.ofPattern("h:mm a",Locale.ENGLISH)
                     .format(java.time.Instant.ofEpochMilli(sms.date).atZone(java.time.ZoneId.systemDefault()))
                     + (ref.isEmpty()?"":"   ·   Ref ends " + ref.substring(Math.max(0,ref.length()-4)))
-                    + (metric.isEmpty()?"":"\n" + (card?"Outstanding  ":"Balance  ") + metric + " · bank reported"));
+                    + (metric.isEmpty()?"":"\n" + (card ? (expense ? "Outstanding  " : "Available credit  ") : "Balance  ") + metric + " · bank reported"));
                 String[] suggestions = {"Payments", "Household", "Other"};
                 int[] suggestionIds = {R.id.notif_suggest_one, R.id.notif_suggest_two, R.id.notif_suggest_three};
                 for(int i=0;i<suggestionIds.length;i++) {
+                    v.setViewVisibility(suggestionIds[i], expense ? View.VISIBLE : View.GONE);
                     v.setTextViewText(suggestionIds[i],suggestions[i]);
                     var intent = new Intent(c,MainActivity.class).setAction(FinanceAlerts.OPEN_SPENDING)
                         .setData(Uri.parse("workbench://notice/category/" + sms.fingerprint()).buildUpon().appendQueryParameter("category",suggestions[i]).build())
                         .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
                     v.setOnClickPendingIntent(suggestionIds[i],PendingIntent.getActivity(c,0,intent,PendingIntent.FLAG_IMMUTABLE));
                 }
+                v.setViewVisibility(R.id.notif_edit, expense ? View.VISIBLE : View.GONE);
                 v.setOnClickPendingIntent(R.id.notif_edit,activity(c,sms,"category"));
+                v.setTextViewText(R.id.notif_open,quickLabel);
                 v.setOnClickPendingIntent(R.id.notif_open,open);
                 v.setViewVisibility(R.id.notif_copy,ref.isEmpty()?View.GONE:View.VISIBLE);
                 if(!ref.isEmpty())v.setOnClickPendingIntent(R.id.notif_copy,copy(c,"reference",ref,sms.fingerprint()));
@@ -118,16 +141,16 @@ final class NotificationFactory {
     }
     static Notification otp(Context c,Otp d,PendingIntent copy) {
         long left=Math.max(1,d.expiry()-System.currentTimeMillis());
-        boolean locked=c.getSystemService(KeyguardManager.class).isKeyguardLocked() || GateActivity.pinEnabled(c);
+        boolean locked=GateActivity.pinEnabled(c) || !new NotificationPreferences(c).feature("otp_visible", true);
         var b=base(c,true,d.header(),"OTP received").setContentIntent(copy).setWhen(d.expiry()).setShowWhen(true)
             .setUsesChronometer(true).setChronometerCountDown(true).setTimeoutAfter(left + 2000);
-        if (!customCards(c)) return b.setStyle(null).setContentTitle(d.header()).setContentText(locked?"Unlock to copy":"Code ready")
+        if (!customCards(c)) return b.setStyle(null).setContentTitle(d.header()).setContentText(locked?"Unlock to copy":d.code())
             .addAction(new Notification.Action.Builder(null,locked?"Unlock to copy":"Copy code",copy).build()).build();
         for(boolean big:new boolean[]{false,true}){
             var v=new RemoteViews(c.getPackageName(),big?R.layout.notif_otp_expanded:R.layout.notif_otp);
             v.setTextViewText(R.id.notif_header,d.header());
             style(v,new ThemePreferences(c).resolve(c),true,big);
-            v.setTextViewText(R.id.notif_amount,locked?"••• •••":"Code ready");
+            v.setTextViewText(R.id.notif_amount,locked?"••• •••":d.code());
             v.setTextViewText(R.id.notif_copy,locked?"Unlock to copy":"Copy code");
             v.setOnClickPendingIntent(R.id.notif_copy,copy);
             v.setTextViewText(R.id.notif_metric,String.format(Locale.ROOT,"%d:%02d",(left+999)/60000,((left+999)/1000)%60));
@@ -200,6 +223,7 @@ final class NotificationFactory {
     }
     static void privacy(Context c,Notification.Builder builder,String label,boolean otp) {
         String mode=new NotificationPreferences(c).privacy();
+        if (otp) mode="all";
         if (GateActivity.pinEnabled(c) && "show".equals(mode)) mode="amounts";
         builder.setPublicVersion(null);
         builder.setVisibility("all".equals(mode)?Notification.VISIBILITY_SECRET:otp || !"show".equals(mode)?Notification.VISIBILITY_PRIVATE:Notification.VISIBILITY_PUBLIC);

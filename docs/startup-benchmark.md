@@ -87,3 +87,7 @@ Tested on `sdk_gphone64_x86_64` (Pixel 7a AVD, Android 17) using an `apksigner`-
 - `CategoryExpensesPanel` open (2,908 matching entries from 50k inbox, off-thread + SQLite pre-indexed `merchant_display`): **37 ms** (`category_panel_load_ms=37`).
 - Single-transaction category edit inside `CategoryExpensesPanel`: incremental single-row removal/update without full `MainActivity.render()` or full-inbox re-scan (`2,908` -> `2,907` entries, exact to the paise).
 - `BulkReview` cold open from Home (including initial full 50k `store.read()` + `InboxData` + `ReviewBatch` + `groups` + `categoryUsage`, all off-thread): **13,182 ms** (`bulk_review_prepare_ms=13182`, `groups=3`, `pending=17500`, zero UI-thread blocking).
+
+## Performance and UX review follow-up
+
+See [performance and UX stabilization](performance-ux-review.md) for the 1k/10k/100k measurements, revised synthetic summary fixtures, regression checks, and target misses. Earlier measurements above describe their respective builds and should not be treated as current-device guarantees.

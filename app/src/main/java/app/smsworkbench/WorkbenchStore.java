@@ -183,13 +183,14 @@ final class WorkbenchStore {
                 if (!batch.isEmpty()) db.parts().saveTransactions(batch);
                 return null;
             });
+            pageCache.clear();
         }
         return messages.size();
     }
 
     List<Ledger.Message> financialMessages(List<Ledger.Message> allMessages, DailyLedger daily, FinanceAdjustments adjusted, java.time.ZoneId zone) {
         var fps = new HashSet<>(db.parts().financialFingerprints());
-        if (fps.isEmpty() && !allMessages.isEmpty()) {
+        if ((fps.isEmpty() || db.parts().transactionCount() != allMessages.size()) && !allMessages.isEmpty()) {
             return ParsedSmsIndex.filterFinancial(allMessages);
         }
         var out = new ArrayList<Ledger.Message>(fps.size());
@@ -332,31 +333,9 @@ final class WorkbenchStore {
         synchronized (LOCK) {
             var hit = pageCache.get(cacheKey);
             if (hit != null) return hit;
-            if (cached != null) {
-                var sorted = new ArrayList<Ledger.Message>(cached.inbox().messages().size());
-                for (var m : cached.inbox().messages()) {
-                    if (!financialOnly || ParsedSmsIndex.isFinancial(m)) sorted.add(m);
-                }
-                sorted.sort(Comparator.comparingLong((Ledger.Message m) -> m.date).reversed().thenComparing(Ledger.Message::fingerprint));
-                int from = Math.min(offset, sorted.size());
-                int to = Math.min(offset + limit, sorted.size());
-                var slice = Collections.unmodifiableList(new ArrayList<>(sorted.subList(from, to)));
-                pageCache.put(cacheKey, slice);
-                return slice;
-            }
-            if (db.parts().transactionCount() == 0) {
-                var full = readLocked();
-                var sorted = new ArrayList<Ledger.Message>(full.inbox().messages().size());
-                for (var m : full.inbox().messages()) {
-                    if (!financialOnly || ParsedSmsIndex.isFinancial(m)) sorted.add(m);
-                }
-                sorted.sort(Comparator.comparingLong((Ledger.Message m) -> m.date).reversed().thenComparing(Ledger.Message::fingerprint));
-                int from = Math.min(offset, sorted.size());
-                int to = Math.min(offset + limit, sorted.size());
-                var slice = Collections.unmodifiableList(new ArrayList<>(sorted.subList(from, to)));
-                pageCache.put(cacheKey, slice);
-                return slice;
-            }
+            if (offset < 0 || limit < 1 || limit > 500) throw new IllegalArgumentException("Invalid message page.");
+            // Migration is allowed once; ordinary pages never sort the full archive.
+            if (!db.parts().exists("sms-index")) readLocked();
             var fps = query.run();
             if (fps.isEmpty()) {
                 pageCache.put(cacheKey, Collections.emptyList());
@@ -382,6 +361,66 @@ final class WorkbenchStore {
             return immutable;
         }
     }
+
+    <T> T withSnapshot(java.util.concurrent.Callable<T> projection) throws Exception {
+        synchronized (LOCK) { return projection.call(); }
+    }
+
+    Set<java.time.YearMonth> changedSummaryMonths() throws Exception {
+        if (db.parts().exists("summary/all")) return null;
+        var months = new HashSet<java.time.YearMonth>();
+        if (db.parts().exists("summary/months")) {
+            String raw = new String(db.get("summary/months"), java.nio.charset.StandardCharsets.UTF_8);
+            for (String month : raw.split(",")) if (!month.isEmpty()) months.add(java.time.YearMonth.parse(month));
+        }
+        return months;
+    }
+
+    record FinanceState(WorkbenchData data, int messageCount) {}
+
+    FinanceState readFinanceState() throws Exception {
+        synchronized (LOCK) {
+            if (!db.parts().exists("sms-index")) readLocked();
+            var journal = DailyLedger.decode(db.get("daily"));
+            int expected;
+            try (var index = new DataInputStream(new ByteArrayInputStream(db.get("sms-index")))) { expected = index.readInt(); }
+            if (db.parts().transactionCount() != expected) {
+                var full = readLocked();
+                rebuildParsedIndex(full.inbox().messages(), full.daily(), full.adjustments(), java.time.ZoneId.systemDefault());
+            }
+            int count = db.parts().transactionCount();
+            var rows = new ArrayList<Ledger.Message>();
+            for (int offset = 0; ; offset += 500) {
+                var page = readFinancialPage(offset, 500);
+                rows.addAll(page);
+                if (page.size() < 500) break;
+            }
+            var snapshot = new WorkbenchData(new Archive.State(rows, readDeletedOnly()), readTrips(), journal);
+            if (parsedIndexNeedsRebuild(journal, snapshot.adjustments(), count)) {
+                var full = readLocked();
+                rebuildParsedIndex(full.inbox().messages(), full.daily(), full.adjustments(), java.time.ZoneId.systemDefault());
+                return readFinanceState();
+            }
+            return new FinanceState(snapshot, count);
+        }
+    }
+
+    HomeActionSummary readHomeActions(long revision) {
+        try {
+            var actions = HomeActionSummary.decode(db.get("home/actions"));
+            return actions.revision() == revision ? actions : HomeActionSummary.EMPTY;
+        } catch (Exception unavailable) { return HomeActionSummary.EMPTY; }
+    }
+
+    void saveHomeActions(HomeActionSummary actions) throws Exception {
+        synchronized (LOCK) {
+            if (actions.revision() != generation) return;
+            var encoded = actions.encode();
+            db.runInTransaction(() -> db.put("home/actions", encoded));
+        }
+    }
+
+    boolean summaryNeedsRefresh() { return db.parts().exists("summary/dirty"); }
 
     HomeSummaryCodec.Summary readHomeSummary() {
         try {
@@ -416,7 +455,13 @@ final class WorkbenchStore {
             row.checksum = HomeSummaryCodec.crc32(payload);
             row.payload = payload;
             synchronized (LOCK) {
-                db.parts().saveHomeSummary(row);
+                if (summary.dataRevision() != generation || summary.inboxRevision() != inboxGeneration) return;
+                db.runInTransaction(() -> {
+                    db.parts().saveHomeSummary(row);
+                    db.parts().remove("summary/dirty");
+                    db.parts().remove("summary/months");
+                    db.parts().remove("summary/all");
+                });
             }
         } catch (Exception ignored) {
             // Summary write failure is non-fatal; cold start falls back to full read.
@@ -513,18 +558,27 @@ final class WorkbenchStore {
         return Collections.emptySet();
     }
 
-    WorkbenchData syncNewSms() throws Exception {
+    WorkbenchData syncNewSms() throws Exception { return syncNewSms(null); }
+
+    WorkbenchData syncNewSms(PhoneInbox.Progress progress) throws Exception {
         synchronized (LOCK) {
             if (!PhoneSmsConsent.canRead(context)) return cached;
             var prefs = context.getSharedPreferences("phone_sms", Context.MODE_PRIVATE);
-            long last = prefs.getLong("last_provider_id", -1);
+            long last = db.parts().exists("sync/provider-id")
+                ? new DataInputStream(new ByteArrayInputStream(db.get("sync/provider-id"))).readLong()
+                : prefs.getLong("last_provider_id", -1);
             long[] highest = {last};
             var deleted = cached != null ? cached.inbox().deleted() : readDeletedOnly();
-            var latest = PhoneInbox.read(context.getContentResolver(), Integer.MAX_VALUE, deleted, last, highest);
+            var latest = PhoneInbox.read(context.getContentResolver(), Integer.MAX_VALUE, deleted, last, highest, progress);
             if (highest[0] == last) return cached;
-            var result = latest.isEmpty() ? cached : mergeIncoming(latest);
-            prefs.edit().putLong("last_provider_id", highest[0]).apply();
-            return result;
+            if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException("SMS sync stopped.");
+            var old = readLocked();
+            var state = Archive.merge(old.inbox(), new Archive.State(latest, Collections.emptySet()));
+            if (state.messages().size() == old.inbox().messages().size()) {
+                db.runInTransaction(() -> { saveProviderId(highest[0]); return old; });
+                return old;
+            }
+            return write(old, new WorkbenchData(state, old.trips(), old.daily()), highest[0]);
         }
     }
 
@@ -604,7 +658,12 @@ final class WorkbenchStore {
             byte[] raw = db.get("daily");
             DailyLedger current = raw == null ? DailyLedger.EMPTY : DailyLedger.decode(raw);
             DailyLedger next = update.apply(current);
-            db.put("daily", next.encode());
+            db.runInTransaction(() -> {
+                db.put("daily", next.encode());
+                db.put("summary/dirty", new byte[]{1});
+                db.put("summary/all", new byte[]{1});
+                return next;
+            });
             if (cached != null) cached = new WorkbenchData(cached.inbox(), cached.trips(), next);
             bumpRevisions(false);
             return next;
@@ -663,6 +722,16 @@ final class WorkbenchStore {
                     changed.add(m);
                 }
             }
+        }
+        var months = changedSummaryMonths();
+        if (months != null) {
+            var changedMonths = new HashSet<java.time.YearMonth>(months);
+            var changedRows = new ArrayList<Ledger.Message>(changed);
+            changedRows.addAll(prior.values());
+            for (var row : changedRows) changedMonths.add(java.time.YearMonth.from(
+                java.time.Instant.ofEpochMilli(row.date).atZone(java.time.ZoneId.systemDefault())));
+            db.put("summary/months", String.join(",", changedMonths.stream().map(Object::toString).collect(java.util.stream.Collectors.toList()))
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
         }
         for (String id : prior.keySet()) {
             db.parts().remove("sms:" + id);
@@ -859,7 +928,17 @@ final class WorkbenchStore {
         }
     }
 
+    private void saveProviderId(long id) throws IOException {
+        var bytes = new ByteArrayOutputStream();
+        try (var out = new DataOutputStream(bytes)) { out.writeLong(id); }
+        db.put("sync/provider-id", bytes.toByteArray());
+    }
+
     private WorkbenchData write(WorkbenchData previous, WorkbenchData data) throws Exception {
+        return write(previous, data, null);
+    }
+
+    private WorkbenchData write(WorkbenchData previous, WorkbenchData data, Long providerId) throws Exception {
         if (BuildConfig.FINANCE_ONLY) {
             var filtered = BankSmsScope.filter(data.inbox());
             if (filtered.messages().size() != data.inbox().messages().size())
@@ -869,6 +948,9 @@ final class WorkbenchStore {
         var next = data;
         db.runInTransaction(() -> {
             writeSections(previous, next);
+            db.put("summary/dirty", new byte[]{1});
+            if (previous.daily() != next.daily() || previous.trips() != next.trips()) db.put("summary/all", new byte[]{1});
+            if (providerId != null) saveProviderId(providerId);
             return next;
         });
         bumpRevisions(previous.inbox() != data.inbox());

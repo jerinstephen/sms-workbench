@@ -1,7 +1,7 @@
 """Debug startup benchmark runner for SMS Workbench.
 
 Usage:
-    python checks/benchmark_startup.py [--no-install] [--counts 2000,10000,50000]
+    python checks/benchmark_startup.py [--no-install] [--counts 1000,10000,100000]
 """
 
 import argparse
@@ -72,7 +72,7 @@ def benchmark_count(count: int, release_apk: str | None = None) -> dict[str, str
         run_adb("install", "-r", "-d", APK_PATH)
     run_adb("logcat", "-c")
     run_adb(
-        "shell", "am", "broadcast",
+        "shell", "am", "broadcast", "-f", "0x20",
         "-a", "app.smsworkbench.PERF_SEED",
         "-n", SEED_RECEIVER,
         "--ei", "count", str(count),
@@ -131,7 +131,7 @@ def main():
     global ADB_SERIAL
     parser = argparse.ArgumentParser()
     parser.add_argument("--no-install", action="store_true")
-    parser.add_argument("--counts", default="2000,10000,50000")
+    parser.add_argument("--counts", default="1000,10000,100000")
     parser.add_argument("--serial", default=None)
     parser.add_argument("--release-apk", default=None)
     args = parser.parse_args()

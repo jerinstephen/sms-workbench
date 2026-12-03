@@ -1,0 +1,61 @@
+package app.smsworkbench;
+
+import java.math.BigDecimal;
+import java.time.*;
+import java.util.*;
+
+/** Background home projection: ordinary cold starts never hydrate personal texts. */
+final class HomeSummaryController {
+    HomeSummaryCodec.Summary refresh(WorkbenchStore store, ZoneId zone) throws Exception {
+        return store.withSnapshot(() -> build(store, zone));
+    }
+
+    private HomeSummaryCodec.Summary build(WorkbenchStore store, ZoneId zone) throws Exception {
+        for (int attempt = 0; attempt < 3; attempt++) {
+            long revision = WorkbenchStore.revision();
+            var state = store.readFinanceState();
+            var data = state.data();
+            var rows = data.inbox().messages();
+            var journal = data.daily();
+            var adjusted = data.adjustments();
+            var saved = store.readHomeSummary();
+            boolean reuse = saved != null && !store.summaryNeedsRefresh()
+                && saved.dataRevision() == revision && saved.parserVersion() == ParsedSmsIndex.PARSER_VERSION
+                && saved.rulesVersion() == ParsedSmsIndex.rulesVersion(journal, adjusted, store.autoCategorizeEnabled());
+            var changedMonths = store.changedSummaryMonths();
+            boolean partial = saved != null && changedMonths != null
+                && saved.parserVersion() == ParsedSmsIndex.PARSER_VERSION
+                && saved.rulesVersion() == ParsedSmsIndex.rulesVersion(journal, adjusted, store.autoCategorizeEnabled());
+            var affected = partial ? rows.stream().filter(message -> changedMonths.contains(
+                YearMonth.from(Instant.ofEpochMilli(message.date).atZone(zone)))).collect(java.util.stream.Collectors.toList()) : rows;
+            Map<YearMonth, Map<String, BigDecimal>> totals;
+            if (reuse) totals = saved.totals();
+            else {
+                totals = partial ? new TreeMap<>(saved.totals()) : new TreeMap<>();
+                if (partial) changedMonths.forEach(totals::remove);
+                for (var message : affected) {
+                    var period = YearMonth.from(Instant.ofEpochMilli(message.date).atZone(zone));
+                    var bucket = totals.computeIfAbsent(period, key -> new HashMap<>());
+                    journal.allocations(adjusted, message).forEach((key, value) -> bucket.merge(key, value, BigDecimal::add));
+                }
+            }
+            Map<YearMonth, MonthAnalytics> analytics;
+            if (reuse) analytics = saved.analytics();
+            else {
+                analytics = partial ? new TreeMap<>(saved.analytics()) : new TreeMap<>();
+                if (partial) changedMonths.forEach(analytics::remove);
+                analytics.putAll(MonthAnalytics.index(affected, zone, adjusted));
+            }
+            var balances = reuse ? saved.balances() : BankBalances.history(rows, zone, journal);
+            var cards = reuse ? saved.cards() : CardAccounts.index(rows, zone, adjusted);
+            var plan = PaydayPlan.today(journal, rows, adjusted, LocalDate.now(zone), zone, balances);
+            if (revision != WorkbenchStore.revision()) continue;
+            var summary = store.computeHomeSummary(state.messageCount(), store.autoCategorizedCount(),
+                journal, adjusted, zone, totals, analytics, balances, cards, plan);
+            store.saveHomeActions(HomeActionSummary.compute(revision, rows, journal, adjusted, zone));
+            store.saveHomeSummary(summary);
+            return summary;
+        }
+        throw new java.io.IOException("Messages changed during refresh. Try again.");
+    }
+}

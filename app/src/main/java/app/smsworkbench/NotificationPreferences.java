@@ -19,6 +19,8 @@ final class NotificationPreferences {
     void bigSpendPausePaise(long paise) { prefs.edit().putLong("big_spend_pause_paise", Math.max(0L, paise)).apply(); }
     String privacy() { return prefs.getString("privacy", "amounts"); }
     void privacy(String mode) { prefs.edit().putString("privacy", mode).apply(); }
+    long lowBalancePaise() { return Math.max(0L, prefs.getLong("low_balance_paise", 0L)); }
+    void lowBalancePaise(long value) { prefs.edit().putLong("low_balance_paise", Math.max(0L, value)).apply(); }
     int start() { return prefs.getInt("quiet_start", 23 * 60); }
     int end() { return prefs.getInt("quiet_end", 7 * 60); }
     boolean quiet() {

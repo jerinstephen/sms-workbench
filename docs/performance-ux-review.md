@@ -1,0 +1,58 @@
+# Performance and UX stabilization
+
+Implementation for the supplied performance/UX review, based on 0.29.35. No version bump, signing key, publication, or change to the original provider SMS.
+
+## Behavior
+
+- Startup draws the saved Home state, then reads the persisted financial summary on a worker. Cache misses and stale summaries no longer create a modal loading dialog. A first import runs in the background with throttled progress and pause support. Missing data is shown as missing rather than fabricated sample money.
+- Home prioritizes the last bank balance, safe-to-spend plan, today’s detected spending, configured card allowance, upcoming bills/EMIs, and pending spending review. Charts are deferred until after the initial useful view.
+- `HomeSummaryController`, `FinancialProjection`, `HomeScreenController`, `HomeActionSummary`, and `RefundMatchController` separate projection, rendering, and refund workflow responsibilities from Activity orchestration. Existing screen controllers remain in place; MainActivity still owns navigation and several legacy screens.
+- New SMS query by provider ID. Archive writes and `sync/provider-id` checkpoint commit in one Room transaction. Existing preference checkpoints are accepted as a migration fallback. An interrupted read does not commit a partial checkpoint; a failed transaction rolls back both records and checkpoint. Unchanged sync does not rewrite the archive. Foreground and scheduled sync serialize through the shared store lock.
+- A durable dirty marker prevents a cache from appearing current after a crash between the database commit and preference revision persistence. Summary projection/save uses one consistent store snapshot. Changed months are recorded transactionally, so unrelated monthly totals and analytics can be retained. Parser/rule migrations and changed adjustments may require broader recomputation. Balance/card projections still rebuild from financial history when invalidated.
+- Normal pagination uses SQLite LIMIT/OFFSET with deterministic timestamp/fingerprint ordering even when a full archive is in memory. Room migration 6 → 7 adds covering composite indexes for general, financial, and category/time pages. Legacy data/index migration is a one-time background path.
+- OTP codes preserve leading zeros, are visible only in unlocked notification surfaces when enabled, and use secret lock-screen visibility regardless of financial notification settings. Workbench PIN protection keeps the preview masked. Copy still goes through the authenticated activity, checks expiry, uses the sensitive clipboard, and replaces the notification with a copied acknowledgement. Alert history never stores codes.
+- Financial notifications share custom and accessible system layouts. Card repayments have no purchase debit sign, show available credit when reported, and explicitly say that payment is excluded from purchase spending. Salary, repayment, bill/EMI, and refund actions lead to the corresponding workflow. Refund matches require confirmation and reuse the existing review ledger. Existing unusual-spend, budget, trip, and bill-shortfall alerts remain opt-in. A low-bank-balance alert requires a user-set threshold; zero disables it.
+- Widget work remains off the UI thread, reads financial data, reuses card projections within a refresh, and coalesces bursts of refresh requests. Privacy changes on the main thread still hide widget amounts immediately.
+
+## Verification
+
+Build commands (Android Studio JBR on Windows):
+
+```powershell
+.\gradlew.bat :app:assembleSideloadDebug :app:assemblePlayDebug :app:assemblePlayManualDebug :app:assembleSideloadRelease
+```
+
+CoreCheck, MockupFlowCheck, AwarenessCheck, HomeSummaryCheck, PaginationCheck, and AutoCategorizeCheck pass with assertions enabled. Eleven Python checks pass, including migration SQL and EXPLAIN QUERY PLAN checks that verify all three page orderings avoid a temporary sort.
+
+The debug-only `ReviewRegressionReceiver` checks real Room pagination against the full archive, rollback of checkpoint plus data, incremental summary/full-projection parity, refund candidate/duplicate-link/net-spending checks, leading-zero OTP display, the display opt-out, lock-screen secrecy under the Show preference, and repayment notification semantics. It restores the synthetic inbox after its summary mutation check. Run only against a disposable test emulator:
+
+```powershell
+adb shell am broadcast -f 0x10000020 -n app.smsworkbench.reports/app.smsworkbench.ReviewRegressionReceiver
+adb logcat -d -s SmsWorkbenchReview:I
+```
+
+The receiver also supports `--ez sync true`, and `--ez expect_unchanged true` after a process restart, to verify durable provider checkpoint reuse using synthetic emulator SMS.
+
+Full Android lint reports 16 errors in untouched files (older API compatibility, RemoteViews copies, theme resources, tile launch API, a location-toast constant, and telephony feature declarations). These were not suppressed. All requested build variants and the sideload release build pass.
+
+## Performance measurements
+
+`checks/benchmark_startup.py` defaults to 1,000 / 10,000 / 100,000 synthetic messages. It seeds both financial and action summaries before cold-launch measurement. Run against a disposable emulator because seeding replaces the test app’s archive:
+
+```powershell
+python checks/benchmark_startup.py --serial emulator-5554 --counts 1000,10000,100000
+```
+
+Measurements below are emulator observations, not device guarantees. Missing/corrupt caches and first import still need background computation; saved data and navigation remain available. The sub-150 ms tab target and sub-500 ms OTP delivery target have not been established by a dedicated latency benchmark. Android controls heads-up display, notification size, background scheduling, and lock-screen presentation.
+
+Latest completed cached-summary run on WorkbenchMockupQA (`sdk_gphone64_x86_64`, Android 17, sideloadDebug):
+
+| Synthetic SMS | First frame | Usable Home | PSS at Home | Repeat launch |
+| ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 549 ms | 991 ms | 53.6 MB | 89 ms |
+| 10,000 | 408 ms | 860 ms | 54.1 MB | 49 ms |
+| 100,000 | 418 ms | 830 ms | 52.7 MB | 62 ms |
+
+No full WorkbenchStore.read or InboxData construction was logged on these cache-hit launches. All three usable-Home results were under one second. The 1k first frame missed the proposed 500 ms target; an earlier 100k run also measured 614 ms first frame / 1,147 ms usable Home, so emulator variance remains significant. These timings do not establish a universal performance SLA. PSS is sampled at Home; it is not an instrumented high-water memory measurement despite the legacy runner column label.
+
+Provider-sync integration was verified with a synthetic emulator SMS: the initial run advanced checkpoint to provider ID 8 and revision 22 → 23; an immediate repeat made no write. After force-stopping and recreating the app process, checkpoint remained 8 and revision stayed 23 → 23. Transaction rollback and incremental-summary parity also passed on the installed build.

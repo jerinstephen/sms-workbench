@@ -141,6 +141,11 @@ public final class MainActivity extends GateActivity {
     private boolean demo;
     private boolean archiveReady;
     private boolean summaryReady;
+    private long appliedInboxRevision = -1;
+    private boolean loadingArchive;
+    private HomeActionSummary homeActions = HomeActionSummary.EMPTY;
+    private boolean homeDetailsReady;
+    private boolean homeDetailsScheduled;
     private int summaryMessageCount;
     private int summaryAutoCount;
     private long firstFrameMs = -1;
@@ -180,13 +185,15 @@ public final class MainActivity extends GateActivity {
         }
         freshnessState = "updating";
         worker.execute(() -> {
+            try {
             long t0 = System.nanoTime();
             store = new WorkbenchStore(this);
             var summary = store.readHomeSummary();
             long tSum = System.nanoTime();
             if (summary != null) {
+                var savedActions = store.readHomeActions(summary.dataRevision());
                 int currentRules = ParsedSmsIndex.rulesVersion(summary.daily(), summary.adjusted(), store.autoCategorizeEnabled());
-                boolean fresh = summary.dataRevision() == WorkbenchStore.revision()
+                boolean fresh = savedActions.revision() >= 0 && !store.summaryNeedsRefresh() && summary.dataRevision() == WorkbenchStore.revision()
                     && summary.inboxRevision() == WorkbenchStore.inboxRevision()
                     && summary.parserVersion() == ParsedSmsIndex.PARSER_VERSION
                     && summary.rulesVersion() == currentRules
@@ -196,17 +203,19 @@ public final class MainActivity extends GateActivity {
                     fresh, (tSum - t0) / 1e6, summary.messageCount()));
                 runOnUiThread(() -> {
                     if (isDestroyed()) return;
+                    homeActions = savedActions;
                     applyHomeSummary(summary);
                     lastLoadedAt = summary.computedAt();
                     freshnessState = fresh ? "loaded" : "updating";
                     render();
                     logHomeVisible(processStartMs);
+                    ensureDestinationData();
                     if (fresh) {
                         openNoticeIfReady();
                         runPendingWidgetAction();
                         scheduleIdleMaintenance(false);
                     } else {
-                        loadFullInboxAsync(processStartMs, true);
+                        refreshHomeSummaryAsync(processStartMs);
                     }
                 });
                 return;
@@ -214,8 +223,15 @@ public final class MainActivity extends GateActivity {
             android.util.Log.i("SmsWorkbenchPerf", String.format(Locale.ENGLISH,
                 "startup_summary hit=false read_ms=%.1f", (tSum - t0) / 1e6));
             runOnUiThread(() -> {
-                if (!isDestroyed()) loadFullInboxAsync(processStartMs, false);
+                if (!isDestroyed()) refreshHomeSummaryAsync(processStartMs);
             });
+            } catch (Exception unavailable) {
+                runOnUiThread(() -> {
+                    if (isDestroyed()) return;
+                    freshnessState = "failed";
+                    render();
+                });
+            }
         });
     }
 
@@ -232,7 +248,38 @@ public final class MainActivity extends GateActivity {
         }
     }
 
+    private record HomeRefresh(HomeSummaryCodec.Summary summary, HomeActionSummary actions) {}
+
+    private void refreshHomeSummaryAsync(long processStartMs) {
+        runBackground(() -> {
+            var summary = new HomeSummaryController().refresh(store, zone);
+            return new HomeRefresh(summary, store.readHomeActions(summary.dataRevision()));
+        }, result -> {
+            if (demo) return;
+            var summary = result.summary();
+            homeActions = result.actions();
+            applyHomeSummary(summary);
+            lastLoadedAt = summary.computedAt();
+            freshnessState = "loaded";
+            render();
+            logHomeVisible(processStartMs);
+            ensureDestinationData();
+            openNoticeIfReady();
+            runPendingWidgetAction();
+            scheduleIdleMaintenance(false);
+        });
+    }
+
+    private void ensureDestinationData() {
+        if (archiveReady || demo) return;
+        if (messagePage()) { if (pagedMessages.isEmpty()) loadInboxPage(true); }
+        else if (!Arrays.asList("Home", "Settings", "Appearance").contains(page))
+            loadFullInboxAsync(android.os.SystemClock.elapsedRealtime(), summaryReady);
+    }
+
     private void loadFullInboxAsync(long processStartMs, boolean hasSummary) {
+        if (loadingArchive) return;
+        loadingArchive = true;
         Task<InboxData> task = () -> {
             long t0 = System.nanoTime();
             if (store == null) store = new WorkbenchStore(this);
@@ -246,6 +293,7 @@ public final class MainActivity extends GateActivity {
             return inboxData;
         };
         java.util.function.Consumer<InboxData> done = result -> {
+            loadingArchive = false;
             setInbox(result);
             archiveReady = true;
             freshnessState = "loaded";
@@ -253,12 +301,12 @@ public final class MainActivity extends GateActivity {
             saveHomeSnapshot();
             render();
             logHomeVisible(processStartMs);
+            ensureDestinationData();
             openNoticeIfReady();
             runPendingWidgetAction();
             scheduleIdleMaintenance(true);
         };
-        if (hasSummary) runBackground(task, done);
-        else run("Loading Inbox...", task, done);
+        runBackground(task, done);
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -291,7 +339,8 @@ public final class MainActivity extends GateActivity {
     }
 
     private void runPendingWidgetAction() {
-        if (!archiveReady || pendingWidgetAction == null) return;
+        if (pendingWidgetAction == null) return;
+        if (!archiveReady) { if (store != null) loadFullInboxAsync(android.os.SystemClock.elapsedRealtime(), summaryReady); return; }
         String action = pendingWidgetAction;
         pendingWidgetAction = null;
         if (PaydayWidgetRenderer.ACTION_SETUP_PAYDAY.equals(action)) whenUnlocked(this::paydayPlan);
@@ -301,8 +350,9 @@ public final class MainActivity extends GateActivity {
     private void openNoticeIfReady() {
         var intent=getIntent();
         var uri=intent.getData();
-        if (!archiveReady || !FinanceAlerts.OPEN_SPENDING.equals(intent.getAction()) || uri==null
+        if (!FinanceAlerts.OPEN_SPENDING.equals(intent.getAction()) || uri==null
                 || !"notice".equals(uri.getHost()) || uri.getPathSegments().size()!=2) return;
+        if (!archiveReady) { if (store != null) loadFullInboxAsync(android.os.SystemClock.elapsedRealtime(), summaryReady); return; }
         intent.setData(null);
         var path=uri.getPathSegments();
         if ("pledge".equals(path.get(0))) {
@@ -310,7 +360,10 @@ public final class MainActivity extends GateActivity {
             return;
         }
         String suggestedCategory=uri.getQueryParameter("category");
-        whenUnlocked(() -> run(() -> new InboxData(canReadSms()?store.syncNewSms():store.read()), data -> {
+        whenUnlocked(() -> runBackground(() -> {
+            var synced = canReadSms() ? store.syncNewSms() : null;
+            return new InboxData(synced == null ? store.read() : synced);
+        }, data -> {
             setInbox(data);
             for(var message:messages) if(message.fingerprint().equals(path.get(1))){
                 if ("paid".equals(path.get(0)) || "snooze".equals(path.get(0))) {
@@ -325,7 +378,14 @@ public final class MainActivity extends GateActivity {
                                     .with("notified:"+bill.id(),""), () -> getSystemService(android.app.NotificationManager.class).cancel("bill:"+bill.id(),717))).show();
                     return;
                 }
-                if("category".equals(path.get(0))) notificationCategory(message,suggestedCategory); else showMessage(message);
+                if ("payday".equals(path.get(0))) paydayPlan();
+                else if ("accounts".equals(path.get(0))) navigate("Accounts");
+                else if ("commitments".equals(path.get(0))) openHomeCommitments();
+                else if ("refund".equals(path.get(0))) {
+                    runBackground(() -> RefundMatchController.candidates(store.read(), message),
+                        candidates -> RefundMatchController.show(this, message, candidates));
+                }
+                else if("category".equals(path.get(0))) notificationCategory(message,suggestedCategory); else showMessage(message);
                 return;
             }
             toast("Connect SMS or import this message to open the transaction.");
@@ -1590,6 +1650,12 @@ public final class MainActivity extends GateActivity {
     private final Set<String> expandedAccounts = new HashSet<>();
     private boolean donutView;
 
+    private void openHomeCommitments() {
+        if (!archiveReady && store != null) {
+            runBackground(() -> new InboxData(store.read()), data -> { setInbox(data); archiveReady = true; dailyScreen().reminders(); });
+        } else dailyScreen().reminders();
+    }
+
     private void homeScreen() {
         var snapshot = GateActivity.pinEnabled(this) ? null : HomeSnapshot.read(this);
         if (importingSms) importProgressCard();
@@ -1599,10 +1665,42 @@ public final class MainActivity extends GateActivity {
             else loadingCards();
             return;
         }
+        var hero = card(content, SURFACE);
+        var heading = new LinearLayout(this);
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        hero.addView(heading);
+        var history = selectedHistory();
+        boolean estimated = history != null && history.estimate().movements() > 0;
+        text(heading, estimated ? "Estimated Balance" : "Available Balance", 16, INK, true)
+            .setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        if (history == null) {
+            text(hero, "No balance SMS detected", 18, MUTED, true);
+            control(hero, smsActionLabel(), true, "mint", this::connectSms);
+        } else {
+            inboxIcon(heading, showBalance ? R.drawable.balance_hide : R.drawable.balance_show,
+                showBalance ? "Hide balance" : "Show balance", false, () -> { showBalance = !showBalance; render(); });
+            text(hero, showBalance ? money(history.estimate().amount()) : "₹ ••••••", 22, INK, true);
+            if (bankBalances.size() > 1) control(hero, balanceAccountLabel(history) + "  ▾", false, "chip", this::chooseBalanceAccount);
+            else text(hero, balanceAccountLabel(history), 14, INK, false);
+            text(hero, currentBalanceTimestamp(history), 12, INK, false);
+        }
         if (new NotificationPreferences(this).feature("home",true) && homePlan != null) {
             var payday = card(content, DEEP);
             AwarenessCards.home(payday,theme,homePlan);
             button(payday, "Edit Payday Plan", this::paydayPlan);
+        }
+        if (homePlan != null) new HomeScreenController(this, theme).show(content, homePlan, cardAccounts, daily, zone,
+            () -> navigate("Accounts"), this::openHomeCommitments, homeActions, this::bulkReview);
+        if (!homeDetailsReady) {
+            button(content, "Review spending", this::bulkReview);
+            if (!homeDetailsScheduled) {
+                homeDetailsScheduled = true;
+                mainHandler.postDelayed(() -> {
+                    homeDetailsReady = true;
+                    if (!isDestroyed() && "Home".equals(page)) render();
+                }, 700);
+            }
+            return;
         }
         var stats = analytics.getOrDefault(month, new MonthAnalytics());
         var period = card(content, SURFACE);
@@ -1641,27 +1739,8 @@ public final class MainActivity extends GateActivity {
         if (msgCount == 0 && !demo && !BuildConfig.FINANCE_ONLY) button(content, "Try Sample Data", this::openDemo);
         var actions = new LinearLayout(this);
         content.addView(actions);
-        splitControl(actions, "Payments", false, () -> dailyScreen().reminders());
+        splitControl(actions, "Payments", false, this::openHomeCommitments);
         splitControl(actions, "Reports", false, this::openMonthlyReport);
-        var hero = card(content, SURFACE);
-        var heading = new LinearLayout(this);
-        heading.setGravity(Gravity.CENTER_VERTICAL);
-        hero.addView(heading);
-        var history = selectedHistory();
-        boolean estimated = history != null && history.estimate().movements() > 0;
-        text(heading, estimated ? "Estimated Balance" : "Available Balance", 16, INK, true)
-            .setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-        if (history == null) {
-            text(hero, "No balance SMS detected", 18, MUTED, true);
-            control(hero, smsActionLabel(), true, "mint", this::connectSms);
-        } else {
-            inboxIcon(heading, showBalance ? R.drawable.balance_hide : R.drawable.balance_show,
-                showBalance ? "Hide balance" : "Show balance", false, () -> { showBalance = !showBalance; render(); });
-            text(hero, showBalance ? money(history.estimate().amount()) : "₹ ••••••", 22, INK, true);
-            if (bankBalances.size() > 1) control(hero, balanceAccountLabel(history) + "  ▾", false, "chip", this::chooseBalanceAccount);
-            else text(hero, balanceAccountLabel(history), 14, INK, false);
-            text(hero, currentBalanceTimestamp(history), 12, INK, false);
-        }
         if (!BuildConfig.FINANCE_ONLY && !demo) supportReminder();
         if (history != null && showBalance) {
             var trend = card(content, SURFACE);
@@ -1887,14 +1966,14 @@ public final class MainActivity extends GateActivity {
             return;
         }
         if ("loaded".equals(freshnessState)) {
-            var chip = text(content, "✓ Updated Just Now", 12, theme.income(), true);
+            var chip = text(content, "Saved data · " + timeLabel, 12, theme.income(), true);
             chip.setBackground(shape(SURFACE, 999));
             chip.setPadding(dp(10), dp(4), dp(10), dp(4));
             chip.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
             return;
         }
-        if (snapshot != null || archiveReady) {
-            var chip = text(content, "Updating · Showing Numbers From " + timeLabel, 12, MUTED, true);
+        if (snapshot != null || archiveReady || summaryReady) {
+            var chip = text(content, "Syncing in background · Saved at " + timeLabel, 12, MUTED, true);
             chip.setBackground(shape(SURFACE, 999));
             chip.setPadding(dp(10), dp(4), dp(10), dp(4));
             chip.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
@@ -1906,7 +1985,8 @@ public final class MainActivity extends GateActivity {
         render();
         run("Refreshing...", () -> {
             if (store == null) store = new WorkbenchStore(this);
-            return new InboxData(canReadSms() ? store.syncNewSms() : store.read());
+            var synced = canReadSms() ? store.syncNewSms() : null;
+            return new InboxData(synced == null ? store.read() : synced);
         }, result -> {
             setInbox(result);
             archiveReady = true;
@@ -2027,7 +2107,7 @@ public final class MainActivity extends GateActivity {
 
         var actions = new LinearLayout(this);
         content.addView(actions);
-        splitControl(actions, "Payments", false, () -> dailyScreen().reminders());
+        splitControl(actions, "Payments", false, this::openHomeCommitments);
         splitControl(actions, "Reports", false, this::openMonthlyReport);
     }
 
@@ -2055,7 +2135,8 @@ public final class MainActivity extends GateActivity {
     }
 
     private void loadingCards() {
-        text(content, "Getting your numbers...", 13, MUTED, false);
+        text(content, "Syncing saved data in background", 13, MUTED, false);
+        if (store != null) button(content, smsActionLabel(), this::connectSms);
         var hero = card(content, SURFACE);
         hero.setContentDescription("Loading financial data");
         placeholderBlock(hero, 150, 14, 10);
@@ -2634,6 +2715,10 @@ public final class MainActivity extends GateActivity {
     }
 
     private void paydayPlan() {
+        if (!archiveReady && store != null) {
+            runBackground(() -> new InboxData(store.read()), data -> { setInbox(data); archiveReady = true; paydayPlan(); });
+            return;
+        }
         var panel = column();
         int numeric = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL;
         String curBal = daily.get("payday:balance");
@@ -5055,7 +5140,7 @@ public final class MainActivity extends GateActivity {
     }
 
     private void offerPhoneImport() {
-        if (!BuildConfig.PHONE_SMS || !BuildConfig.FINANCE_ONLY || !archiveReady || !inboxForeground
+        if (!BuildConfig.PHONE_SMS || !BuildConfig.FINANCE_ONLY || (!archiveReady && !summaryReady) || !inboxForeground
                 || isFinishing() || demo || canReadSms()
                 || !getPackageManager().hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) return;
         var preferences = getSharedPreferences("phone_sms", MODE_PRIVATE);
@@ -5065,7 +5150,7 @@ public final class MainActivity extends GateActivity {
     }
 
     private void connectSms() {
-        if (!archiveReady) return;
+        if (store == null) return;
         if (busy) { toast("Another operation is in progress."); return; }
         if (!BuildConfig.PHONE_SMS) { choose(IMPORT, false); return; }
         if (!getPackageManager().hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) {
@@ -5179,22 +5264,26 @@ public final class MainActivity extends GateActivity {
         if (!tasks.isEmpty()) mainHandler.postDelayed(() -> runIdleStep(tasks), 300);
     }
 
+    private record RecentRefresh(InboxData inbox, HomeSummaryCodec.Summary summary, HomeActionSummary actions) {}
+
     private void refreshRecentSms() {
         if (!inboxForeground || (!archiveReady && !summaryReady) || demo || !canReadSms() || !liveFinancePage()) return;
+        final long shownRevision = appliedInboxRevision;
+        final boolean full = archiveReady;
         runBackground(() -> {
-            long revBefore = WorkbenchStore.inboxRevision();
             var data = store.syncNewSms();
-            return WorkbenchStore.inboxRevision() == revBefore ? null : new InboxData(data);
+            if (WorkbenchStore.inboxRevision() == shownRevision) return null;
+            if (full) return new RecentRefresh(new InboxData(data == null ? store.read() : data), null, null);
+            var summary = new HomeSummaryController().refresh(store, zone);
+            return new RecentRefresh(null, summary, store.readHomeActions(summary.dataRevision()));
         }, updated -> {
             if (updated == null || demo) return;
-            setInbox(updated);
-            if (!messagePage() && liveFinancePage()) { render(); return; }
-            if (!messagePage()) return;
-            if (inboxRows == null) render();
-            else {
-                if (inboxCount != null) inboxCount.setText(inboxCountText());
-                showRows(inboxRows);
-            }
+            if (updated.inbox() != null) setInbox(updated.inbox());
+            else { homeActions = updated.actions(); applyHomeSummary(updated.summary()); }
+            freshnessState = "loaded";
+            lastLoadedAt = System.currentTimeMillis();
+            if (messagePage() && !archiveReady) loadInboxPage(true);
+            render();
         });
     }
 
@@ -5273,19 +5362,31 @@ public final class MainActivity extends GateActivity {
         importTotal = 0;
         importPaused = false;
         render();
-        ingest(() -> PhoneInbox.read(getContentResolver(), Integer.MAX_VALUE, Collections.emptySet(), -1, null,
-                new PhoneInbox.Progress() {
-                    @Override public void onProgress(int processed, int total, List<Ledger.Message> snapshot) {
-                        runOnUiThread(() -> {
-                            importProcessed = processed;
-                            importTotal = total;
-                            if (!isDestroyed() && "Home".equals(page)) render();
-                        });
-                    }
-                    @Override public boolean isPaused() { return importPaused; }
-                }),
-            "Phone SMS synced.", "No SMS found on this phone.",
-            "Spending".equals(page) ? "Spending" : "Home");
+        runBackground(() -> {
+            var synced = store.syncNewSms(new PhoneInbox.Progress() {
+                private long reported;
+                @Override public void onProgress(int processed, int total, List<Ledger.Message> ignored) {
+                    long now = android.os.SystemClock.elapsedRealtime();
+                    if (processed < total && now - reported < 1000) return;
+                    reported = now;
+                    runOnUiThread(() -> {
+                        importProcessed = processed;
+                        importTotal = total;
+                        if (!isDestroyed() && "Home".equals(page)) render();
+                    });
+                }
+                @Override public boolean isPaused() { return importPaused; }
+            });
+            return new InboxData(synced == null ? store.read() : synced);
+        }, result -> {
+            setInbox(result);
+            archiveReady = true;
+            freshnessState = "loaded";
+            lastLoadedAt = System.currentTimeMillis();
+            saveHomeSnapshot();
+            render();
+            toast("Phone SMS synced.");
+        });
     }
 
     private PaydayPlan.Today homePlan;
@@ -5343,42 +5444,18 @@ public final class MainActivity extends GateActivity {
         }
 
         InboxData(Archive.State state, FinanceAdjustments adjusted, DailyLedger finance) {
-            this.items = state.messages();
-            this.deleted = state.deleted();
-            this.adjusted = adjusted;
-            this.finance = finance;
-            long t0 = System.nanoTime();
-            boolean canQueryStore = store != null && !demo && !items.isEmpty()
-                && android.os.Looper.myLooper() != android.os.Looper.getMainLooper();
-            var financialItems = canQueryStore
-                ? store.financialMessages(items, finance, adjusted, zone)
-                : ParsedSmsIndex.filterFinancial(items);
-            this.financial = financialItems;
-            long t1 = System.nanoTime();
-            this.totals = new TreeMap<>();
-            for (var m : financialItems) {
-                var parts = finance.allocations(adjusted,m);
-                if (parts.isEmpty()) continue;
-                var period = YearMonth.from(Instant.ofEpochMilli(m.date).atZone(zone));
-                var buckets = totals.computeIfAbsent(period,k -> new HashMap<>());
-                parts.forEach((k,v) -> buckets.merge(k,v,BigDecimal::add));
-            }
-            long t2 = System.nanoTime();
-            this.analytics = MonthAnalytics.index(financialItems, zone, adjusted);
-            long t3 = System.nanoTime();
-            this.balances = BankBalances.history(financialItems, zone, finance);
-            long t4 = System.nanoTime();
-            this.plan = PaydayPlan.today(finance,financialItems,adjusted,LocalDate.now(zone),zone,balances);
-            long t5 = System.nanoTime();
-            this.cards = CardAccounts.index(financialItems, zone, adjusted);
-            this.derived = canQueryStore
-                ? store.derivedFinancialRows(financialItems, finance, adjusted, zone)
-                : parseDerived(financialItems, finance, adjusted);
-            long t6 = System.nanoTime();
-            android.util.Log.i("SmsWorkbenchPerf", String.format(Locale.ENGLISH,
-                "phases_ms financial=%d/%d filter=%.1f totals=%.1f analytics=%.1f balances=%.1f payday=%.1f cards=%.1f",
-                financialItems.size(), items.size(),
-                (t1 - t0) / 1e6, (t2 - t1) / 1e6, (t3 - t2) / 1e6, (t4 - t3) / 1e6, (t5 - t4) / 1e6, (t6 - t5) / 1e6));
+            var projection = new FinancialProjection(state, adjusted, finance, store, demo, zone);
+            this.items = projection.items;
+            this.deleted = projection.deleted;
+            this.totals = projection.totals;
+            this.analytics = projection.analytics;
+            this.balances = projection.balances;
+            this.cards = projection.cards;
+            this.adjusted = projection.adjusted;
+            this.finance = projection.finance;
+            this.plan = projection.plan;
+            this.derived = projection.derived;
+            this.financial = projection.financial;
         }
     }
 
@@ -5395,12 +5472,6 @@ public final class MainActivity extends GateActivity {
         return false;
     }
 
-    private List<ParsedSmsIndex.Row> parseDerived(List<Ledger.Message> rows, DailyLedger finance, FinanceAdjustments adj) {
-        int rulesVer = ParsedSmsIndex.rulesVersion(finance, adj);
-        var out = new ArrayList<ParsedSmsIndex.Row>(rows.size());
-        for (var m : rows) out.add(ParsedSmsIndex.parse(m, finance, adj, zone, ParsedSmsIndex.PARSER_VERSION, rulesVer));
-        return out;
-    }
 
     DailyScreen dailyScreen() { return new DailyScreen(this, zone, month, messages, adjustments, daily); }
 
@@ -5493,6 +5564,8 @@ public final class MainActivity extends GateActivity {
         summaryMessageCount = s.messageCount();
         summaryAutoCount = s.autoCategorizedCount();
         summaryReady = true;
+        appliedInboxRevision = s.inboxRevision();
+        if (s.messageCount() == 0) archiveReady = true;
     }
 
     private void saveHomeSummaryAsync(InboxData data) {
@@ -5505,16 +5578,27 @@ public final class MainActivity extends GateActivity {
             }
         }
         final int finalAuto = autoCount;
+        final long capturedRevision = WorkbenchStore.revision();
+        final long capturedInboxRevision = WorkbenchStore.inboxRevision();
         worker.execute(() -> {
+            if (capturedRevision != WorkbenchStore.revision() || capturedInboxRevision != WorkbenchStore.inboxRevision()) return;
             var summary = store.computeHomeSummary(
                 data.items.size(), finalAuto, data.finance, data.adjusted, zone,
                 data.totals, data.analytics, data.balances, data.cards, data.plan
             );
+            try {
+                var actions = HomeActionSummary.compute(capturedRevision, data.financial, data.finance, data.adjusted, zone);
+                store.saveHomeActions(actions);
+                runOnUiThread(() -> {
+                    if (!isDestroyed() && capturedRevision == WorkbenchStore.revision()) homeActions = actions;
+                });
+            } catch (Exception ignored) { }
             store.saveHomeSummary(summary);
         });
     }
 
     private void setInbox(InboxData data) {
+        appliedInboxRevision = WorkbenchStore.inboxRevision();
         messages = data.items;
         deletedMessages = data.deleted;
         spendingByMonth = data.totals;
@@ -5840,6 +5924,7 @@ public final class MainActivity extends GateActivity {
                         busy = false;
                         importingSms = false;
                         importPaused = false;
+                        loadingArchive = false;
                         freshnessState = "failed";
                         updateBusyBar();
                         if (!isDestroyed()) {

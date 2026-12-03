@@ -32,7 +32,7 @@ final class SmartAlerts {
         new Thread(() -> {
             try {
                 var shared = WorkbenchStore.peekCached();
-                var data = shared != null ? shared : new WorkbenchStore(c).read();
+                var data = shared != null ? shared : new WorkbenchStore(c).readFinanceState().data();
                 evaluate(c, data);
                 c.getSharedPreferences("smart_alerts_state", Context.MODE_PRIVATE).edit()
                     .putLong("last_eval_at", System.currentTimeMillis())
@@ -48,6 +48,14 @@ final class SmartAlerts {
         var zone = ZoneId.systemDefault(); var today = LocalDate.now(zone);
         var messages = data.inbox().messages();
         if (prefs.enabled("Smart")) {
+            long balanceThreshold = prefs.lowBalancePaise();
+            if (balanceThreshold > 0) {
+                var balances = BankBalances.history(messages, zone, data.daily());
+                var available = PaydayPlan.balanceOf(balances);
+                if (!balances.isEmpty() && available.compareTo(java.math.BigDecimal.valueOf(balanceThreshold, 2)) < 0)
+                    emit(c, "lowbalance:" + today, "Smart", "Low bank balance · " + NotificationFactory.money(available),
+                        "SMS estimate below your " + Trip.money(balanceThreshold) + " threshold · Review safe to spend", "home", "");
+            }
             if (prefs.feature("shortfall",true)) {
                 var balances=BankBalances.history(messages,zone,data.daily());
                 if (!balances.isEmpty()) {
@@ -150,11 +158,12 @@ final class SmartAlerts {
         String channel="mindful_"+kind;
         var manager=c.getSystemService(NotificationManager.class);
         String label=switch(kind) { case "budget" -> "Category budgets"; case "unusual" -> "Unusual debits";
-            case "shortfall" -> "Bill and EMI shortfalls"; case "trip" -> "Trip expenses"; default -> "Weekly recap"; };
+            case "lowbalance" -> "Low bank balance"; case "shortfall" -> "Bill and EMI shortfalls"; case "trip" -> "Trip expenses"; default -> "Weekly recap"; };
         manager.createNotificationChannel(new NotificationChannel(channel,label,NotificationManager.IMPORTANCE_DEFAULT));
         if (manager.getNotificationChannel(channel).getImportance()==NotificationManager.IMPORTANCE_NONE) return false;
         Intent open;
         if ("Trips".equals(type)) open = new Intent(c, TripActivity.class).putExtra("trip",target.replace("trip:",""));
+        else if ("home".equals(target)) open = new Intent(c, MainActivity.class).putExtra(MainActivity.TAB_EXTRA, "Home");
         else if (target.startsWith("pledge:")) open = new Intent(c, MainActivity.class).setAction(FinanceAlerts.OPEN_SPENDING).setData(android.net.Uri.parse("workbench://notice/pledge/" + android.net.Uri.encode(target.substring(7))));
         else if (!target.isEmpty()) open = new Intent(c, MainActivity.class).setAction(FinanceAlerts.OPEN_SPENDING).setData(android.net.Uri.parse("workbench://notice/details/" + target));
         else open = new Intent(c, AlertsActivity.class);

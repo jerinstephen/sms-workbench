@@ -26,6 +26,8 @@ public class SpendingWidget extends AppWidgetProvider {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final java.util.concurrent.Executor WORKER = Executors.newSingleThreadExecutor();
     private static volatile long refreshId;
+    private static Context pendingContext;
+    private static final Runnable COALESCED_REFRESH = () -> refreshOnMain(pendingContext, () -> {});
 
     static boolean showAmounts(Context context, boolean cards) {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -59,8 +61,14 @@ public class SpendingWidget extends AppWidgetProvider {
 
     static void refresh(Context context) {
         var app = context.getApplicationContext();
-        if (Looper.myLooper() == Looper.getMainLooper()) refreshOnMain(app, () -> {});
-        else MAIN.post(() -> refreshOnMain(app, () -> {}));
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            MAIN.removeCallbacks(COALESCED_REFRESH);
+            refreshOnMain(app, () -> {});
+        } else MAIN.post(() -> {
+            pendingContext = app;
+            MAIN.removeCallbacks(COALESCED_REFRESH);
+            MAIN.postDelayed(COALESCED_REFRESH, 200);
+        });
     }
 
     private record Hosts(AppWidgetManager manager, int[] monthly, int[] daily, int[] card, int[] categories,
@@ -133,9 +141,10 @@ public class SpendingWidget extends AppWidgetProvider {
         try {
             var zone = ZoneId.systemDefault();
             var day = LocalDate.now(zone);
-            var data = new WorkbenchStore(context).read();
+            var data = new WorkbenchStore(context).readFinanceState().data();
             var adjustments = data.adjustments();
             var messages = data.inbox().messages();
+            var accounts = cards || outlook ? CardAccounts.index(messages, zone, adjustments) : java.util.Collections.<CardAccounts.Account>emptyList();
             CardWidgetSummary cardTotals = null;
             String model = context.getSharedPreferences("expense_forecast", Context.MODE_PRIVATE).getString("model", "");
             CardComparison cardForecast = null;
@@ -147,7 +156,7 @@ public class SpendingWidget extends AppWidgetProvider {
                 var history = new java.util.HashMap<LocalDate, Double>();
                 var settings = context.getSharedPreferences("card_settings", Context.MODE_PRIVATE);
                 var summary = new CardWidgetSummary.Builder();
-                for (var card : CardAccounts.index(messages, zone, adjustments)) {
+                for (var card : accounts) {
                     var id = card.id();
                     if (!card.credit() || settings.getBoolean("hidden:" + id, false)) continue;
                     visibleCards.add(id.toString());
@@ -182,7 +191,7 @@ public class SpendingWidget extends AppWidgetProvider {
             }
             PaydayPlan.SplitOverview paydaySplit = null;
             if (outlook) {
-                var cardAccounts = CardAccounts.index(messages, zone, adjustments);
+                var cardAccounts = accounts;
                 var settings = context.getSharedPreferences("card_settings", Context.MODE_PRIVATE);
                 CardAccounts.Account primaryCard = null;
                 CardBillingSummary primarySummary = null;

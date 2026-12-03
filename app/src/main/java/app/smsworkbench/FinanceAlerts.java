@@ -154,7 +154,7 @@ public final class FinanceAlerts extends BroadcastReceiver {
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_ONE_SHOT);
             String bank = BankBalances.bankFor(new Ledger.Message(sender,body,System.currentTimeMillis(),1,false));
             var data = new NotificationFactory.Otp((bank == null || bank.isEmpty() ? "Verification" : bank)+" OTP",
-                "Verification requested",System.currentTimeMillis()+60000);
+                "Verification requested",code,System.currentTimeMillis()+60000);
             boolean posted = post(context,tag,id,NotificationFactory.otp(context,data,launch));
             if (posted) AlertHistory.add(context,"otp:"+id,"OTP","OTP received",data.context(),"");
             if (posted) NotificationFactory.tick(context,tag,id,data,launch);
@@ -168,36 +168,11 @@ public final class FinanceAlerts extends BroadcastReceiver {
         AlertHistory.add(context,"money:"+sms.fingerprint(),"Money",NotificationFactory.money(parsed.amount)+" · "+parsed.kind.label,
             sender+" · "+CategoryReview.merchant(message),sms.fingerprint());
         boolean card = CardAccounts.isCreditCard(message) || Trip.classify(message)==Trip.Method.CARD;
-        if (parsed.kind==FinanceSms.Kind.EXPENSE) {
-            if (!optedIn(context,false)) return;
-            post(context,FINANCE_CHANNEL,id,NotificationFactory.transaction(context,sms,card,NotificationFactory.summary(context,sms)));
-            return;
-        }
-        var open = new Intent(context, MainActivity.class).setAction(OPEN_SPENDING)
-            .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        var launch = PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        var details = new AlertDetails(parsed, message, sender);
-        var amount = AmountStyle.amount(context, parsed.kind, "₹" + parsed.amount.setScale(2).toPlainString());
-        var title = android.text.TextUtils.concat(amount, " · ", parsed.kind.label);
-        String preview = details.heading.equals(parsed.kind.label) ? details.compact
-            : details.heading + (details.compact.equals(parsed.kind.label) ? "" : " · " + details.compact);
-        String expanded = details.heading.equals(parsed.kind.label) ? details.expanded
-            : details.heading + "\n" + details.expanded;
-        var builder = new Notification.Builder(context, deliveryChannel(context,false))
-            .setSmallIcon(R.drawable.nav_spending)
-            .setCategory(Notification.CATEGORY_STATUS)
-            .setContentTitle(title)
-            .setLocalOnly(true)
-            .setContentText(preview)
-            .setStyle(new Notification.BigTextStyle().bigText(expanded))
-            .addAction(new Notification.Action.Builder(null, "View spending", launch).build())
-            .setVisibility(Notification.VISIBILITY_SECRET)
-            .setOnlyAlertOnce(true)
-            .setAutoCancel(true)
-            .setContentIntent(launch);
-        NotificationFactory.privacy(context,builder,"Transaction alert",false);
-        post(context, FINANCE_CHANNEL, id, builder.build());
+        if (!optedIn(context,false)) return;
+        var summary = parsed.kind == FinanceSms.Kind.EXPENSE ? NotificationFactory.summary(context,sms) : Awareness.Summary.EMPTY;
+        post(context,FINANCE_CHANNEL,id,NotificationFactory.transaction(context,sms,card,summary));
     }
+
 
     static void refreshPrivacy(Context context) {
         var manager=context.getSystemService(NotificationManager.class);

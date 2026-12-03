@@ -46,6 +46,7 @@ final class PhoneInbox {
             int seen = 0;
             long estimatedBytes = 8;
             while (messages.size() < limit && cursor.moveToNext()) {
+                if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException("SMS sync stopped.");
                 while (progress != null && progress.isPaused()) {
                     try { Thread.sleep(150); } catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); break; }
                 }
@@ -64,7 +65,7 @@ final class PhoneInbox {
                 }
                 messages.add(message);
                 if (progress != null && (seen % 250 == 0 || seen == total)) {
-                    progress.onProgress(seen, total, new ArrayList<>(messages));
+                    progress.onProgress(seen, total, Collections.emptyList());
                 }
             }
         } catch (SecurityException error) {

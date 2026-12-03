@@ -100,8 +100,28 @@ public final class AlertsActivity extends GateActivity {
         var types = card(page);
         if (BuildConfig.PHONE_SMS) toggle(types, "Transactions", "Every recognized bank or card SMS", FinanceAlerts.optedIn(this, false), enabled -> enable("Money", enabled));
         if (!BuildConfig.FINANCE_ONLY && BuildConfig.PHONE_SMS) toggle(types, "OTP", "Unlock to copy a verification code", FinanceAlerts.optedIn(this, true), enabled -> enable("OTP", enabled));
+        if (!BuildConfig.FINANCE_ONLY && BuildConfig.PHONE_SMS) toggle(types,
+            "Show OTP when unlocked", "Codes are always hidden on the lock screen", preferences.feature("otp_visible", true),
+            value -> preferences.featureSet("otp_visible", value));
         toggle(types, "Smart alerts", "Budget and unusual debit alerts", preferences.enabled("Smart"), enabled -> enable("Smart", enabled));
         if (preferences.enabled("Smart")) {
+            button(types, "Low-balance threshold · " + (preferences.lowBalancePaise() == 0 ? "Not set" : Trip.money(preferences.lowBalancePaise())), false, () -> {
+                var amount = new EditText(this);
+                amount.setSingleLine();
+                amount.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+                amount.setText(java.math.BigDecimal.valueOf(preferences.lowBalancePaise(), 2).toPlainString());
+                var dialog = new AlertDialog.Builder(this).setTitle("Low bank balance (₹)")
+                    .setMessage("Alert when the combined SMS-estimated bank balance falls below this amount. Zero turns it off.")
+                    .setView(amount).setNegativeButton("Cancel", null).setPositiveButton("Save", null).show();
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+                    try {
+                        long value = new java.math.BigDecimal(amount.getText().toString()).movePointRight(2).longValueExact();
+                        if (value < 0) throw new IllegalArgumentException();
+                        preferences.lowBalancePaise(value);
+                        dialog.dismiss(); render(); SmartAlerts.refresh(this);
+                    } catch (RuntimeException invalid) { amount.setError("Enter a nonnegative amount with up to two decimal places"); }
+                });
+            });
             toggle(types,"Bill and EMI shortfalls","When the estimated balance is below the upcoming payment",preferences.feature("shortfall",true),v -> preferences.featureSet("shortfall",v));
             toggle(types,"Category budgets","Monthly budget usage based on SMS detected",preferences.feature("budget",true),v -> preferences.featureSet("budget",v));
             toggle(types,"Unusual debits","Compares with recent purchases",preferences.feature("unusual",true),v -> preferences.featureSet("unusual",v));

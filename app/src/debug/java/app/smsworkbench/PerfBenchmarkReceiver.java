@@ -50,6 +50,7 @@ public final class PerfBenchmarkReceiver extends BroadcastReceiver {
                         autoCount++;
                     }
                 }
+                store.saveHomeActions(HomeActionSummary.compute(WorkbenchStore.revision(), financial, data.daily(), data.adjustments(), zone));
                 store.saveHomeSummary(store.computeHomeSummary(
                     data.inbox().messages().size(), autoCount, data.daily(), data.adjustments(),
                     zone, totals, analytics, balances, cards, plan));

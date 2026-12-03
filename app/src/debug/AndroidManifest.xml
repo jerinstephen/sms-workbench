@@ -3,5 +3,6 @@
         <receiver
             android:name=".PerfBenchmarkReceiver"
             android:exported="true" />
+        <receiver android:name=".ReviewRegressionReceiver" android:exported="true" />
     </application>
 </manifest>

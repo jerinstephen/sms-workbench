@@ -9,7 +9,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.*;
 
-@Database(entities = {WorkbenchDatabase.Part.class, WorkbenchDatabase.OverrideRow.class, WorkbenchDatabase.TransactionRow.class, WorkbenchDatabase.HomeSummaryRow.class}, version = 6, exportSchema = false)
+@Database(entities = {WorkbenchDatabase.Part.class, WorkbenchDatabase.OverrideRow.class, WorkbenchDatabase.TransactionRow.class, WorkbenchDatabase.HomeSummaryRow.class}, version = 7, exportSchema = false)
 public abstract class WorkbenchDatabase extends RoomDatabase {
     @Entity(tableName = "parts", primaryKeys = {"owner", "part"})
     public static class Part {
@@ -26,7 +26,10 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
     }
 
     @Entity(tableName = "transactions", indices = {
-        @Index("timestamp"), @Index("category"), @Index("merchant"), @Index("is_financial")
+        @Index("timestamp"), @Index("category"), @Index("merchant"), @Index("is_financial"),
+        @Index(value = {"timestamp", "fingerprint"}, orders = {Index.Order.DESC, Index.Order.ASC}),
+        @Index(value = {"is_financial", "timestamp", "fingerprint"}, orders = {Index.Order.ASC, Index.Order.DESC, Index.Order.ASC}),
+        @Index(value = {"is_financial", "category", "timestamp", "fingerprint"}, orders = {Index.Order.ASC, Index.Order.ASC, Index.Order.DESC, Index.Order.ASC})
     })
     public static class TransactionRow {
         @PrimaryKey @NonNull public String fingerprint = "";
@@ -157,9 +160,17 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
         }
     };
 
+    static final Migration MIGRATION_6_7 = new Migration(6, 7) {
+        @Override public void migrate(@NonNull SupportSQLiteDatabase db) {
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_transactions_timestamp_fingerprint ON transactions(timestamp DESC, fingerprint ASC)");
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_transactions_is_financial_timestamp_fingerprint ON transactions(is_financial, timestamp DESC, fingerprint ASC)");
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_transactions_is_financial_category_timestamp_fingerprint ON transactions(is_financial, category, timestamp DESC, fingerprint ASC)");
+        }
+    };
+
     static synchronized WorkbenchDatabase open(Context context) {
         if (instance == null) instance = Room.databaseBuilder(context.getApplicationContext(),
-            WorkbenchDatabase.class, "workbench.sqlite").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build();
+            WorkbenchDatabase.class, "workbench.sqlite").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).build();
         return instance;
     }
 

@@ -78,7 +78,7 @@ Choose **Add credit-card widget** for cycle spending, estimated bill remaining, 
 - Open **Budgets** from spending analytics to set monthly category limits and see how much is spent, remaining, or over budget.
 - Open **Original expense SMS** to browse a month, search by merchant or sender, and open the original message.
 - The **Reminder calendar** shows an agenda for the selected day. Open its reminder cards to snooze, edit, or mark a reminder done.
-- In **Settings**, enable financial and OTP alerts and grant the required Android permissions. Financial notifications lead with the signed amount and transaction type. Expand a notification for available bank, masked account, payment method, balance, and reference details. **Copy OTP** requires unlocking and hides the code from the notification preview.
+- In **Settings**, enable financial and OTP alerts and grant the required Android permissions. Financial notifications lead with the signed amount and transaction type. Expand a notification for available bank, masked account, payment method, balance, and reference details. **Copy OTP** copies in one tap when unlocked. Codes are hidden on the lock screen; Notifications → Show OTP when unlocked controls their unlocked display. Workbench PIN protection still requires authentication.
 - Enable **Expense location** in Settings to record approximate device location for eligible new expenses. **View spend location on map** opens the saved coordinates when available.
 
 Spending is an estimate based on recognized SMS. Bank formats, unmatched transfers, duplicate alerts, and partial months can affect totals and comparisons.
@@ -146,3 +146,9 @@ Open Analytics → More → Budgets. Select the month, choose **Create savings p
 **Upcoming expense forecast** estimates each of the next seven dates and the next calendar month from up to 84 completed local days. Forecasting starts with at least 14 days of history and spending on three days. A missing day inside that window counts as zero. Import gaps and one-off expenses can materially affect the estimate.
 
 The daily average runs offline by default. Tap **Download model** once to install and activate the seasonal model. It blends weekday, recent 14-day and overall averages. **Import model file** accepts the supplied weekday-spending.swbm. If a personal server is configured, the app downloads the model automatically. With no server, it installs the bundled model immediately. A failed download keeps an active model or uses the bundled model on first install. Deploy server/weekday-spending.swbm alongside report_server.py to serve it at /models/weekday-spending.swbm. Only model bytes are downloaded. Transactions stay on the phone for forecasting.
+
+## Startup and notification stabilization
+
+Home opens from the saved balance, spending plan, and action summary while refresh runs in the background. Bills/EMIs and transactions needing review are available directly on Home. Financial and OTP notifications have targeted actions; repayment notices distinguish payments from new purchases. Under Alerts → Notifications → Smart alerts, set a low bank balance threshold (zero leaves it off).
+
+See [implementation and validation](docs/performance-ux-review.md) for database migration, recovery behavior, benchmarks, and remaining measurement limits.

@@ -17,7 +17,7 @@ public final class SmartAlertJob extends JobService {
     @Override public boolean onStartJob(JobParameters params) {
         new Thread(()-> {
             boolean retry=false;
-            try { SmartAlerts.evaluate(this,new WorkbenchStore(this).read()); }
+            try { SmartAlerts.evaluate(this,new WorkbenchStore(this).readFinanceState().data()); }
             catch(Exception unavailable) { retry=true; }
             jobFinished(params,retry);
         },"workbench-alert-job").start();
