@@ -61,14 +61,14 @@
             <app.smsworkbench.SectionLabelView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Today's Pace" />
+                android:text="@string/ui_text_today_s_pace_7091a5" />
 
             <TextView
                 android:id="@+id/today_pace_setup_title"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:text="Set Up Your Pace"
+                android:text="@string/ui_text_set_up_your_pace_da2578"
                 android:textSize="20sp"
                 android:textStyle="bold"
                 android:textColor="?attr/wbText" />
@@ -79,7 +79,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:layout_marginBottom="14dp"
-                android:text="Answer three quick questions to see what you can safely spend each day until payday."
+                android:text="@string/ui_text_answer_three_quick_questions_to_see_what_4caecf"
                 android:textSize="14sp"
                 android:textColor="?attr/wbTextMuted" />
 
@@ -87,7 +87,7 @@
                 android:id="@+id/today_pace_setup_btn"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Set Your Pace" />
+                android:text="@string/ui_text_set_your_pace_ae1e87" />
         </LinearLayout>
 
         <!-- Active Pace State -->
@@ -118,7 +118,7 @@
                     <app.smsworkbench.SectionLabelView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Today's Pace" />
+                        android:text="@string/ui_text_today_s_pace_7091a5" />
 
                     <app.smsworkbench.MoneyTextView
                         android:id="@+id/today_pace_amount"
@@ -177,7 +177,7 @@
                     android:layout_height="wrap_content"
                     android:minWidth="48dp"
                     android:minHeight="48dp"
-                    android:text="Edit"
+                    android:text="@string/ui_text_edit_464c4f"
                     android:textAllCaps="false"
                     android:textSize="14sp"
                     android:textStyle="bold"
@@ -229,7 +229,7 @@
                     android:id="@+id/today_pause_title"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Thinking of buying something?"
+                    android:text="@string/ui_text_thinking_of_buying_something_c36dcf"
                     android:textSize="16sp"
                     android:textStyle="bold"
                     android:textColor="?attr/wbTextOnAccent" />
@@ -239,7 +239,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Check it against today's pace first"
+                    android:text="@string/ui_text_check_it_against_today_s_pace_first_f3caab"
                     android:textSize="13sp"
                     android:textColor="?attr/wbTextOnAccent" />
             </LinearLayout>
@@ -274,7 +274,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Saved by waiting"
+                android:text="@string/ui_text_saved_by_waiting_b27506"
                 android:textSize="14sp"
                 android:textStyle="bold"
                 android:textColor="?attr/wbText" />

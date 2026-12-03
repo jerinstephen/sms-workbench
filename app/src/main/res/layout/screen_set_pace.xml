@@ -9,7 +9,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginBottom="16dp"
-        android:text="Three quick answers give you a daily amount you can actually keep to."
+        android:text="@string/ui_text_three_quick_answers_give_you_a_daily_amo_ee1bc2"
         android:textSize="14sp"
         android:textColor="?attr/wbTextMuted" />
 
@@ -24,7 +24,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="10dp"
-            android:text="When Is Your Next Payday?"
+            android:text="@string/ui_text_when_is_your_next_payday_371996"
             android:textSize="16sp"
             android:textStyle="bold"
             android:textColor="?attr/wbText" />
@@ -71,7 +71,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="10dp"
-            android:text="Anything to Protect for Savings?"
+            android:text="@string/ui_text_anything_to_protect_for_savings_ddd565"
             android:textSize="16sp"
             android:textStyle="bold"
             android:textColor="?attr/wbText" />
@@ -111,7 +111,7 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Bills Before Payday"
+            android:text="@string/ui_text_bills_before_payday_a95b2b"
             android:textSize="16sp"
             android:textStyle="bold"
             android:textColor="?attr/wbText" />
@@ -122,7 +122,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
             android:layout_marginBottom="10dp"
-            android:text="Found in your SMS. Ticked ones are set aside."
+            android:text="@string/ui_text_found_in_your_sms_ticked_ones_are_set_as_40c1d3"
             android:textSize="13sp"
             android:textColor="?attr/wbTextMuted" />
 
@@ -136,7 +136,7 @@
             android:id="@+id/pace_bills_empty"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="No upcoming bills detected before payday. Add any manual reserve under More options."
+            android:text="@string/ui_text_no_upcoming_bills_detected_before_payday_9b14c3"
             android:textSize="13sp"
             android:textColor="?attr/wbTextMuted"
             android:visibility="gone" />
@@ -159,7 +159,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="More options · income, card budget, UPI share"
+            android:text="@string/ui_text_more_options_income_card_budget_upi_shar_104553"
             android:textSize="14sp"
             android:textColor="?attr/wbTextMuted" />
 
@@ -250,7 +250,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Your Pace" />
+                android:text="@string/ui_text_your_pace_033070" />
 
             <app.smsworkbench.MoneyTextView
                 android:id="@+id/pace_preview_amount"
@@ -264,7 +264,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="4dp"
-                android:text="a day"
+                android:text="@string/ui_text_a_day_4ed042"
                 android:textSize="14sp"
                 android:textColor="?attr/wbTextMuted" />
         </LinearLayout>
@@ -281,7 +281,7 @@
             android:id="@+id/pace_save_btn"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Save Plan" />
+            android:text="@string/ui_text_save_plan_22995c" />
     </app.smsworkbench.WorkbenchCardView>
 
 </LinearLayout>

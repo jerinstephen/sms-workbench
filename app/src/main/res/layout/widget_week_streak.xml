@@ -21,7 +21,7 @@
             android:includeFontPadding="false"
             android:letterSpacing="0.06"
             android:maxLines="1"
-            android:text="This Week"
+            android:text="@string/ui_text_this_week_017cb5"
             android:textAllCaps="true"
             android:textColor="@color/widget_secondary"
             android:textSize="11sp"
@@ -34,7 +34,7 @@
             android:ellipsize="end"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="0 days under pace"
+            android:text="@string/ui_text_0_days_under_pace_e1033c"
             android:textColor="@color/widget_ok"
             android:textSize="13sp"
             android:textStyle="bold" />
@@ -48,38 +48,38 @@
         android:orientation="horizontal">
 
         <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-            <TextView android:id="@+id/streak_letter_0" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:text="M" android:textColor="@color/widget_secondary" android:textSize="12sp" android:textStyle="bold" />
-            <ImageView android:id="@+id/streak_dot_0" android:layout_width="30dp" android:layout_height="30dp" android:layout_marginTop="6dp" android:contentDescription="Monday" android:scaleType="fitCenter" />
+            <TextView android:id="@+id/streak_letter_0" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:text="@string/ui_text_m_08f271" android:textColor="@color/widget_secondary" android:textSize="12sp" android:textStyle="bold" />
+            <ImageView android:id="@+id/streak_dot_0" android:layout_width="30dp" android:layout_height="30dp" android:layout_marginTop="6dp" android:contentDescription="@string/ui_text_monday_6a00df" android:scaleType="fitCenter" />
         </LinearLayout>
 
         <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-            <TextView android:id="@+id/streak_letter_1" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:text="T" android:textColor="@color/widget_secondary" android:textSize="12sp" android:textStyle="bold" />
-            <ImageView android:id="@+id/streak_dot_1" android:layout_width="30dp" android:layout_height="30dp" android:layout_marginTop="6dp" android:contentDescription="Tuesday" android:scaleType="fitCenter" />
+            <TextView android:id="@+id/streak_letter_1" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:text="@string/ui_text_t_e632b7" android:textColor="@color/widget_secondary" android:textSize="12sp" android:textStyle="bold" />
+            <ImageView android:id="@+id/streak_dot_1" android:layout_width="30dp" android:layout_height="30dp" android:layout_marginTop="6dp" android:contentDescription="@string/ui_text_tuesday_7d8af1" android:scaleType="fitCenter" />
         </LinearLayout>
 
         <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-            <TextView android:id="@+id/streak_letter_2" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:text="W" android:textColor="@color/widget_secondary" android:textSize="12sp" android:textStyle="bold" />
-            <ImageView android:id="@+id/streak_dot_2" android:layout_width="30dp" android:layout_height="30dp" android:layout_marginTop="6dp" android:contentDescription="Wednesday" android:scaleType="fitCenter" />
+            <TextView android:id="@+id/streak_letter_2" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:text="@string/ui_text_w_fcb5f4" android:textColor="@color/widget_secondary" android:textSize="12sp" android:textStyle="bold" />
+            <ImageView android:id="@+id/streak_dot_2" android:layout_width="30dp" android:layout_height="30dp" android:layout_marginTop="6dp" android:contentDescription="@string/ui_text_wednesday_c0a6cc" android:scaleType="fitCenter" />
         </LinearLayout>
 
         <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-            <TextView android:id="@+id/streak_letter_3" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:text="T" android:textColor="@color/widget_secondary" android:textSize="12sp" android:textStyle="bold" />
-            <ImageView android:id="@+id/streak_dot_3" android:layout_width="30dp" android:layout_height="30dp" android:layout_marginTop="6dp" android:contentDescription="Thursday" android:scaleType="fitCenter" />
+            <TextView android:id="@+id/streak_letter_3" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:text="@string/ui_text_t_e632b7" android:textColor="@color/widget_secondary" android:textSize="12sp" android:textStyle="bold" />
+            <ImageView android:id="@+id/streak_dot_3" android:layout_width="30dp" android:layout_height="30dp" android:layout_marginTop="6dp" android:contentDescription="@string/ui_text_thursday_fc2662" android:scaleType="fitCenter" />
         </LinearLayout>
 
         <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-            <TextView android:id="@+id/streak_letter_4" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:text="F" android:textColor="@color/widget_secondary" android:textSize="12sp" android:textStyle="bold" />
-            <ImageView android:id="@+id/streak_dot_4" android:layout_width="30dp" android:layout_height="30dp" android:layout_marginTop="6dp" android:contentDescription="Friday" android:scaleType="fitCenter" />
+            <TextView android:id="@+id/streak_letter_4" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:text="@string/ui_text_f_f67ab1" android:textColor="@color/widget_secondary" android:textSize="12sp" android:textStyle="bold" />
+            <ImageView android:id="@+id/streak_dot_4" android:layout_width="30dp" android:layout_height="30dp" android:layout_marginTop="6dp" android:contentDescription="@string/ui_text_friday_e21f3f" android:scaleType="fitCenter" />
         </LinearLayout>
 
         <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-            <TextView android:id="@+id/streak_letter_5" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:text="S" android:textColor="@color/widget_secondary" android:textSize="12sp" android:textStyle="bold" />
-            <ImageView android:id="@+id/streak_dot_5" android:layout_width="30dp" android:layout_height="30dp" android:layout_marginTop="6dp" android:contentDescription="Saturday" android:scaleType="fitCenter" />
+            <TextView android:id="@+id/streak_letter_5" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:text="@string/ui_text_s_8de0b3" android:textColor="@color/widget_secondary" android:textSize="12sp" android:textStyle="bold" />
+            <ImageView android:id="@+id/streak_dot_5" android:layout_width="30dp" android:layout_height="30dp" android:layout_marginTop="6dp" android:contentDescription="@string/ui_text_saturday_dbe35c" android:scaleType="fitCenter" />
         </LinearLayout>
 
         <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-            <TextView android:id="@+id/streak_letter_6" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:text="S" android:textColor="@color/widget_secondary" android:textSize="12sp" android:textStyle="bold" />
-            <ImageView android:id="@+id/streak_dot_6" android:layout_width="30dp" android:layout_height="30dp" android:layout_marginTop="6dp" android:contentDescription="Sunday" android:scaleType="fitCenter" />
+            <TextView android:id="@+id/streak_letter_6" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:text="@string/ui_text_s_8de0b3" android:textColor="@color/widget_secondary" android:textSize="12sp" android:textStyle="bold" />
+            <ImageView android:id="@+id/streak_dot_6" android:layout_width="30dp" android:layout_height="30dp" android:layout_marginTop="6dp" android:contentDescription="@string/ui_text_sunday_873fef" android:scaleType="fitCenter" />
         </LinearLayout>
     </LinearLayout>
 
@@ -90,7 +90,7 @@
         android:ellipsize="end"
         android:includeFontPadding="false"
         android:maxLines="1"
-        android:text="Filled tick means no spending that day."
+        android:text="@string/ui_text_filled_tick_means_no_spending_that_day_81eaf1"
         android:textColor="@color/widget_secondary"
         android:textSize="12sp" />
 </LinearLayout>

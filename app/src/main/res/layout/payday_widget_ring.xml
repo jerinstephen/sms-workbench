@@ -14,7 +14,7 @@
         android:ellipsize="end"
         android:gravity="center_horizontal"
         android:maxLines="1"
-        android:text="UPI left today"
+        android:text="@string/ui_text_upi_left_today_bfed46"
         android:textColor="#9DA4B2"
         android:textSize="12sp" />
 
@@ -28,7 +28,7 @@
             android:id="@+id/payday_ring"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:contentDescription="Daily limit ring" />
+            android:contentDescription="@string/ui_text_daily_limit_ring_bcf9c1" />
 
         <LinearLayout
             android:id="@+id/payday_ring_center"
@@ -41,7 +41,7 @@
                 android:id="@+id/payday_value"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="₹120"
+                android:text="@string/ui_text_120_3352f7"
                 android:textColor="#FFFFFF"
                 android:textSize="18sp"
                 android:textStyle="bold" />
@@ -50,7 +50,7 @@
                 android:id="@+id/payday_of_total"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="of ₹420"
+                android:text="@string/ui_text_of_420_a7d960"
                 android:textColor="#9DA4B2"
                 android:textSize="11sp" />
         </LinearLayout>
@@ -66,7 +66,7 @@
         android:paddingTop="3dp"
         android:paddingEnd="10dp"
         android:paddingBottom="3dp"
-        android:text="₹80 over today"
+        android:text="@string/ui_text_80_over_today_56e6d7"
         android:textColor="#F5C451"
         android:textSize="11sp"
         android:textStyle="bold"
@@ -79,7 +79,7 @@
         android:ellipsize="end"
         android:gravity="center_horizontal"
         android:maxLines="1"
-        android:text="Payday in 10 days"
+        android:text="@string/ui_text_payday_in_10_days_76d421"
         android:textColor="#9DA4B2"
         android:textSize="11sp" />
 </LinearLayout>

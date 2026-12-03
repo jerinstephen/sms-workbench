@@ -30,7 +30,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Before You Buy"
+            android:text="@string/ui_text_before_you_buy_cbf134"
             android:textSize="22sp"
             android:textStyle="bold"
             android:textColor="?attr/wbText" />
@@ -39,10 +39,10 @@
             android:id="@+id/pause_close_btn"
             android:layout_width="48dp"
             android:layout_height="48dp"
-            android:text="✕"
+            android:text="@string/ui_text__be64f2"
             android:textSize="16sp"
             android:textAllCaps="false"
-            android:contentDescription="Close"
+            android:contentDescription="@string/ui_text_close_7d9eb7"
             android:stateListAnimator="@null" />
     </LinearLayout>
 
@@ -50,7 +50,7 @@
     <app.smsworkbench.SectionLabelView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="What Is It?"
+        android:text="@string/ui_text_what_is_it_64de24"
         android:layout_marginBottom="6dp" />
 
     <EditText
@@ -72,7 +72,7 @@
     <app.smsworkbench.SectionLabelView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="How Much?"
+        android:text="@string/ui_text_how_much_208bde"
         android:layout_marginBottom="6dp" />
 
     <LinearLayout
@@ -90,7 +90,7 @@
             android:id="@+id/pause_rupee_prefix"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="₹"
+            android:text="@string/ui_text__d8c3e8"
             android:textSize="22sp"
             android:textStyle="bold"
             android:textColor="?attr/wbText"
@@ -177,7 +177,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginBottom="18dp"
-        android:text="Sleep on it. If you still want it tomorrow, it's a real want, and buying it then is a fine choice."
+        android:text="@string/ui_text_sleep_on_it_if_you_still_want_it_tomorro_18d8ee"
         android:textSize="14sp"
         android:textColor="?attr/wbTextMuted" />
 
@@ -187,20 +187,20 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginBottom="10dp"
-        android:text="Remind Me Tomorrow" />
+        android:text="@string/ui_text_remind_me_tomorrow_a51b51" />
 
     <app.smsworkbench.WorkbenchPrimaryButton
         android:id="@+id/pause_skip_btn"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginBottom="8dp"
-        android:text="I'll Skip It" />
+        android:text="@string/ui_text_i_ll_skip_it_715cf5" />
 
     <app.smsworkbench.WorkbenchPrimaryButton
         android:id="@+id/pause_buy_now_btn"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Buy It Now" />
+        android:text="@string/ui_text_buy_it_now_0e4fc3" />
 
     <!-- Waiting Items Section (optional) -->
     <LinearLayout
@@ -214,7 +214,7 @@
         <app.smsworkbench.SectionLabelView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Waiting Items"
+            android:text="@string/ui_text_waiting_items_ef09aa"
             android:layout_marginBottom="8dp" />
 
         <LinearLayout

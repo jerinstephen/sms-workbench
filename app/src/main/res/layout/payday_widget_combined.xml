@@ -19,7 +19,7 @@
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="Safe to spend until payday"
+            android:text="@string/ui_text_safe_to_spend_until_payday_228efc"
             android:textColor="#9DA4B2"
             android:textSize="12sp" />
 
@@ -34,7 +34,7 @@
                 android:id="@+id/payday_value"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="₹620"
+                android:text="@string/ui_text_620_067434"
                 android:textColor="#FFFFFF"
                 android:textSize="26sp"
                 android:textStyle="bold" />
@@ -44,7 +44,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:paddingStart="6dp"
-                android:text="a day"
+                android:text="@string/ui_text_a_day_4ed042"
                 android:textColor="#9DA4B2"
                 android:textSize="13sp" />
         </LinearLayout>
@@ -60,7 +60,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="end"
-            android:text="Payday in 10 days"
+            android:text="@string/ui_text_payday_in_10_days_76d421"
             android:textColor="#9DA4B2"
             android:textSize="11sp" />
 
@@ -70,7 +70,7 @@
             android:layout_height="7dp"
             android:layout_marginTop="6dp"
             android:layout_marginBottom="6dp"
-            android:contentDescription="UPI and card split"
+            android:contentDescription="@string/ui_text_upi_and_card_split_b56250"
             android:scaleType="fitXY" />
 
         <TextView
@@ -80,7 +80,7 @@
             android:ellipsize="end"
             android:gravity="end"
             android:maxLines="1"
-            android:text="• UPI ₹420  • Card ₹200"
+            android:text="@string/ui_text_upi_420_card_200_cd435c"
             android:textColor="#9DA4B2"
             android:textSize="11sp" />
     </LinearLayout>

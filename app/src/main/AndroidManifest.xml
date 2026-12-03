@@ -84,14 +84,14 @@
             android:exported="false"
             android:excludeFromRecents="true" />
         <receiver android:name="app.smsworkbench.UpiPaydayWidget"
-            android:exported="false" android:label="UPI · Safe to spend">
+            android:exported="false" android:label="@string/payday_upi_safe_to_spend">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/upi_payday_info" />
         </receiver>
         <receiver android:name="app.smsworkbench.CardPaydayWidget"
-            android:exported="false" android:label="Credit card · Safe to spend">
+            android:exported="false" android:label="@string/payday_card_safe_to_spend">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -113,7 +113,7 @@
         <service android:name="app.smsworkbench.CheckBuyTileService"
             android:exported="true"
             android:icon="@drawable/trip_upi"
-            android:label="Check Before You Buy"
+            android:label="@string/check_buy_long"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />

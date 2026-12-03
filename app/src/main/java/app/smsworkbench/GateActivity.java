@@ -31,15 +31,15 @@ abstract class GateActivity extends Activity {
         final String id = "stephen.bj@ybl";
         final String recipient = "B JERIN STEPHEN";
         var dialog = new AlertDialog.Builder(this)
-            .setTitle("Support via UPI")
+            .setTitle(R.string.ui_title_support_via_upi_569395)
             .setMessage(recipient + "\n" + id)
-            .setNeutralButton("Copy ID", (d, w) -> {
+            .setNeutralButton(R.string.ui_button_copy_id_72ac0d, (d, w) -> {
                 var clipboard = getSystemService(android.content.ClipboardManager.class);
                 clipboard.setPrimaryClip(android.content.ClipData.newPlainText("UPI ID", id));
                 Toast.makeText(this, "UPI ID copied", Toast.LENGTH_SHORT).show();
             })
-            .setNegativeButton("Close", null)
-            .setPositiveButton("Open UPI app", null).create();
+            .setNegativeButton(R.string.ui_button_close_7d9eb7, null)
+            .setPositiveButton(R.string.ui_button_open_upi_app_90c2d0, null).create();
         dialog.show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             var uri = new android.net.Uri.Builder().scheme("upi").authority("pay")
@@ -179,8 +179,8 @@ abstract class GateActivity extends Activity {
         if (enabled()) {
             var current = secretEntry("Current PIN");
             current.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(12)});
-            var removal = new AlertDialog.Builder(this).setTitle("Remove PIN Lock")
-                .setView(current).setNegativeButton("Cancel", null).setPositiveButton("Remove", null).show();
+            var removal = new AlertDialog.Builder(this).setTitle(R.string.ui_title_remove_pin_lock_8d01e6)
+                .setView(current).setNegativeButton(R.string.ui_button_cancel_19766e, null).setPositiveButton(R.string.ui_button_remove_c3812f, null).show();
             removal.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
                 String typed = current.getText().toString();
                 button.setEnabled(false);
@@ -204,8 +204,8 @@ abstract class GateActivity extends Activity {
         row.setOrientation(LinearLayout.VERTICAL);
         row.addView(pin);
         row.addView(repeat);
-        var dialog = new AlertDialog.Builder(this).setTitle("Set Workbench PIN").setView(row)
-            .setNegativeButton("Cancel", null).setPositiveButton("Set PIN", null).show();
+        var dialog = new AlertDialog.Builder(this).setTitle(R.string.ui_title_set_workbench_pin_170411).setView(row)
+            .setNegativeButton(R.string.ui_button_cancel_19766e, null).setPositiveButton(R.string.ui_button_set_pin_02c618, null).show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             String typed = pin.getText().toString();
             if (!typed.matches("[0-9]{6}") || !typed.equals(repeat.getText().toString())) {

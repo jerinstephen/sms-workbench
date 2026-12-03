@@ -34,7 +34,7 @@
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:text="—"
+                android:text="@string/ui_text__bda050"
                 android:textColor="@color/widget_text"
                 android:textSize="18sp"
                 android:textStyle="bold" />
@@ -48,7 +48,7 @@
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:text="left"
+                android:text="@string/ui_text_left_360f84"
                 android:textColor="@color/widget_secondary"
                 android:textSize="11sp" />
         </LinearLayout>
@@ -70,7 +70,7 @@
             android:includeFontPadding="false"
             android:letterSpacing="0.06"
             android:maxLines="1"
-            android:text="Today's Pace"
+            android:text="@string/ui_text_today_s_pace_7091a5"
             android:textAllCaps="true"
             android:textColor="@color/widget_secondary"
             android:textSize="11sp"
@@ -90,7 +90,7 @@
                 android:ellipsize="end"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:text="Set your pace"
+                android:text="@string/ui_text_set_your_pace_845aaf"
                 android:textColor="@color/widget_text"
                 android:textSize="20sp"
                 android:textStyle="bold" />
@@ -117,7 +117,7 @@
             android:ellipsize="end"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="Takes about a minute"
+            android:text="@string/ui_text_takes_about_a_minute_9d399e"
             android:textColor="@color/widget_secondary"
             android:textSize="12sp"
             android:visibility="visible" />
@@ -153,7 +153,7 @@
                 android:ellipsize="end"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:text="Pause Before Buying"
+                android:text="@string/ui_text_pause_before_buying_304486"
                 android:textColor="@color/widget_on_accent"
                 android:textSize="14sp"
                 android:textStyle="bold" />

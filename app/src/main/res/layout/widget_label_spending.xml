@@ -24,7 +24,7 @@
             android:ellipsize="end"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="All labelled ✓"
+            android:text="@string/ui_text_all_labelled_5b5ffe"
             android:textColor="@color/widget_ok"
             android:textSize="16sp"
             android:textStyle="bold" />
@@ -37,7 +37,7 @@
             android:ellipsize="end"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="Your categories are up to date"
+            android:text="@string/ui_text_your_categories_are_up_to_date_f999c5"
             android:textColor="@color/widget_secondary"
             android:textSize="12sp" />
     </LinearLayout>
@@ -55,7 +55,7 @@
         android:minHeight="48dp"
         android:paddingStart="18dp"
         android:paddingEnd="18dp"
-        android:text="Start"
+        android:text="@string/ui_text_start_e4bb9f"
         android:textColor="@color/widget_on_accent"
         android:textSize="14sp"
         android:textStyle="bold"

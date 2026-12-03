@@ -1,24 +1,24 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/daily_surface" android:padding="12dp" android:orientation="vertical">
-    <TextView android:id="@id/focus_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Monthly spending" android:textColor="#EEEEEE"/>
+    <TextView android:id="@id/focus_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/ui_text_monthly_spending_6564e9" android:textColor="#EEEEEE"/>
     <LinearLayout android:id="@id/focus_content" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:visibility="gone">
         <LinearLayout android:id="@+id/month_header" android:layout_width="match_parent" android:layout_height="wrap_content">
-            <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="Monthly spending" android:textStyle="bold" android:textColor="#FFFFFF" android:textSize="16sp"/>
+            <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="@string/ui_text_monthly_spending_6564e9" android:textStyle="bold" android:textColor="#FFFFFF" android:textSize="16sp"/>
             <TextView android:id="@+id/cat_title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="14sp" android:textColor="#D1D1D4"/>
         </LinearLayout>
-        <TextView android:id="@+id/income_prompt" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Set monthly income" android:textSize="16sp" android:textColor="#FFFFFF"/>
+        <TextView android:id="@+id/income_prompt" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/ui_text_set_monthly_income_8403d4" android:textSize="16sp" android:textColor="#FFFFFF"/>
         <LinearLayout android:id="@+id/income_metrics" android:layout_width="match_parent" android:layout_height="wrap_content">
             <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="start">
                 <TextView android:id="@+id/income_spent" android:layout_width="match_parent" android:gravity="start" android:layout_height="32dp" android:maxLines="1" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="12sp" android:autoSizeMaxTextSize="30sp" android:autoSizeStepGranularity="1sp" android:textStyle="bold" android:textColor="#FF919B"/>
-                <TextView android:id="@+id/income_spent_label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="of income spent" android:textSize="12sp" android:textColor="#DDDDDF"/>
+                <TextView android:id="@+id/income_spent_label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/ui_text_of_income_spent_4dcbbd" android:textSize="12sp" android:textColor="#DDDDDF"/>
             </LinearLayout>
             <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="end">
                 <TextView android:id="@+id/income_left" android:layout_width="match_parent" android:gravity="end" android:layout_height="32dp" android:maxLines="1" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="12sp" android:autoSizeMaxTextSize="30sp" android:autoSizeStepGranularity="1sp" android:textStyle="bold" android:textColor="#95E1BC"/>
-                <TextView android:id="@+id/income_left_label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="remaining" android:textSize="12sp" android:textColor="#DDDDDF"/>
+                <TextView android:id="@+id/income_left_label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/ui_text_remaining_43e3ec" android:textSize="12sp" android:textColor="#DDDDDF"/>
             </LinearLayout>
         </LinearLayout>
         <ProgressBar android:id="@+id/income_bar" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="8dp" android:layout_marginTop="4dp" android:progressTint="#FF919B" android:progressBackgroundTint="#95E1BC"/>
         <LinearLayout android:id="@+id/share_content" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical" android:layout_marginTop="10dp">
-            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Share of spending" android:textStyle="bold" android:textColor="#FAFAFA"/>
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/ui_text_share_of_spending_6d820c" android:textStyle="bold" android:textColor="#FAFAFA"/>
             <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center_vertical">
                 <ImageView android:id="@+id/cat_pie" android:layout_width="76dp" android:layout_height="match_parent" android:layout_marginEnd="10dp" android:scaleType="fitCenter" android:importantForAccessibility="no"/>
                 <TextView android:id="@+id/cat_legend" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center_vertical" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="9sp" android:autoSizeMaxTextSize="15sp" android:autoSizeStepGranularity="1sp" android:textColor="#F0F4F2"/>

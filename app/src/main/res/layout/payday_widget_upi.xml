@@ -16,7 +16,7 @@
             android:id="@+id/payday_icon"
             android:layout_width="18dp"
             android:layout_height="18dp"
-            android:contentDescription="UPI"
+            android:contentDescription="@string/ui_text_upi_7b06e0"
             android:src="@drawable/trip_upi"
             android:tint="#E87EA1" />
 
@@ -29,7 +29,7 @@
             android:maxLines="1"
             android:paddingStart="6dp"
             android:paddingEnd="6dp"
-            android:text="UPI · Safe to spend"
+            android:text="@string/payday_upi_safe_to_spend"
             android:textColor="#D0D5DF"
             android:textSize="13sp" />
 
@@ -39,7 +39,7 @@
             android:layout_height="34dp"
             android:layout_marginEnd="6dp"
             android:background="@drawable/widget_pill"
-            android:contentDescription="Check Before You Buy"
+            android:contentDescription="@string/check_buy_long"
             android:padding="7dp"
             android:src="@drawable/nav_spending"
             android:tint="#D0D5DF" />
@@ -53,7 +53,7 @@
             android:paddingTop="3dp"
             android:paddingEnd="10dp"
             android:paddingBottom="3dp"
-            android:text="On track"
+            android:text="@string/ui_text_on_track_eb54d2"
             android:textColor="#7BE0A8"
             android:textSize="11sp"
             android:textStyle="bold" />
@@ -76,7 +76,7 @@
             android:id="@+id/payday_value"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="₹120"
+            android:text="@string/ui_text_120_3352f7"
             android:textColor="#FFFFFF"
             android:textSize="28sp"
             android:textStyle="bold" />
@@ -88,7 +88,7 @@
             android:layout_weight="1"
             android:paddingStart="6dp"
             android:paddingEnd="6dp"
-            android:text="left today"
+            android:text="@string/ui_text_left_today_264c15"
             android:textColor="#9DA4B2"
             android:textSize="13sp" />
 
@@ -96,7 +96,7 @@
             android:id="@+id/payday_of_total"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="of ₹420"
+            android:text="@string/ui_text_of_420_a7d960"
             android:textColor="#9DA4B2"
             android:textSize="13sp" />
     </LinearLayout>
@@ -105,7 +105,7 @@
         android:id="@+id/payday_bar"
         android:layout_width="match_parent"
         android:layout_height="7dp"
-        android:contentDescription="Daily spending progress"
+        android:contentDescription="@string/ui_text_daily_spending_progress_c566fb"
         android:scaleType="fitXY" />
 
     <LinearLayout
@@ -126,7 +126,7 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="Spent ₹300 · 4 payments"
+            android:text="@string/ui_text_spent_300_4_payments_6257a0"
             android:textColor="#9DA4B2"
             android:textSize="11sp" />
 
@@ -134,7 +134,7 @@
             android:id="@+id/payday_footer_right_1"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Payday in 10 days"
+            android:text="@string/ui_text_payday_in_10_days_76d421"
             android:textColor="#9DA4B2"
             android:textSize="11sp" />
     </LinearLayout>
@@ -153,7 +153,7 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="Balance ₹4,800 · Estimated"
+            android:text="@string/ui_text_balance_4_800_estimated_952441"
             android:textColor="#9DA4B2"
             android:textSize="11sp" />
 
@@ -161,6 +161,6 @@
             android:id="@+id/payday_dots"
             android:layout_width="wrap_content"
             android:layout_height="8dp"
-            android:contentDescription="Pace indicator" />
+            android:contentDescription="@string/ui_text_pace_indicator_ad4716" />
     </LinearLayout>
 </LinearLayout>

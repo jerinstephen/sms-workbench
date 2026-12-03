@@ -18,7 +18,7 @@ final class TripReportBinder {
     }
 
     void shareReport(Trip selected, Trip.Summary summary, Supplier<DailyLedger> catalog) {
-        new AlertDialog.Builder(host.dialogContext()).setTitle("Share trip report")
+        new AlertDialog.Builder(host.dialogContext()).setTitle(R.string.ui_title_share_trip_report_0bea2a)
             .setItems(new String[]{"PDF table", "Text message"}, (dialog, option) -> {
                 if (option == 1) {
                     var intent = new Intent(Intent.ACTION_SEND).setType("text/plain")
@@ -34,7 +34,7 @@ final class TripReportBinder {
                         openReportShare(intent);
                     });
                 }
-            }).setNegativeButton("Cancel", null).show();
+            }).setNegativeButton(R.string.ui_button_cancel_19766e, null).show();
     }
 
     void openReportShare(Intent intent) {
@@ -48,9 +48,9 @@ final class TripReportBinder {
     void copyReport(Button button, String report) {
         try {
             SensitiveClipboard.copy(host, "Trip expense report", report);
-            button.setText("Copied");
+            button.setText(R.string.ui_text_copied_8d525e);
             copiedIcon.accept(button);
-            button.postDelayed(() -> button.setText("Copy"), 1800);
+            button.postDelayed(() -> button.setText(R.string.ui_text_copy_e21f93), 1800);
             toast.accept("Report copied");
         } catch (RuntimeException error) {
             toast.accept("Could not copy this report.");

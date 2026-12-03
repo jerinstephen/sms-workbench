@@ -83,7 +83,7 @@
         android:ellipsize="end"
         android:includeFontPadding="false"
         android:maxLines="1"
-        android:text="—"
+        android:text="@string/ui_text__bda050"
         android:textColor="@color/widget_text"
         android:textSize="28sp"
         android:textStyle="bold" />
@@ -97,7 +97,7 @@
         android:ellipsize="end"
         android:includeFontPadding="false"
         android:maxLines="1"
-        android:text="Available After Unpaid Bills"
+        android:text="@string/ui_text_available_after_unpaid_bills_31e181"
         android:textColor="@color/widget_secondary"
         android:textSize="12sp" />
 
@@ -117,7 +117,7 @@
             android:ellipsize="end"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="Bank Balance"
+            android:text="@string/ui_text_bank_balance_52a5e6"
             android:textColor="@color/widget_secondary"
             android:textSize="12sp" />
 
@@ -128,7 +128,7 @@
             android:layout_marginStart="8dp"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="—"
+            android:text="@string/ui_text__bda050"
             android:textColor="@color/widget_text"
             android:textSize="12sp"
             android:textStyle="bold" />
@@ -150,7 +150,7 @@
             android:ellipsize="end"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="EMIs &amp; Loan Payments"
+            android:text="@string/ui_text_emis_loan_payments_7d9a98"
             android:textColor="@color/widget_secondary"
             android:textSize="12sp" />
 
@@ -161,7 +161,7 @@
             android:layout_marginStart="8dp"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="₹0"
+            android:text="@string/ui_text_0_299ed1"
             android:textColor="@color/widget_text"
             android:textSize="12sp"
             android:textStyle="bold" />
@@ -183,7 +183,7 @@
             android:ellipsize="end"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="Credit-Card Outstanding"
+            android:text="@string/ui_text_credit_card_outstanding_02cd6f"
             android:textColor="@color/widget_secondary"
             android:textSize="12sp" />
 
@@ -194,7 +194,7 @@
             android:layout_marginStart="8dp"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="₹0"
+            android:text="@string/ui_text_0_299ed1"
             android:textColor="@color/widget_text"
             android:textSize="12sp"
             android:textStyle="bold" />
@@ -216,7 +216,7 @@
             android:ellipsize="end"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="Monthly Utilities"
+            android:text="@string/ui_text_monthly_utilities_343637"
             android:textColor="@color/widget_secondary"
             android:textSize="12sp" />
 
@@ -227,7 +227,7 @@
             android:layout_marginStart="8dp"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="₹0"
+            android:text="@string/ui_text_0_299ed1"
             android:textColor="@color/widget_text"
             android:textSize="12sp"
             android:textStyle="bold" />
@@ -249,7 +249,7 @@
             android:ellipsize="end"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="Subscriptions"
+            android:text="@string/ui_text_subscriptions_a151f2"
             android:textColor="@color/widget_secondary"
             android:textSize="12sp" />
 
@@ -260,7 +260,7 @@
             android:layout_marginStart="8dp"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="₹0"
+            android:text="@string/ui_text_0_299ed1"
             android:textColor="@color/widget_text"
             android:textSize="12sp"
             android:textStyle="bold" />
@@ -286,7 +286,7 @@
             android:ellipsize="end"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="Updated From SMS"
+            android:text="@string/ui_text_updated_from_sms_f13476"
             android:textColor="@color/widget_secondary"
             android:textSize="11sp" />
 

@@ -24,7 +24,7 @@
             <ImageView
                 android:layout_width="15dp"
                 android:layout_height="15dp"
-                android:contentDescription="UPI"
+                android:contentDescription="@string/ui_text_upi_7b06e0"
                 android:src="@drawable/trip_upi"
                 android:tint="#E87EA1" />
 
@@ -32,7 +32,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:paddingStart="5dp"
-                android:text="UPI left"
+                android:text="@string/ui_text_upi_left_e13ba0"
                 android:textColor="#9DA4B2"
                 android:textSize="12sp" />
         </LinearLayout>
@@ -49,7 +49,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:paddingEnd="8dp"
-                android:text="₹120"
+                android:text="@string/ui_text_120_3352f7"
                 android:textColor="#FFFFFF"
                 android:textSize="22sp"
                 android:textStyle="bold" />
@@ -59,7 +59,7 @@
                 android:layout_width="0dp"
                 android:layout_height="6dp"
                 android:layout_weight="1"
-                android:contentDescription="UPI progress"
+                android:contentDescription="@string/ui_text_upi_progress_2bdc29"
                 android:scaleType="fitXY" />
         </LinearLayout>
     </LinearLayout>
@@ -81,7 +81,7 @@
             <ImageView
                 android:layout_width="15dp"
                 android:layout_height="15dp"
-                android:contentDescription="Card"
+                android:contentDescription="@string/ui_text_card_be3702"
                 android:src="@drawable/trip_card"
                 android:tint="#B589F5" />
 
@@ -89,7 +89,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:paddingStart="5dp"
-                android:text="Card left"
+                android:text="@string/ui_text_card_left_9b67d7"
                 android:textColor="#9DA4B2"
                 android:textSize="12sp" />
         </LinearLayout>
@@ -106,7 +106,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:paddingEnd="8dp"
-                android:text="₹200"
+                android:text="@string/ui_text_200_471a60"
                 android:textColor="#FFFFFF"
                 android:textSize="22sp"
                 android:textStyle="bold" />
@@ -116,7 +116,7 @@
                 android:layout_width="0dp"
                 android:layout_height="6dp"
                 android:layout_weight="1"
-                android:contentDescription="Card progress"
+                android:contentDescription="@string/ui_text_card_progress_bc0984"
                 android:scaleType="fitXY" />
         </LinearLayout>
     </LinearLayout>

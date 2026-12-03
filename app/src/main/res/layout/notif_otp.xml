@@ -10,6 +10,6 @@
     <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="end" android:id="@+id/notif_side">
       <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="?android:attr/textColorPrimary" android:textSize="14sp" android:includeFontPadding="false" android:singleLine="true" android:ellipsize="end" android:id="@+id/notif_metric" />
     </LinearLayout>
-    <TextView android:id="@+id/notif_copy" android:layout_width="wrap_content" android:text="Unlock to copy" android:textSize="12sp" android:textColor="?android:attr/textColorPrimary" android:includeFontPadding="false" android:layout_height="wrap_content" android:minHeight="48dp" android:minWidth="48dp" android:gravity="center" android:paddingHorizontal="12dp" android:layout_marginEnd="6dp" android:background="@drawable/notif_primary"/>
+    <TextView android:id="@+id/notif_copy" android:layout_width="wrap_content" android:text="@string/ui_text_unlock_to_copy_1d268a" android:textSize="12sp" android:textColor="?android:attr/textColorPrimary" android:includeFontPadding="false" android:layout_height="wrap_content" android:minHeight="48dp" android:minWidth="48dp" android:gravity="center" android:paddingHorizontal="12dp" android:layout_marginEnd="6dp" android:background="@drawable/notif_primary"/>
   </LinearLayout>
 </LinearLayout>

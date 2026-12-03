@@ -29,7 +29,7 @@
             android:includeFontPadding="false"
             android:letterSpacing="0.06"
             android:maxLines="2"
-            android:text="Saved By\nWaiting"
+            android:text="@string/ui_text_saved_by_nwaiting_f1880f"
             android:textAllCaps="true"
             android:textColor="@color/widget_secondary"
             android:textSize="11sp"
@@ -50,7 +50,7 @@
             android:ellipsize="end"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="₹0"
+            android:text="@string/ui_text_0_299ed1"
             android:textColor="@color/widget_ok"
             android:textSize="26sp"
             android:textStyle="bold" />
@@ -64,7 +64,7 @@
             android:includeFontPadding="false"
             android:lineSpacingExtra="1dp"
             android:maxLines="2"
-            android:text="Pause before\nbuying to save"
+            android:text="@string/ui_text_pause_before_nbuying_to_save_d48488"
             android:textColor="@color/widget_secondary"
             android:textSize="12sp" />
     </LinearLayout>

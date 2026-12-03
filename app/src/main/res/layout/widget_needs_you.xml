@@ -24,7 +24,7 @@
             android:ellipsize="end"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="Nothing needs you ✓"
+            android:text="@string/ui_text_nothing_needs_you_58dec8"
             android:textColor="@color/widget_ok"
             android:textSize="16sp"
             android:textStyle="bold" />
@@ -37,7 +37,7 @@
             android:ellipsize="end"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="Everything looks settled"
+            android:text="@string/ui_text_everything_looks_settled_105c2b"
             android:textColor="@color/widget_secondary"
             android:textSize="12sp" />
     </LinearLayout>
@@ -65,7 +65,7 @@
             android:minHeight="48dp"
             android:paddingStart="14dp"
             android:paddingEnd="14dp"
-            android:text="Transfer"
+            android:text="@string/ui_text_transfer_dde8be"
             android:textColor="@color/widget_on_accent"
             android:textSize="13sp"
             android:textStyle="bold" />
@@ -86,7 +86,7 @@
             android:minHeight="48dp"
             android:paddingStart="14dp"
             android:paddingEnd="14dp"
-            android:text="Spending"
+            android:text="@string/ui_text_spending_c2c7ae"
             android:textColor="@color/widget_text"
             android:textSize="13sp"
             android:textStyle="bold" />

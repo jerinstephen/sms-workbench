@@ -21,7 +21,7 @@
             android:includeFontPadding="false"
             android:letterSpacing="0.06"
             android:maxLines="1"
-            android:text="This Month"
+            android:text="@string/ui_text_this_month_643677"
             android:textAllCaps="true"
             android:textColor="@color/widget_secondary"
             android:textSize="11sp"
@@ -34,7 +34,7 @@
             android:ellipsize="end"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="transfers not counted"
+            android:text="@string/ui_text_transfers_not_counted_8581d7"
             android:textColor="@color/widget_secondary"
             android:textSize="12sp" />
     </LinearLayout>
@@ -47,7 +47,7 @@
         android:ellipsize="end"
         android:includeFontPadding="false"
         android:maxLines="1"
-        android:text="₹0"
+        android:text="@string/ui_text_0_299ed1"
         android:textColor="@color/widget_text"
         android:textSize="28sp"
         android:textStyle="bold" />

@@ -28,7 +28,7 @@
             android:includeFontPadding="false"
             android:lineSpacingExtra="2dp"
             android:maxLines="3"
-            android:text="Thinking of\nbuying\nsomething?"
+            android:text="@string/ui_text_thinking_of_nbuying_nsomething_b2df46"
             android:textColor="#1A0F14"
             android:textSize="17sp"
             android:textStyle="bold" />
@@ -41,7 +41,7 @@
             android:ellipsize="end"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="Check first"
+            android:text="@string/ui_text_check_first_a5108a"
             android:textColor="#3A212C"
             android:textSize="13sp" />
     </LinearLayout>

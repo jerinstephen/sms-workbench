@@ -23,7 +23,7 @@
             android:layout_height="wrap_content"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="Cash"
+            android:text="@string/ui_text_cash_e2da10"
             android:textColor="@color/widget_text"
             android:textSize="15sp"
             android:textStyle="bold" />
@@ -35,7 +35,7 @@
             android:layout_marginTop="2dp"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="spent?"
+            android:text="@string/ui_text_spent_43545e"
             android:textColor="@color/widget_secondary"
             android:textSize="12sp" />
     </LinearLayout>
@@ -54,7 +54,7 @@
         android:minWidth="50dp"
         android:paddingStart="10dp"
         android:paddingEnd="10dp"
-        android:text="₹50"
+        android:text="@string/ui_text_50_c4f2da"
         android:textColor="@color/widget_text"
         android:textSize="13sp"
         android:textStyle="bold" />
@@ -73,7 +73,7 @@
         android:minWidth="52dp"
         android:paddingStart="10dp"
         android:paddingEnd="10dp"
-        android:text="₹100"
+        android:text="@string/ui_text_100_cacca5"
         android:textColor="@color/widget_text"
         android:textSize="13sp"
         android:textStyle="bold" />
@@ -92,7 +92,7 @@
         android:minWidth="52dp"
         android:paddingStart="10dp"
         android:paddingEnd="10dp"
-        android:text="₹200"
+        android:text="@string/ui_text_200_471a60"
         android:textColor="@color/widget_text"
         android:textSize="13sp"
         android:textStyle="bold" />
@@ -103,11 +103,11 @@
         android:layout_height="48dp"
         android:background="@drawable/widget_circle_rose"
         android:clickable="true"
-        android:contentDescription="Enter Custom Cash Amount"
+        android:contentDescription="@string/ui_text_enter_custom_cash_amount_3f89e6"
         android:focusable="true"
         android:gravity="center"
         android:includeFontPadding="false"
-        android:text="+"
+        android:text="@string/ui_text__a318c2"
         android:textColor="@color/widget_on_accent"
         android:textSize="22sp"
         android:textStyle="bold" />

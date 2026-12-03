@@ -21,7 +21,7 @@
             android:includeFontPadding="false"
             android:letterSpacing="0.06"
             android:maxLines="1"
-            android:text="Waiting"
+            android:text="@string/ui_text_waiting_6e293a"
             android:textAllCaps="true"
             android:textColor="@color/widget_secondary"
             android:textSize="11sp"
@@ -39,7 +39,7 @@
             android:minHeight="48dp"
             android:paddingStart="10dp"
             android:paddingEnd="4dp"
-            android:text="+ Pause"
+            android:text="@string/ui_text_pause_18bc33"
             android:textColor="@color/widget_accent"
             android:textSize="13sp"
             android:textStyle="bold" />
@@ -60,7 +60,7 @@
             android:layout_height="wrap_content"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="Nothing waiting right now"
+            android:text="@string/ui_text_nothing_waiting_right_now_da64a9"
             android:textColor="@color/widget_text"
             android:textSize="15sp"
             android:textStyle="bold" />
@@ -72,7 +72,7 @@
             android:layout_marginTop="4dp"
             android:includeFontPadding="false"
             android:maxLines="2"
-            android:text="Tap + Pause before a tempting purchase."
+            android:text="@string/ui_text_tap_pause_before_a_tempting_purchase_f70d56"
             android:textColor="@color/widget_secondary"
             android:textSize="12sp" />
     </LinearLayout>
@@ -129,7 +129,7 @@
             android:minHeight="48dp"
             android:paddingStart="8dp"
             android:paddingEnd="8dp"
-            android:text="Skip"
+            android:text="@string/ui_text_skip_28d035"
             android:textColor="@color/widget_ok"
             android:textSize="13sp"
             android:textStyle="bold" />
@@ -146,7 +146,7 @@
             android:minHeight="48dp"
             android:paddingStart="6dp"
             android:paddingEnd="4dp"
-            android:text="Bought"
+            android:text="@string/ui_text_bought_c67941"
             android:textColor="@color/widget_secondary"
             android:textSize="13sp"
             android:textStyle="bold" />
@@ -211,7 +211,7 @@
             android:minHeight="48dp"
             android:paddingStart="8dp"
             android:paddingEnd="8dp"
-            android:text="Skip"
+            android:text="@string/ui_text_skip_28d035"
             android:textColor="@color/widget_ok"
             android:textSize="13sp"
             android:textStyle="bold" />
@@ -228,7 +228,7 @@
             android:minHeight="48dp"
             android:paddingStart="6dp"
             android:paddingEnd="4dp"
-            android:text="Bought"
+            android:text="@string/ui_text_bought_c67941"
             android:textColor="@color/widget_secondary"
             android:textSize="13sp"
             android:textStyle="bold" />
