@@ -4402,118 +4402,14 @@ public final class MainActivity extends GateActivity {
         return button;
     }
 
-    void expenseForecast() {
-        LocalDate today = LocalDate.now(zone);
-        var rows = messages;
-        var journal = daily;
-        var adjusted = adjustments;
-        var settings = getSharedPreferences("expense_forecast", MODE_PRIVATE);
-        String installed = settings.getString("model", "");
-        run(() -> ExpenseForecast.from(rows, journal, adjusted, today, zone, installed), estimate -> {
-            var panel = new FinancePanel(this, "Upcoming expenses");
-            var body = panel.body();
-            panel.scroll().addView(body);
-            var summary = panel.card(body, panel.theme.hero());
-            YearMonth next = YearMonth.from(today).plusMonths(1);
-            panel.text(summary, next.format(MONTH_TITLE), 16, panel.theme.onHero(), true);
-            if (estimate.sufficient()) {
-                panel.text(summary, money(BigDecimal.valueOf(Math.round(estimate.monthly(next)))), 26, panel.theme.onHero(), true);
-                String income = journal.get("plan:" + next + ":income");
-                String goal = journal.get("plan:" + next + ":goal");
-                if (!income.isEmpty() && !goal.isEmpty()) {
-                    BigDecimal gap = new BigDecimal(income).subtract(new BigDecimal(goal))
-                        .subtract(BigDecimal.valueOf(Math.round(estimate.monthly(next))));
-                    panel.text(summary, money(gap.abs()) + (gap.signum() < 0 ? " over your planned limit" : " below your planned limit"),
-                        15, panel.theme.onHero(), true);
-                }
-                var week = panel.card(body, panel.theme.surface());
-                panel.text(week, "Next 7 days", 18, panel.theme.ink(), true);
-                for (int i = 1; i <= 7; i++) {
-                    LocalDate day = today.plusDays(i);
-                    panel.text(week, day.format(DateTimeFormatter.ofPattern("EEE, d MMM")) + "   "
-                        + money(BigDecimal.valueOf(Math.round(estimate.daily(day)))), 16, panel.theme.ink(), false);
-                }
-            } else {
-                panel.text(summary, "More history needed", 22, panel.theme.onHero(), true);
-                panel.text(summary, "Requires 14 completed calendar days with spending on at least 3 days.", 14, panel.theme.onHero(), false);
-            }
-            var details = panel.card(body, panel.theme.surface());
-            panel.text(details, installed.isEmpty() ? "Daily average · on device" : "Seasonal model · on device", 16, panel.theme.ink(), true);
-            panel.text(details, estimate.active + " spending days across " + estimate.days
-                + " calendar days. Missing days count as zero. Cash, missing SMS and one-off bills can change the estimate.",
-                14, panel.theme.muted(), false);
-            panel.action(details, installed.isEmpty() ? "Download model" : "Reinstall model", () -> {
-                if (busy) return;
-                panel.dismiss();
-                downloadForecastModel();
-            });
-            panel.action(details, "Import model file", () -> { panel.dismiss(); choose(FORECAST_MODEL, false); });
-            if (!installed.isEmpty()) panel.action(details, "Use daily average", () -> {
-                settings.edit().remove("model").apply();
-                SpendingWidget.refresh(this);
-                panel.dismiss();
-                expenseForecast();
-            });
-            panel.show();
-        });
+    private ForecastScreenBinder forecastScreen() {
+        return new ForecastScreenBinder(this, zone, messages, daily, adjustments, this::run,
+            () -> busy, () -> choose(FORECAST_MODEL, false), this::expenseForecast, this::money);
     }
 
-    private void downloadForecastModel() {
-        String server = "";
-        Toast.makeText(this, "Installing included model…", Toast.LENGTH_SHORT).show();
-        run(() -> {
-            if (!server.isEmpty()) {
-                var endpoint = new URL(server + "/models/weekday-spending.swbm");
-                var connection = (HttpsURLConnection) endpoint.openConnection();
-                connection.setInstanceFollowRedirects(false);
-                connection.setConnectTimeout(8000);
-                connection.setReadTimeout(8000);
-                ExpenseForecast.Model downloaded = null;
-                try {
-                    if (connection.getResponseCode() == 200) {
-                        try (var input = connection.getInputStream()) {
-                            downloaded = ExpenseForecast.Model.read(input);
-                        }
-                    }
-                } catch (IOException unavailable) {
-                    // The bundled model also works on first install without connectivity.
-                } finally {
-                    connection.disconnect();
-                }
-                if (downloaded != null) {
-                    saveForecastModel(downloaded);
-                    return "Downloaded model is active";
-                }
-                if (getSharedPreferences("expense_forecast", MODE_PRIVATE).contains("model"))
-                    return "Download unavailable. Your installed model is still active.";
-            }
-            try (var input = getResources().openRawResource(R.raw.weekday_spending)) {
-                saveForecastModel(ExpenseForecast.Model.read(input));
-            }
-            return server.isEmpty() ? "Included model is active" : "Download unavailable. Included model is active.";
-        }, this::forecastModelReady);
-    }
+    void expenseForecast() { forecastScreen().show(); }
 
-    private void saveForecastModel(ExpenseForecast.Model model) throws IOException {
-        String encoded = "SWB-SEASONAL-1 " + model.weekday() + " " + model.recent();
-        if (!getSharedPreferences("expense_forecast", MODE_PRIVATE).edit().putString("model", encoded).commit())
-            throw new IOException("Could not save the model.");
-    }
-
-    private void forecastModelReady(String status) {
-        SpendingWidget.refresh(this);
-        Toast.makeText(this, status, Toast.LENGTH_LONG).show();
-        expenseForecast();
-    }
-
-    private void installForecastModel(Task<InputStream> source) {
-        run(() -> {
-            try (var stream = source.run()) {
-                saveForecastModel(ExpenseForecast.Model.read(stream));
-            }
-            return "Imported model is active";
-        }, this::forecastModelReady);
-    }
+    private void installForecastModel(Task<InputStream> source) { forecastScreen().installForecastModel(source); }
 
     private void moneyInsights(boolean weekly) {
         if (!ProBilling.enabled(this)) { ProBilling.show(this); return; }
