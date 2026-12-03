@@ -46,7 +46,7 @@ public final class BillNotifier extends BroadcastReceiver {
     @Override public void onReceive(Context context, Intent intent) {
         if (!OPEN.equals(intent.getAction())) return;
         var result = goAsync();
-        new Thread(() -> {
+        BroadcastWork.execute(result, () -> {
             try {
                 if (!enabled(context)) return;
                 var store = new WorkbenchStore(context);
@@ -89,7 +89,7 @@ public final class BillNotifier extends BroadcastReceiver {
                 schedule(context, data);
             } catch (Exception error) {
                 android.util.Log.w("Workbench", "Reminder could not be updated.");
-            } finally { result.finish(); }
-        }, "workbench-reminders").start();
+            }
+        });
     }
 }

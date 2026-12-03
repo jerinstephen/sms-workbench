@@ -64,7 +64,7 @@ public final class ScheduledBackups extends JobService {
     @Override public boolean onStartJob(JobParameters params) {
         var stop = new AtomicBoolean();
         jobs.put(params.getJobId(), stop);
-        new Thread(() -> {
+        if (!AppTasks.execute(() -> {
             boolean failed = false;
             try { export(this, stop); }
             catch (Exception error) {
@@ -77,7 +77,10 @@ public final class ScheduledBackups extends JobService {
                 jobs.remove(params.getJobId());
                 if (!stop.get()) jobFinished(params, retry);
             });
-        }, "workbench-scheduled-backup").start();
+        })) {
+            jobs.remove(params.getJobId());
+            jobFinished(params, true);
+        }
         return true;
     }
 

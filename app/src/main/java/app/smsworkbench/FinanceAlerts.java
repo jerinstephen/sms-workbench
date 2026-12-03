@@ -111,15 +111,11 @@ public final class FinanceAlerts extends BroadcastReceiver {
             if (parsed == null) return;
             long timestamp = parts[0].getTimestampMillis();
             var pending = goAsync();
-            new Thread(() -> {
-                try {
-                    if (financeEnabled) sendFinancial(context, parsed, message, sender, id, timestamp);
-                } finally {
-                    if (location && parsed.kind == FinanceSms.Kind.EXPENSE)
-                        ExpenseLocation.capture(context, sender, message, timestamp, pending);
-                    else pending.finish();
-                }
-            }, "spending-alert").start();
+            BroadcastWork.execute(pending, () -> {
+                if (financeEnabled) sendFinancial(context, parsed, message, sender, id, timestamp);
+                if (!Thread.currentThread().isInterrupted() && location && parsed.kind == FinanceSms.Kind.EXPENSE)
+                    ExpenseLocation.capture(context, sender, message, timestamp);
+            });
         }
     }
 

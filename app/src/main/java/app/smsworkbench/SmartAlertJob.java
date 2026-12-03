@@ -14,14 +14,19 @@ public final class SmartAlertJob extends JobService {
         scheduler.schedule(new JobInfo.Builder(ID,new ComponentName(context,SmartAlertJob.class))
             .setPersisted(true).setPeriodic(3_600_000L,900_000L).build());
     }
+    private long generation;
     @Override public boolean onStartJob(JobParameters params) {
-        new Thread(()-> {
+        long run = ++generation;
+        if (!AppTasks.execute(() -> {
             boolean retry=false;
             try { SmartAlerts.evaluate(this,new WorkbenchStore(this).readFinanceState().data()); }
             catch(Exception unavailable) { retry=true; }
-            jobFinished(params,retry);
-        },"workbench-alert-job").start();
+            boolean needsRetry = retry;
+            new android.os.Handler(getMainLooper()).post(() -> {
+                if (generation == run) jobFinished(params, needsRetry);
+            });
+        })) jobFinished(params, true);
         return true;
     }
-    @Override public boolean onStopJob(JobParameters params) { return true; }
+    @Override public boolean onStopJob(JobParameters params) { ++generation; return true; }
 }
