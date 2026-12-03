@@ -664,7 +664,9 @@ final class DeductionsScreenBinder {
         candidates.sort((a, b) -> Long.compare(b.date, a.date));
         int cap = Math.min(candidates.size(), 25);
         if (cap == 0) {
-            activity.toast("No Recent Payment SMS Found to Link");
+            android.widget.Toast.makeText(
+                activity.dialogContext(), "No Recent Payment SMS Found to Link", android.widget.Toast.LENGTH_SHORT
+            ).show();
             return;
         }
         var shown = candidates.subList(0, cap);

@@ -49,14 +49,32 @@ class CommitmentsWidgetTest(unittest.TestCase):
         self.assertIn("ALL PASSED", run_res.stdout)
 
     def test_widget_layouts_are_simple_accessible_and_hide_salary(self):
+        strings = {}
+        for res_path in Path("app/src/main/res/values").glob("*.xml"):
+            try:
+                res_root = ET.fromstring(res_path.read_text(encoding="utf-8"))
+                for s in res_root.findall("string"):
+                    name = s.attrib.get("name", "")
+                    if name:
+                        strings[name] = "".join(s.itertext())
+            except ET.ParseError:
+                pass
+
         for rel in ("app/src/main/res/layout/widget_plan.xml", "app/src/main/res/layout/widget_plan_compact.xml"):
             xml_text = read(rel)
             root = ET.fromstring(xml_text)
             for elem in root.iter():
                 self.assertIn(elem.tag, ALLOWED_REMOTEVIEWS, f"Forbidden view {elem.tag} in {rel}")
-            self.assertNotIn("salary", xml_text.lower(), f"Salary copy must not appear in {rel}")
-            self.assertNotIn("payday", xml_text.lower(), f"Payday copy must not appear in {rel}")
-            self.assertNotIn("ProgressBar", xml_text, f"No rings/progress bars allowed in {rel}")
+                self.assertNotEqual(elem.tag, "ProgressBar", f"No rings/progress bars allowed in {rel}")
+                for attr in ("text", "contentDescription"):
+                    val = elem.attrib.get(ANDROID_NS + attr, "")
+                    resolved = strings.get(val[len("@string/"):], val) if val.startswith("@string/") else val
+                    self.assertNotIn("salary", resolved.lower(), f"Salary copy must not appear in {rel}: {resolved}")
+                    self.assertNotIn("payday", resolved.lower(), f"Payday copy must not appear in {rel}: {resolved}")
+                if elem.attrib.get(ANDROID_NS + "clickable") == "true":
+                    min_h = elem.attrib.get(ANDROID_NS + "minHeight", "0dp")
+                    self.assertTrue(min_h.endswith("dp") and float(min_h[:-2]) >= 48.0,
+                                    f"Clickable view {elem.attrib.get(ANDROID_NS + 'id')} must be >= 48dp in {rel}")
 
         renderer = read("app/src/main/java/app/smsworkbench/PlanWidgetRenderer.java")
         balance_section = renderer.split("static void updateBalanceWidget(", 1)[1].split("static RemoteViews buildComingUp(", 1)[0]

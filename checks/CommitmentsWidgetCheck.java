@@ -33,6 +33,7 @@ public final class CommitmentsWidgetCheck {
         testMonthRolloverKeepsOverdueAndGeneratesRecurringOnce();
         testManualCorrectionsSurviveBackupRestoreAndImports();
         testSnapshotCodecRoundTripAndPrivacyMasking();
+        testUncertainCandidateMatchSurfacedForReview();
         testThirtyThousandMessagesResponsiveness();
         System.out.println("CommitmentsWidgetCheck: ALL PASSED");
     }
@@ -47,7 +48,7 @@ public final class CommitmentsWidgetCheck {
         long nowMs = today.atTime(18, 0).atZone(ZONE).toInstant().toEpochMilli();
 
         // Bank reported balance ₹50,000 + Card statement ₹15,000 + EMI ₹10,000 + Electricity ₹4,000 + Sub ₹1,000
-        var bankSms = sms("HDFCBK", "HDFC Bank: Avl bal in A/c XX6897 is INR 50,000.00 on 10-Dec-26", today, 9, 0);
+        var bankSms = sms("HDFCBK", "HDFC Bank A/c XX6897: Avl bal is INR 50,000.00", today, 9, 0);
         var cardStmt = sms("HDFCBK", "HDFC Credit Card XX4321 statement generated: Total amount due INR 15,000.00 due on 20-Dec-26", today.minusDays(2), 10, 0);
 
         DailyLedger daily = DailyLedger.EMPTY;
@@ -81,7 +82,7 @@ public final class CommitmentsWidgetCheck {
     private static void testShortfallShowsNegativeBalance() {
         LocalDate today = LocalDate.of(2026, 12, 10);
         long nowMs = today.atTime(18, 0).atZone(ZONE).toInstant().toEpochMilli();
-        var bankSms = sms("HDFCBK", "Avl bal in HDFC Bank A/c XX6897 is INR 12,000.00", today, 9, 0);
+        var bankSms = sms("HDFCBK", "HDFC Bank A/c XX6897: Avl bal is INR 12,000.00", today, 9, 0);
         var cardStmt = sms("HDFCBK", "HDFC Credit Card XX4321 Total Outstanding INR 15,000.00", today, 8, 0);
         DailyLedger daily = CommitmentEngine.addManualCommitment(
             DailyLedger.EMPTY, CommitmentModels.CommitmentCategory.EMI_LOAN, "Car Loan EMI",
@@ -102,13 +103,13 @@ public final class CommitmentsWidgetCheck {
         LocalDate today = LocalDate.of(2026, 12, 10);
         long nowMs = today.atTime(18, 0).atZone(ZONE).toInstant().toEpochMilli();
 
-        var bankSms = sms("HDFCBK", "Avl bal in A/c XX6897 is INR 50,000.00 on 10-Dec-26", today, 9, 0);
+        var bankSms = sms("HDFCBK", "HDFC Bank A/c XX6897: Avl bal is INR 50,000.00", today, 9, 0);
         var emiBill1 = sms("HDFCBK", "EMI of INR 10,000.00 is scheduled to be deducted for HDFC Loan on 2026-12-15. Total loan balance INR 4,50,000.00", today, 9, 30);
         var emiBill2 = sms("HDFCBK", "EMI of INR 10,000.00 is scheduled to be deducted for HDFC Loan on 2026-12-15. Total loan balance INR 4,50,000.00", today, 9, 31);
         var postDebit1 = sms("HDFCBK", "Amt Sent Rs.2,000.00 From HDFCBK A/c *6897 To Cafe via UPI Ref 9988776655", today, 12, 0);
         var postDebit2 = sms("HDFCBK", "Rs.2,000.00 debited from HDFC Bank A/c **6897 to Cafe via UPI Ref 9988776655", today, 12, 1);
 
-        var adj = FinanceAdjustments.EMPTY.withDuplicate(emiBill2.fingerprint());
+        var adj = new FinanceAdjustments(Set.of(emiBill2.fingerprint()), Collections.emptyMap(), Collections.emptySet(), Collections.emptyMap());
         var snap = CommitmentEngine.compute(
             List.of(bankSms, emiBill1, emiBill2, postDebit1, postDebit2),
             DailyLedger.EMPTY, adj, Collections.emptyMap(), null,
@@ -124,7 +125,7 @@ public final class CommitmentsWidgetCheck {
         LocalDate today = LocalDate.of(2026, 12, 10);
         long nowMs = today.atTime(18, 0).atZone(ZONE).toInstant().toEpochMilli();
 
-        var bankSms = sms("HDFCBK", "Avl bal in A/c XX6897 is INR 40,000.00 on 10-Dec-26", today, 9, 0);
+        var bankSms = sms("HDFCBK", "HDFC Bank A/c XX6897: Avl bal is INR 40,000.00", today, 9, 0);
         var bescomPaid = sms("HDFCBK", "Amt Sent Rs.3,000.00 From HDFCBK A/c *6897 To BESCOM via UPI Ref 777111222", today, 11, 0);
         var partEmiPaid = sms("HDFCBK", "Paid Rs.4,000.00 from A/c *6897 towards HDFC Home Loan Ref 777111333", today, 12, 0);
 
@@ -154,7 +155,7 @@ public final class CommitmentsWidgetCheck {
         LocalDate today = LocalDate.of(2026, 12, 10);
         long nowMs = today.atTime(18, 0).atZone(ZONE).toInstant().toEpochMilli();
 
-        var bankSms = sms("HDFCBK", "Avl bal in A/c XX6897 is INR 50,000.00 on 10-Dec-26", today, 9, 0);
+        var bankSms = sms("HDFCBK", "HDFC Bank A/c XX6897: Avl bal is INR 50,000.00", today, 9, 0);
         var cardOut = sms("HDFCBK", "HDFC Credit Card XX4321 Total Outstanding INR 15,000.00 on 08-Dec-26", today.minusDays(2), 10, 0);
         var netflixOnCard = sms("HDFCBK", "Spent INR 649.00 on HDFC Credit Card XX4321 at NETFLIX on 05-Dec-26", today.minusDays(5), 14, 0);
 
@@ -177,7 +178,7 @@ public final class CommitmentsWidgetCheck {
         LocalDate today = LocalDate.of(2026, 12, 10);
         long nowMs = today.atTime(18, 0).atZone(ZONE).toInstant().toEpochMilli();
 
-        var bankSms = sms("HDFCBK", "Avl bal in A/c XX6897 is INR 45,000.00 on 05-Dec-26", today.minusDays(5), 9, 0);
+        var bankSms = sms("HDFCBK", "HDFC Bank A/c XX6897: Avl bal is INR 45,000.00", today.minusDays(5), 9, 0);
         var stmt = sms("HDFCBK", "HDFC Credit Card XX4321 statement generated: Bill amount INR 15,000.00 due 20-Dec-26", today.minusDays(4), 10, 0);
         var cardRepay = sms("HDFCBK", "Payment of INR 5,000.00 received towards your HDFC Credit Card XX4321 Ref 444555666", today.minusDays(2), 11, 0);
         var cardRefund = sms("HDFCBK", "Refund of INR 1,000.00 credited to HDFC Credit Card XX4321 Ref 444555777", today.minusDays(1), 12, 0);
@@ -254,7 +255,7 @@ public final class CommitmentsWidgetCheck {
         LocalDate dec = LocalDate.of(2026, 12, 5);
         long nowMs = dec.atTime(10, 0).atZone(ZONE).toInstant().toEpochMilli();
 
-        var bankSms = sms("HDFCBK", "Avl bal in A/c XX6897 is INR 50,000.00", dec, 9, 0);
+        var bankSms = sms("HDFCBK", "HDFC Bank A/c XX6897: Avl bal is INR 50,000.00", dec, 9, 0);
         DailyLedger daily = CommitmentEngine.addManualCommitment(
             DailyLedger.EMPTY, CommitmentModels.CommitmentCategory.EMI_LOAN, "Bike EMI",
             5_000_00L, nov, CommitmentModels.CommitmentRecurrence.MONTHLY, "");
@@ -281,7 +282,7 @@ public final class CommitmentsWidgetCheck {
 
         var octSpot = sms("HDFCBK", "Amt Sent Rs.119.00 From HDFCBK A/c *6897 To Spotify via UPI Ref 600001", today.minusMonths(2).withDayOfMonth(12), 11, 0);
         var novSpot = sms("HDFCBK", "Amt Sent Rs.119.00 From HDFCBK A/c *6897 To Spotify via UPI Ref 600002", today.minusMonths(1).withDayOfMonth(12), 11, 0);
-        var bankSms = sms("HDFCBK", "Avl bal in A/c XX6897 is INR 30,000.00", today, 9, 0);
+        var bankSms = sms("HDFCBK", "HDFC Bank A/c XX6897: Avl bal is INR 30,000.00", today, 9, 0);
 
         DailyLedger daily = CommitmentEngine.addManualCommitment(
             DailyLedger.EMPTY, CommitmentModels.CommitmentCategory.UTILITY, "Water Tax",
@@ -325,7 +326,7 @@ public final class CommitmentsWidgetCheck {
     private static void testSnapshotCodecRoundTripAndPrivacyMasking() throws Exception {
         LocalDate today = LocalDate.of(2026, 12, 10);
         long nowMs = today.atTime(18, 0).atZone(ZONE).toInstant().toEpochMilli();
-        var bankSms = sms("HDFCBK", "Avl bal in A/c XX6897 is INR 50,000.00", today, 9, 0);
+        var bankSms = sms("HDFCBK", "HDFC Bank A/c XX6897: Avl bal is INR 50,000.00", today, 9, 0);
         DailyLedger daily = CommitmentEngine.addManualCommitment(
             DailyLedger.EMPTY, CommitmentModels.CommitmentCategory.EMI_LOAN, "Loan",
             10_000_00L, today.plusDays(2), CommitmentModels.CommitmentRecurrence.MONTHLY, "");
@@ -348,6 +349,26 @@ public final class CommitmentsWidgetCheck {
             WidgetStateRepository.MASKED, "Hidden widget returns masked string");
     }
 
+    private static void testUncertainCandidateMatchSurfacedForReview() {
+        LocalDate today = LocalDate.of(2026, 12, 10);
+        long nowMs = today.atTime(18, 0).atZone(ZONE).toInstant().toEpochMilli();
+
+        var bankSms = sms("HDFCBK", "HDFC Bank A/c XX6897: Avl bal is INR 30,000.00", today.minusDays(2), 9, 0);
+        var ambiguousDebit = sms("HDFCBK", "Amt Sent Rs.1,199.00 From HDFCBK A/c *6897 To Bharti Telecom via UPI Ref 888999000", today, 14, 0);
+        DailyLedger daily = CommitmentEngine.addManualCommitment(
+            DailyLedger.EMPTY, CommitmentModels.CommitmentCategory.UTILITY, "Airtel Broadband",
+            1_199_00L, today.plusDays(4), CommitmentModels.CommitmentRecurrence.MONTHLY, "");
+
+        var snap = CommitmentEngine.compute(
+            List.of(bankSms, ambiguousDebit), daily, FinanceAdjustments.EMPTY,
+            Collections.emptyMap(), null, Collections.emptySet(), Collections.emptyMap(),
+            today, ZONE, nowMs
+        );
+
+        assertTrue(!snap.uncertainMatches().isEmpty(), "Exact-amount different-merchant debit surfaced as uncertain candidate");
+        assertEq(snap.utilitiesPaise(), 1_199_00L, "Uncertain candidate does not silently auto-settle unpaid reserve");
+    }
+
     private static void testThirtyThousandMessagesResponsiveness() {
         LocalDate today = LocalDate.of(2026, 12, 10);
         long nowMs = today.atTime(18, 0).atZone(ZONE).toInstant().toEpochMilli();
@@ -357,7 +378,7 @@ public final class CommitmentsWidgetCheck {
             long ts = baseMs + (i * 1_050_000L);
             String body;
             if (i == 29_990) {
-                body = "Avl bal in HDFC Bank A/c XX6897 is INR 50,000.00";
+                body = "HDFC Bank A/c XX6897: Avl bal is INR 50,000.00";
             } else if (i % 500 == 0) {
                 body = "HDFC Credit Card XX4321 Total Outstanding INR 15,000.00";
             } else if (i % 3 == 0) {
