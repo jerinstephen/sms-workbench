@@ -8,6 +8,10 @@ android {
         targetSdk 35
         versionCode 102
         versionName '0.29.36'
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+        javaCompileOptions {
+            annotationProcessorOptions { arguments += ['room.schemaLocation': "$projectDir/schemas".toString()] }
+        }
     }
     buildTypes {
         release {
@@ -35,6 +39,7 @@ android {
         // One fixture source serves both standalone mains and JUnit; no copied golden data.
         test.java.srcDir '../checks'
         test.java.exclude 'out/**'
+        androidTest.assets.srcDir 'schemas'
     }
     testOptions {
         unitTests.all {
@@ -71,6 +76,9 @@ android {
 
 dependencies {
     testImplementation 'junit:junit:4.13.2'
+    androidTestImplementation 'androidx.room:room-testing:2.6.1'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
     playImplementation 'com.android.billingclient:billing:8.3.0'
     playManualImplementation 'com.android.billingclient:billing:8.3.0'
     implementation 'androidx.room:room-runtime:2.6.1'
