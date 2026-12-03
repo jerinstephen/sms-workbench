@@ -7,48 +7,42 @@ permissions:
 jobs:
   android:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        api: [35, 36]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@0b6dd653ba04f4f93bf581ec31e66cbd7dcb644d
         with:
           gradle-version: '9.6.0'
       - name: Install Android 36 SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
         with:
           packages: platforms;android-36 build-tools;36.0.0
       - name: Verify and build
         run: |
-          mkdir -p /tmp/workbench-check
-          javac -d /tmp/workbench-check -sourcepath app/src/main/java checks/CoreCheck.java checks/MockupFlowCheck.java checks/AwarenessCheck.java checks/MandateNoticeCheck.java checks/WeeklyAllowanceCheck.java
-          java -ea -cp /tmp/workbench-check app.smsworkbench.CoreCheck
-          java -ea -cp /tmp/workbench-check app.smsworkbench.MockupFlowCheck
-          java -ea -cp /tmp/workbench-check app.smsworkbench.AwarenessCheck
-          java -ea -cp /tmp/workbench-check app.smsworkbench.MandateNoticeCheck
-          java -ea -cp /tmp/workbench-check app.smsworkbench.WeeklyAllowanceCheck
-          PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. python3 -m unittest discover -s checks -p 'check_*.py'
-          gradle --no-daemon :app:assembleSideloadDebug :app:assembleSideloadRelease :app:bundlePlayRelease :app:bundlePlayManualRelease
+          python3 checks/run_all.py
+          bash gradlew --no-daemon :app:assembleSideloadDebug :app:assembleSideloadRelease :app:bundlePlayRelease :app:bundlePlayManualRelease
           python3 checks/check_play_manifests.py
-          mkdir -p release-artifacts
-          cp "$ANDROID_HOME/build-tools/36.0.0/lib/apksigner.jar" release-artifacts/
-          cp app/build/outputs/apk/sideload/release/*unsigned.apk release-artifacts/
-          cp app/build/outputs/bundle/playRelease/*.aab release-artifacts/
-          cp app/build/outputs/bundle/playManualRelease/*.aab release-artifacts/
-      - uses: actions/upload-artifact@v4
+      - name: Package versioned candidates
+        id: package
+        run: python3 checks/package_release.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: SMS-Workbench-0.29.4-release-candidates
-          path: release-artifacts/
+          name: SMS-Workbench-${{ steps.package.outputs.version }}-release-candidates-api-${{ matrix.api }}
+          path: dist/
           if-no-files-found: error
 
       - name: Enable emulator acceleration
         run: sudo chmod a+rw /dev/kvm
       - name: Narrow-screen finance smoke test
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@4c44018e59b437e86cdfc41da381398f93ed8808
         with:
-          api-level: 35
+          api-level: ${{ matrix.api }}
           arch: x86_64
           profile: pixel_2
           script: |
