@@ -325,7 +325,8 @@ public final class MainActivity extends GateActivity {
             ActivityScreenBinder.Prepared actPrep = ActivityScreenBinder.prepare(
                 inboxData.financial, inboxData.finance, inboxData.adjusted, rules, inboxData.spending, z, now);
             InsightsScreenBinder.Prepared insPrep = InsightsScreenBinder.prepare(
-                activeMonth, inboxData.totals, inboxData.spending, inboxData.financial, inboxData.finance, inboxData.adjusted, rules, z, now);
+                activeMonth, inboxData.totals, inboxData.spending, inboxData.financial, inboxData.derived,
+                inboxData.finance, inboxData.adjusted, rules, WaitListStore.skippedTotalPaise(this), z, now);
             long t2 = System.nanoTime();
             android.util.Log.i("SmsWorkbenchPerf", String.format(Locale.ENGLISH,
                 "startup_read=%.1fms inbox_data=%.1fms messages=%d",
@@ -926,6 +927,10 @@ public final class MainActivity extends GateActivity {
     private static final String CACHE_INSIGHTS = "Insights";
     private static final String CACHE_ACTIVITY = "Activity";
     private static final String CACHE_DEDUCTIONS = "Deductions";
+    private static final String CACHE_ACCOUNTS = "Accounts";
+    private static final String CACHE_BALANCE_HISTORY = "Balance history";
+
+    private long cardSettingsVersion;
 
     private record PreparedEntry<T>(T value, long revision, long version, boolean demoMode, ZoneId zone, long computedAt) {
         boolean isCurrent(long rev, long ver, boolean preview, ZoneId z) {
@@ -1090,6 +1095,7 @@ public final class MainActivity extends GateActivity {
         var totalsSnapshot = spendingByMonth;
         var cachedLedger = cachedSpendingLedger;
         var rows = financialInput(messages);
+        var derivedSnapshot = derivedRows;
         var journal = daily;
         var adjusted = adjustments;
         var activeStore = store;
@@ -1100,8 +1106,10 @@ public final class MainActivity extends GateActivity {
             InsightsScreenBinder.Prepared prepared = null;
             try {
                 var rules = activeStore != null && !preview ? activeStore.allPayeeRules() : PayeeRule.fromDaily(journal);
+                long skippedPaise = WaitListStore.skippedTotalPaise(this);
                 prepared = InsightsScreenBinder.prepare(
-                    targetMonth, totalsSnapshot, cachedLedger, rows, journal, adjusted, rules, z, System.currentTimeMillis());
+                    targetMonth, totalsSnapshot, cachedLedger, rows, derivedSnapshot,
+                    journal, adjusted, rules, skippedPaise, z, System.currentTimeMillis());
             } catch (Exception unavailable) {
                 SafeLog.failure("MainActivity-prepare-insights", unavailable);
             }
@@ -1164,10 +1172,10 @@ public final class MainActivity extends GateActivity {
     private void prepareDeductionsInBackground(boolean forceRefresh) {
         long now = System.currentTimeMillis();
         long revision = WorkbenchStore.revision();
-        long version = tabDataVersion;
+        long version = tabDataVersion + cardSettingsVersion;
         if (preparingDeductions) return;
         if (!forceRefresh && now - deductionsPrepareFailedAt < 10_000) return;
-        var hit = cachedEntry(CACHE_DEDUCTIONS, null, CommitmentModels.CommitmentsSnapshot.class);
+        var hit = cachedEntry(CACHE_DEDUCTIONS, null, DeductionsModel.Prepared.class);
         if (!forceRefresh && hit != null && hit.isCurrent(revision, version, demo, zone) && isFreshTabData(hit.computedAt(), now)) {
             return;
         }
@@ -1183,8 +1191,9 @@ public final class MainActivity extends GateActivity {
         preparingDeductions = true;
         deductionsRefreshing = forceRefresh;
         tabWorker.execute(() -> {
-            CommitmentModels.CommitmentsSnapshot snap = null;
+            DeductionsModel.Prepared prepared = null;
             try {
+                CommitmentModels.CommitmentsSnapshot snap;
                 if (preview) {
                     var demoRules = PayeeRule.fromDaily(journal);
                     snap = CommitmentEngine.compute(
@@ -1202,10 +1211,13 @@ public final class MainActivity extends GateActivity {
                 } else {
                     snap = CommitmentsRepository.peekBest(this);
                 }
+                if (snap != null) {
+                    prepared = DeductionsScreenBinder.prepare(snap, rows, System.currentTimeMillis());
+                }
             } catch (Exception unavailable) {
                 SafeLog.failure("MainActivity-prepare-deductions", unavailable);
             }
-            final CommitmentModels.CommitmentsSnapshot out = snap;
+            final DeductionsModel.Prepared out = prepared;
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 preparingDeductions = false;
@@ -1213,14 +1225,103 @@ public final class MainActivity extends GateActivity {
                 if (out == null) {
                     deductionsPrepareFailedAt = System.currentTimeMillis();
                     if (forceRefresh) toast("Couldn't Refresh; Keeping Last Saved Data");
-                } else if (revision == WorkbenchStore.revision() && version == tabDataVersion && preview == demo) {
-                    putPrepared(CACHE_DEDUCTIONS, null, revision, version, preview, z, out.updatedAtMs(), out);
+                } else if (revision == WorkbenchStore.revision() && version == tabDataVersion + cardSettingsVersion && preview == demo) {
+                    putPrepared(CACHE_DEDUCTIONS, null, revision, version, preview, z, out.computedAt(), out);
                     if (forceRefresh) {
                         toast("Updated Balance After Commitments");
                         if (!preview) WidgetUpdater.update(this, WidgetType.PLAN_4X2);
                     }
                 }
                 if ("Deductions".equals(page)) render();
+            });
+        });
+    }
+
+    private boolean preparingAccounts;
+    private long accountsPrepareFailedAt;
+
+    private AccountsModel.CardPrefReader cardPrefReader() {
+        var prefs = cardPrefs();
+        return new AccountsModel.CardPrefReader() {
+            @Override public boolean hidden(CardAccounts.Id id) { return prefs.getBoolean("hidden:" + id, false); }
+            @Override public boolean configured(CardAccounts.Id id) { return prefs.contains("close:" + id); }
+            @Override public int closeDay(CardAccounts.Id id) { return prefs.getInt("close:" + id, 19); }
+            @Override public int dueDay(CardAccounts.Id id) { return prefs.getInt("due:" + id, 8); }
+            @Override public String limit(CardAccounts.Id id) { return prefs.getString("limit:" + id, ""); }
+            @Override public String budget(CardAccounts.Id id) { return prefs.getString("budget:" + id, ""); }
+        };
+    }
+
+    private void prepareAccountsInBackground() {
+        long now = System.currentTimeMillis();
+        long revision = WorkbenchStore.revision();
+        long version = tabDataVersion + cardSettingsVersion;
+        if (preparingAccounts || (!archiveReady && !demo) || now - accountsPrepareFailedAt < 10_000) return;
+        var hit = cachedEntry(CACHE_ACCOUNTS, null, AccountsModel.AccountsPrepared.class);
+        if (hit != null && hit.isCurrent(revision, version, demo, zone) && isFreshTabData(hit.computedAt(), now)) return;
+        var balances = bankBalances;
+        var cards = cardAccounts;
+        var rows = financialInput(messages);
+        var journal = daily;
+        var adjusted = adjustments;
+        var prefReader = cardPrefReader();
+        var contacts = contactNames;
+        boolean preview = demo;
+        ZoneId z = zone;
+        LocalDate today = LocalDate.now(z);
+        preparingAccounts = true;
+        tabWorker.execute(() -> {
+            AccountsModel.AccountsPrepared prepared = null;
+            try {
+                prepared = AccountsScreenBinder.prepareAccounts(
+                    balances, cards, rows, journal, adjusted, prefReader, contacts, preview, z, today, System.currentTimeMillis());
+            } catch (Exception unavailable) {
+                SafeLog.failure("MainActivity-prepare-accounts", unavailable);
+            }
+            final var out = prepared;
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                preparingAccounts = false;
+                if (out == null) accountsPrepareFailedAt = System.currentTimeMillis();
+                else if (revision == WorkbenchStore.revision() && version == tabDataVersion + cardSettingsVersion && preview == demo) {
+                    putPrepared(CACHE_ACCOUNTS, null, revision, version, preview, z, out.computedAt(), out);
+                }
+                if ("Accounts".equals(page)) render();
+            });
+        });
+    }
+
+    private boolean preparingBalanceHistory;
+    private long balanceHistoryPrepareFailedAt;
+
+    private void prepareBalanceHistoryInBackground() {
+        long now = System.currentTimeMillis();
+        long revision = WorkbenchStore.revision();
+        YearMonth targetMonth = month;
+        long version = tabDataVersion;
+        if (preparingBalanceHistory || (!archiveReady && !demo) || now - balanceHistoryPrepareFailedAt < 10_000) return;
+        var hit = cachedEntry(CACHE_BALANCE_HISTORY, targetMonth, AccountsModel.BalanceHistoryPrepared.class);
+        if (hit != null && hit.isCurrent(revision, version, demo, zone) && isFreshTabData(hit.computedAt(), now)) return;
+        var balances = bankBalances;
+        boolean preview = demo;
+        ZoneId z = zone;
+        preparingBalanceHistory = true;
+        tabWorker.execute(() -> {
+            AccountsModel.BalanceHistoryPrepared prepared = null;
+            try {
+                prepared = AccountsScreenBinder.prepareBalanceHistory(targetMonth, balances, System.currentTimeMillis());
+            } catch (Exception unavailable) {
+                SafeLog.failure("MainActivity-prepare-balance-history", unavailable);
+            }
+            final var out = prepared;
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                preparingBalanceHistory = false;
+                if (out == null) balanceHistoryPrepareFailedAt = System.currentTimeMillis();
+                else if (revision == WorkbenchStore.revision() && version == tabDataVersion && preview == demo) {
+                    putPrepared(CACHE_BALANCE_HISTORY, targetMonth, revision, version, preview, z, out.computedAt(), out);
+                }
+                if ("Balance history".equals(page)) render();
             });
         });
     }
@@ -1408,10 +1509,10 @@ public final class MainActivity extends GateActivity {
             loadFullInboxAsync(android.os.SystemClock.elapsedRealtime(), summaryReady);
         }
         prepareDeductionsInBackground(false);
-        var deductionsPrepared = cachedPreparedValue(CACHE_DEDUCTIONS, null, CommitmentModels.CommitmentsSnapshot.class);
+        var deductionsPrepared = cachedPreparedValue(CACHE_DEDUCTIONS, null, DeductionsModel.Prepared.class);
         View view = DeductionsScreenBinder.buildView(
             this, theme, deductionsPrepared, preparingDeductions || !archiveReady,
-            CommitmentsRepository.lastRefreshFailed(), messages, zone,
+            CommitmentsRepository.lastRefreshFailed(), zone,
             new DeductionsScreenBinder.Callbacks() {
                 @Override public void onRefreshRequested() {
                     if (demo) { toast("Refresh Uses Sample Data In Preview Mode"); return; }
@@ -1471,13 +1572,27 @@ public final class MainActivity extends GateActivity {
                     });
                 }
                 @Override public void onInspectSms(String fingerprint) {
-                    for (var m : messages) {
-                        if (fingerprint.equals(m.fingerprint())) {
-                            showMessage(m);
-                            return;
+                    if (fingerprint == null || fingerprint.isEmpty()) return;
+                    var finSnapshot = financialInput(messages);
+                    var activeStore = store;
+                    tabWorker.execute(() -> {
+                        Ledger.Message found = null;
+                        for (var m : finSnapshot) {
+                            if (fingerprint.equals(m.fingerprint())) {
+                                found = m;
+                                break;
+                            }
                         }
-                    }
-                    toast("Original SMS Is Not Available In Local Archive");
+                        if (found == null && activeStore != null && !demo) {
+                            found = activeStore.readMessageByFingerprint(fingerprint);
+                        }
+                        final Ledger.Message resolved = found;
+                        runOnUiThread(() -> {
+                            if (isDestroyed()) return;
+                            if (resolved != null) showMessage(resolved);
+                            else toast("Original SMS Is Not Available In Local Archive");
+                        });
+                    });
                 }
                 @Override public void onOpenAccounts() { navigate("Accounts"); }
             }
@@ -1488,25 +1603,12 @@ public final class MainActivity extends GateActivity {
     private void insightsScreen() {
         prepareInsightsInBackground();
         var activeInsights = cachedPreparedValue(CACHE_INSIGHTS, month, InsightsScreenBinder.Prepared.class);
-        InsightsScreenBinder.Prepared prepared;
-        boolean effectiveArchiveReady;
-        if (activeInsights != null && month.equals(activeInsights.month())) {
-            prepared = activeInsights;
-            effectiveArchiveReady = archiveReady || demo;
-        } else if ((archiveReady || demo) && messages.isEmpty()) {
-            prepared = InsightsScreenBinder.prepare(
-                month, spendingByMonth, cachedSpendingLedger, messages, daily, adjustments,
-                PayeeRule.fromDaily(daily), zone, System.currentTimeMillis());
-            effectiveArchiveReady = true;
-        } else {
-            prepared = null;
-            effectiveArchiveReady = false;
-        }
-        long skippedPaise = WaitListStore.skippedTotalPaise(this);
+        InsightsScreenBinder.Prepared prepared = activeInsights != null && month.equals(activeInsights.month())
+            ? activeInsights : null;
+        boolean effectiveArchiveReady = prepared != null && (archiveReady || demo);
         boolean canConnect = !demo && (!BuildConfig.FINANCE_ONLY || canReadSms());
         View view = InsightsScreenBinder.inflateAndBind(
-            this, content, theme, effectiveArchiveReady, month, zone, spendingByMonth, messages, derivedRows, daily, adjustments,
-            skippedPaise, canConnect, prepared,
+            this, content, theme, effectiveArchiveReady, month, zone, messages.isEmpty(), canConnect, prepared,
             new InsightsScreenBinder.Callbacks() {
                 @Override public void openMonthTransactions(YearMonth m) {
                     dailyScreen().results(
@@ -2627,7 +2729,7 @@ public final class MainActivity extends GateActivity {
         return getSharedPreferences("support_reminders", MODE_PRIVATE);
     }
 
-    private void placeholderBlock(LinearLayout parent, int widthDp, int heightDp, int bottomDp) {
+    void placeholderBlock(LinearLayout parent, int widthDp, int heightDp, int bottomDp) {
         var bar = new View(this);
         bar.setBackground(shape(PALE, 8));
         var lp = new LinearLayout.LayoutParams(widthDp < 0 ? -1 : dp(widthDp), dp(heightDp));
@@ -2803,135 +2905,52 @@ public final class MainActivity extends GateActivity {
         }, 500);
     }
 
-    private void loadingCards() {
-        text(content, "Syncing saved data in background", 13, MUTED, false);
-        if (store != null) button(content, smsActionLabel(), this::connectSms);
-        var hero = card(content, SURFACE);
-        hero.setContentDescription("Loading financial data");
-        placeholderBlock(hero, 150, 14, 10);
-        placeholderBlock(hero, 190, 28, 10);
-        placeholderBlock(hero, 120, 12, 4);
-
-        var stats = card(content, SURFACE);
-        var statRow = new LinearLayout(this);
-        stats.addView(statRow);
-        for (int i = 0; i < 3; i++) {
-            var col = column();
-            statRow.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
-            placeholderBlock(col, 56, 12, 6);
-            placeholderBlock(col, 74, 18, 2);
-        }
-
-        var actionRow = new LinearLayout(this);
-        actionRow.setPadding(0, dp(10), 0, dp(10));
-        content.addView(actionRow);
-        for (int i = 0; i < 4; i++) {
-            var wrap = column();
-            wrap.setGravity(Gravity.CENTER_HORIZONTAL);
-            actionRow.addView(wrap, new LinearLayout.LayoutParams(0, -2, 1));
-            var circle = new View(this);
-            circle.setBackground(shape(PALE, 22));
-            wrap.addView(circle, new LinearLayout.LayoutParams(dp(44), dp(44)));
-        }
-
-        var cats = card(content, SURFACE);
-        for (int i = 0; i < 3; i++) placeholderBlock(cats, i == 0 ? 180 : i == 1 ? 230 : 150, 14, 10);
-    }
-
     private BankBalances.History selectedHistory() {
         if (bankBalances.isEmpty()) return null;
         for (var history : bankBalances) if (balanceAccountLabel(history).equals(selectedBalanceAccount)) return history;
         return bankBalances.get(0);
     }
 
-    private String balanceTimestamp(BankBalances.Snapshot balance) {
-        return balance.asOf() != null ? "Balance as of " + balance.asOf().format(DateTimeFormatter.ofPattern("d MMM yyyy"))
-            : "SMS received " + DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm").format(Instant.ofEpochMilli(balance.received()).atZone(zone));
-    }
-
-    private String currentBalanceTimestamp(BankBalances.History history) {
-        var estimate = history.estimate();
-        if (estimate.movements() == 0) return balanceTimestamp(history.latest());
-        return "From " + estimate.movements() + (estimate.movements() == 1 ? " transaction SMS" : " transaction SMS messages")
-            + " after the bank balance · "
-            + TRANSACTION_TIME.format(Instant.ofEpochMilli(estimate.updated()).atZone(zone));
-    }
-
     private void accountsScreen() {
-        if (!archiveReady) { loadingCards(); return; }
-        if (bankBalances.isEmpty() && cardAccounts.isEmpty()) {
-            var empty = card(content, SURFACE);
-            text(empty, "No Account or Card SMS Found", 18, INK, true);
-            text(empty, "Once bank or card balance SMS arrive, your accounts appear here.", 14, MUTED, false);
-            button(empty, smsActionLabel(), this::connectSms);
-            return;
-        }
-        var quickRow = new LinearLayout(this);
-        quickRow.setOrientation(LinearLayout.HORIZONTAL);
-        content.addView(quickRow);
-        var toggleBtn = control(quickRow, showBalance ? "Hide Balances" : "Show Balances", false, "chip", () -> { showBalance = !showBalance; render(); });
-        toggleBtn.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-        if (!bankBalances.isEmpty()) {
-            var trendLp = new LinearLayout.LayoutParams(0, -2, 1);
-            trendLp.setMarginStart(dp(8));
-            var trendBtn = control(quickRow, "Balance History", false, "chip", () -> navigate("Balance history"));
-            trendBtn.setLayoutParams(trendLp);
-        }
-        for (var history : bankBalances) {
-            var balance = history.latest();
-            String title = balanceAccountLabel(history);
-            var account = card(content, SURFACE);
-            var head = new LinearLayout(this);
-            head.setGravity(Gravity.CENTER_VERTICAL);
-            account.addView(head);
-            var icon = new ImageView(this);
-            icon.setImageResource(R.drawable.nav_accounts);
-            icon.setColorFilter(PINE);
-            icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            head.addView(icon, new LinearLayout.LayoutParams(dp(24), dp(24)));
-            var name = text(head, title, 16, INK, true);
-            name.setPadding(dp(10), 0, 0, 0);
-            if (history.estimate().movements() > 0) text(account, "Estimated Balance", 13, MUTED, true);
-            var balText = text(account, showBalance ? money(history.estimate().amount()) : "₹ ••••••", 28, INK, true);
-            balText.setFontFeatureSettings("tnum");
-            text(account, currentBalanceTimestamp(history), 13, MUTED, false);
-            if (showBalance && history.points().size() > 1) {
-                var points = history.points();
-                var change = balance.amount().subtract(points.get(points.size() - 2).snapshot().amount());
-                var chgView = text(account, "Since Previous Report · " + (change.signum() < 0 ? "−" : "+") + money(change.abs()),
-                    13, change.signum() < 0 ? theme.expense() : theme.income(), true);
-                chgView.setFontFeatureSettings("tnum");
-            }
-            if (showBalance) button(account, expandedAccounts.contains(title) ? "Hide History" : "Balance & Transaction History", () -> {
-                if (!expandedAccounts.add(title)) expandedAccounts.remove(title);
+        prepareAccountsInBackground();
+        var prepared = cachedPreparedValue(CACHE_ACCOUNTS, null, AccountsModel.AccountsPrepared.class);
+        AccountsScreenBinder.bindAccounts(
+            this, content, theme, INK, MUTED, SURFACE, PINE, showBalance, expandedAccounts,
+            smsActionLabel(), archiveReady || demo ? prepared : null, zone, accountsCallbacks()
+        );
+    }
+
+    private AccountsScreenBinder.Callbacks accountsCallbacks() {
+        return new AccountsScreenBinder.Callbacks() {
+            @Override public void onToggleShowBalance() { showBalance = !showBalance; render(); }
+            @Override public void onOpenBalanceHistory() { navigate("Balance history"); }
+            @Override public void onConnectSms() { connectSms(); }
+            @Override public void onToggleExpanded(String key) {
+                if (!expandedAccounts.add(key)) expandedAccounts.remove(key);
                 render();
-            });
-            if (showBalance && expandedAccounts.contains(title)) {
-                var until = history.points().get(history.points().size() - 1).day();
-                var from = until.minusDays(29);
-                var points = new ArrayList<BankBalances.Point>();
-                for (var point : history.points()) if (!point.day().isBefore(from)) points.add(point);
-                drawBalanceChart(account, points, from, until, PINE, OUTLINE);
-                for (var point : points) financeRow(account, point.day().format(MESSAGE_DATE), "Reported Balance", money(point.snapshot().amount()));
-                accountTransactions(account, balance);
             }
-        }
-        if (!cardAccounts.isEmpty()) {
-            text(content, "Credit Card Center", 19, INK, true);
-            var hidden = new ArrayList<CardAccounts.Id>();
-            for (var account : cardAccounts) {
-                if (cardPrefs().getBoolean("hidden:" + account.id(), false)) hidden.add(account.id());
-                else creditCard(account);
+            @Override public void onOpenMessage(Ledger.Message message) { showMessage(message); }
+            @Override public void onOpenMessageWithAmount(Ledger.Message message, BigDecimal amount) { showMessage(message, amount); }
+            @Override public void onOpenBillingCycle(CardAccounts.Id id) { configureCard(id); }
+            @Override public void onHideCard(CardAccounts.Id id) {
+                cardPrefs().edit().putBoolean("hidden:" + id, true).apply();
+                cardSettingsVersion++;
+                preparedCache.removeIf(k -> CACHE_ACCOUNTS.equals(k.screen()) || CACHE_DEDUCTIONS.equals(k.screen()));
+                SpendingWidget.refresh(MainActivity.this);
+                render();
             }
-            if (!hidden.isEmpty()) button(content, "Restore Hidden Cards (" + hidden.size() + ")", () -> {
-                String[] names = hidden.stream().map(id -> id.issuer() + " •••• " + id.lastFour()).toArray(String[]::new);
-                new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_choose_a_card_to_restore_dcee1a).setItems(names, (d, i) -> {
-                    cardPrefs().edit().remove("hidden:" + hidden.get(i)).apply();
-                    SpendingWidget.refresh(this);
-                    render();
-                }).show();
-            });
-        }
+            @Override public void onRestoreHiddenCard(CardAccounts.Id id) {
+                cardPrefs().edit().remove("hidden:" + id).apply();
+                cardSettingsVersion++;
+                preparedCache.removeIf(k -> CACHE_ACCOUNTS.equals(k.screen()) || CACHE_DEDUCTIONS.equals(k.screen()));
+                SpendingWidget.refresh(MainActivity.this);
+                render();
+            }
+            @Override public void onSelectBalanceAccount(String label) {
+                selectedBalanceAccount = label;
+                render();
+            }
+        };
     }
 
     private android.content.SharedPreferences cardPrefs() {
@@ -3002,6 +3021,8 @@ public final class MainActivity extends GateActivity {
             cardPrefs().edit().putInt(keys[0] + id, fields.get(0).getValue())
                 .putInt(keys[1] + id, fields.get(1).getValue()).putString("limit:" + id, value)
                 .putString("budget:" + id, budgetValue).apply();
+            cardSettingsVersion++;
+            preparedCache.removeIf(k -> CACHE_ACCOUNTS.equals(k.screen()) || CACHE_DEDUCTIONS.equals(k.screen()));
             int selPay = payAccountPicker.getSelectedItemPosition();
             String chosenPayAcct = selPay >= 0 && selPay < payKeys.size() ? payKeys.get(selPay) : "";
             if (!chosenPayAcct.equals(currentPayAcct) && (archiveReady || summaryReady) && !demo) {
@@ -3019,135 +3040,8 @@ public final class MainActivity extends GateActivity {
         });
     }
 
-    private void creditCard(CardAccounts.Account cardAccount) {
-        var account = card(content, SURFACE);
-        var head = new LinearLayout(this);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        account.addView(head);
-        var icon = new ImageView(this);
-        icon.setImageResource(R.drawable.trip_card);
-        icon.setColorFilter(PINE);
-        head.addView(icon, new LinearLayout.LayoutParams(dp(24), dp(24)));
-        String title = cardAccount.id().issuer() + " · •••• " + cardAccount.id().lastFour();
-        text(head, title, 16, INK, true).setPadding(dp(10), 0, 0, 0);
-        text(account, cardAccount.credit() ? "Credit card" : "Payment card", 13, MUTED, false);
-        var id = cardAccount.id();
-        boolean configured = cardPrefs().contains("close:" + id);
-        String limitSetting = cardPrefs().getString("limit:" + id, "");
-        var billing = CardBillingSummary.from(cardAccount, LocalDate.now(zone), zone, configured,
-            cardPrefs().getInt("close:" + id, 19), cardPrefs().getInt("due:" + id, 8), limitSetting);
-        var cycle = billing.cycle();
-        String period = cycle == null ? YearMonth.now(zone).format(MONTH_TITLE)
-            : cycle.start().format(MESSAGE_DATE) + " – " + cycle.end().format(MESSAGE_DATE);
-        text(account, "Detected spending · " + period, 13, MUTED, true);
-        var cardSpendView = text(account, showBalance ? debitText(billing.spending()) : "₹ ••••••", 24, theme.expense(), true);
-        cardSpendView.setFontFeatureSettings("tnum");
-        if (billing.ccSafeToSpend() != null) {
-            financeRow(account, "Daily Cycle Allowance", money(billing.ccSafeToSpend()) + " / day",
-                billing.daysLeftInCycle() + " days left in cycle · Max limit " + money(billing.limit()));
-        }
-        button(account, "Billing Cycle", () -> configureCard(id));
-        button(account, "Hide Card", () -> new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_hide_card_from_accounts_c15cc9)
-            .setMessage(R.string.ui_text_payment_history_stays_available_you_can__b164fb)
-            .setNegativeButton(R.string.ui_button_cancel_19766e, null).setPositiveButton(R.string.ui_button_hide_ac20a5, (dialog, which) -> {
-                cardPrefs().edit().putBoolean("hidden:" + id, true).apply();
-                SpendingWidget.refresh(this);
-                render();
-            }).show());
-        if (!showBalance) return;
-
-        if (cardAccount.available() == null && cardAccount.outstanding() == null && cardAccount.statement() == null)
-            text(account, "No card balance reported in SMS", 13, MUTED, false);
-
-        cardBalance(account, "Outstanding · reported", cardAccount.outstanding());
-        if (cardAccount.statement() != null) {
-            var bill = cardAccount.statement();
-            cardBalance(account, CardAccounts.isBillOffer(bill.source().body) ? "EMI Offer · Quoted Bill Amount" : "Card Statement · Billed Amount", bill);
-            BigDecimal paidSince = billing.paid() != null ? billing.paid()
-                : CardAccounts.paymentsSince(cardAccount, Instant.ofEpochMilli(bill.source().date).atZone(zone).toLocalDate(), LocalDate.now(zone), zone);
-            BigDecimal estRemaining = billing.paid() != null ? billing.remaining()
-                : bill.amount().subtract(paidSince).max(BigDecimal.ZERO);
-            financeRow(account, "Paid Since Statement", "Detected card repayments", money(paidSince));
-            financeRow(account, "Estimated Bill Remaining", "After detected repayments", money(estRemaining));
-            if (configured) {
-                text(account, "Bill Due · Scheduled " + billing.paymentDue(), 13, MUTED, false);
-            }
-        }
-        String limit = cardPrefs().getString("limit:" + id, "");
-        if (!limit.isEmpty() && cardAccount.statement() != null) {
-            var estimate = CardAccounts.estimate(cardAccount, new BigDecimal(limit),
-                cardPrefs().getInt("close:" + id, 19), zone, LocalDate.now(zone));
-            financeRow(account, "Estimated available credit", "Calculated " + LocalDateTime.now(zone).format(TRANSACTION_TIME) + " · assumed close " + estimate.closing(), money(estimate.available()));
-            text(account, estimate.fromSnapshot() ? "Based on the latest bank credit snapshot and subsequent SMS activity."
-                : "Based on the statement and subsequent SMS purchases, repayments and posted refunds.", 13, MUTED, false);
-            text(account, "SMS coverage may be incomplete.", 13, MUTED, false);
-        }
-        cardBalance(account, "Last bank-reported credit", cardAccount.available());
-        if (!cardAccount.payments().isEmpty()) {
-            String historyKey = "repayments:" + id;
-            button(account, expandedAccounts.contains(historyKey) ? "Hide repayment history" : "Repayment history", () -> {
-                if (!expandedAccounts.add(historyKey)) expandedAccounts.remove(historyKey);
-                render();
-            });
-            if (expandedAccounts.contains(historyKey)) {
-        for (var payment : cardAccount.payments().subList(0, Math.min(10, cardAccount.payments().size()))) {
-            var row = financeRow(account, "Payment received", transactionWhen(payment.message()), "+" + money(payment.amount()));
-            row.setOnClickListener(v -> showMessage(payment.message()));
-        }
-            }
-        }
-        if (cardAccount.recent().isEmpty() && cardAccount.statement() == null && cardAccount.payments().isEmpty()) return;
-        String key = "card:" + title;
-        button(account, expandedAccounts.contains(key) ? "Hide Card Activity" : "Card Activity", () -> {
-            if (!expandedAccounts.add(key)) expandedAccounts.remove(key);
-            render();
-        });
-        if (expandedAccounts.contains(key)) {
-            BigDecimal opening = cardAccount.statement() == null ? BigDecimal.ZERO : cardAccount.statement().amount();
-            if (opening.signum() > 0) {
-                financeRow(account, "Opening Balance", "Previous usage after statement", "−" + money(opening));
-            }
-            for (var payment : cardAccount.payments()) {
-                var row = financeRow(account, "Payment Received", transactionWhen(payment.message()), "+" + money(payment.amount()));
-                ((TextView) row.getChildAt(1)).setTextColor(theme.income());
-                row.setOnClickListener(view -> showMessage(payment.message(), payment.amount()));
-            }
-            for (var charge : cardAccount.recent()) {
-                var message = charge.message();
-                var row = financeRow(account, DailyLedger.vendor(message), transactionWhen(message), "−" + money(charge.amount()));
-                ((TextView) row.getChildAt(1)).setTextColor(theme.expense());
-                row.setOnClickListener(view -> showMessage(message, charge.amount()));
-            }
-            BigDecimal closing = opening.subtract(billing.paid()).add(billing.spending());
-            String closingText = closing.signum() > 0 ? "−" + money(closing)
-                : closing.signum() < 0 ? "+" + money(closing.abs()) : money(BigDecimal.ZERO);
-            var closingRow = financeRow(account, "Closing Balance", "Opening − repayments + new spending", closingText);
-            ((TextView) closingRow.getChildAt(1)).setTextColor(closing.signum() > 0 ? theme.expense() : theme.income());
-        }
-    }
-
-    private void cardBalance(LinearLayout account, String label, CardAccounts.Balance balance) {
-        if (balance == null) return;
-        var row = financeRow(account, label, "SMS received " + TRANSACTION_TIME.format(
-            Instant.ofEpochMilli(balance.source().date).atZone(zone)), money(balance.amount()));
-        row.setOnClickListener(view -> showMessage(balance.source()));
-    }
-
-    private void accountTransactions(LinearLayout host, BankBalances.Snapshot account) {
-        text(host, "Recent matched transactions", 15, INK, true);
-        String label = account.bank() + " · •••• " + account.account();
-        int count = 0;
-        for (var message : messages) {
-            if (message.transaction() == null || message.transaction().kind == FinanceSms.Kind.BILL
-                    || !label.equals(BankBalances.accountLabel(message, daily))) continue;
-            var transaction = message.transaction();
-            String merchant = CategoryReview.merchant(message);
-            var row = financeRow(host, merchant.isEmpty() ? sender(message) : merchant,
-                transaction.kind.label + " · " + paymentMethod(message), money(transaction.amount));
-            row.setOnClickListener(view -> showMessage(message));
-            if (++count == 10) break;
-        }
-        if (count == 0) text(host, "No transactions matched to this account", 13, MUTED, false);
+    void drawBalanceChart(LinearLayout host, List<BankBalances.Point> points, LocalDate from, LocalDate until) {
+        drawBalanceChart(host, points, from, until, PINE, OUTLINE);
     }
 
     private void drawBalanceChart(LinearLayout host, List<BankBalances.Point> points, LocalDate from, LocalDate until, int accent, int grid) {
@@ -3157,63 +3051,16 @@ public final class MainActivity extends GateActivity {
     }
 
     private String balanceAccountLabel(BankBalances.History history) {
-        var balance = history.latest();
-        return balance.bank() + (balance.account().isEmpty() ? "" : " · •••• " + balance.account());
+        return AccountsModel.accountLabel(history);
     }
 
     private void balanceTrend() {
-        var panel = card(content, SURFACE);
-        text(panel, "Daily Balance Trend", 20, INK, true);
-        if (bankBalances.isEmpty()) {
-            text(panel, "No bank balance reports found in SMS yet.", 14, MUTED, false);
-            return;
-        }
-        if (!showBalance) {
-            text(panel, "Balances are hidden right now.", 14, MUTED, false);
-            button(panel, "Show Balances", () -> { showBalance = true; render(); });
-            return;
-        }
-        var labels = new String[bankBalances.size()];
-        for (int i = 0; i < labels.length; i++) labels[i] = balanceAccountLabel(bankBalances.get(i));
-        int index = Math.max(0, Arrays.asList(labels).indexOf(selectedBalanceAccount));
-        if (labels.length > 1) button(panel, labels[index] + "  ▾", () ->
-            new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_choose_bank_account_8073f0).setSingleChoiceItems(labels, index, (dialog, which) -> {
-                selectedBalanceAccount = labels[which];
-                dialog.dismiss();
-                render();
-            }).setNegativeButton(R.string.ui_button_cancel_19766e, null).show());
-        else text(panel, labels[index], 14, MUTED, false);
-
-        var points = new ArrayList<BankBalances.Point>();
-        BankBalances.Point beforeMonth = null;
-        for (var point : bankBalances.get(index).points()) {
-            if (point.day().isBefore(month.atDay(1))) beforeMonth = point;
-            else if (YearMonth.from(point.day()).equals(month)) points.add(point);
-        }
-        if (points.isEmpty()) {
-            text(panel, "No reported balances this month.", 14, MUTED, false);
-            return;
-        }
-        drawBalanceChart(panel, points, month.atDay(1), month.atEndOfMonth(), PINE, OUTLINE);
-        var axis = new LinearLayout(this);
-        panel.addView(axis);
-        text(axis, month.atDay(1).format(MESSAGE_DATE), 12, MUTED, false)
-            .setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-        text(axis, month.atEndOfMonth().format(MESSAGE_DATE), 12, MUTED, false);
-        text(panel, "Dots mark SMS-reported balances. Changes are since the previous report.", 12, MUTED, false);
-        BankBalances.Point prior = beforeMonth;
-        for (var point : points) {
-            String detail = "First reported balance";
-            if (prior != null) {
-                var change = point.snapshot().amount().subtract(prior.snapshot().amount());
-                String period = prior.day().equals(point.day().minusDays(1)) ? "since yesterday"
-                    : "since " + prior.day().format(MESSAGE_DATE);
-                detail = (change.signum() < 0 ? "Down " + money(change.abs()) : change.signum() > 0
-                    ? "Up " + money(change) : "No change") + " " + period;
-            }
-            financeRow(panel, point.day().format(MESSAGE_DATE), detail, money(point.snapshot().amount()));
-            prior = point;
-        }
+        prepareBalanceHistoryInBackground();
+        var prepared = cachedPreparedValue(CACHE_BALANCE_HISTORY, month, AccountsModel.BalanceHistoryPrepared.class);
+        AccountsScreenBinder.bindBalanceHistory(
+            this, content, theme, INK, MUTED, SURFACE, showBalance, selectedBalanceAccount,
+            archiveReady || demo ? prepared : null, accountsCallbacks()
+        );
     }
 
     private String transactionWhen(Ledger.Message message) {
@@ -3221,7 +3068,7 @@ public final class MainActivity extends GateActivity {
         return (time.received() ? "SMS received " : "") + TRANSACTION_TIME.format(time.instant().atZone(zone));
     }
 
-    private LinearLayout financeRow(LinearLayout host, String title, String detail, String amount) {
+    LinearLayout financeRow(LinearLayout host, String title, String detail, String amount) {
         var row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(8), dp(6), dp(8), dp(6));
@@ -5902,7 +5749,7 @@ public final class MainActivity extends GateActivity {
     }
 
     private record DailySaveResult(InboxData inbox, HomeSummaryCodec.Summary summary, DailyLedger journal,
-                                   CommitmentModels.CommitmentsSnapshot commitments) {}
+                                   DeductionsModel.Prepared deductions) {}
 
     private void saveDailyInternal(java.util.function.UnaryOperator<DailyLedger> update, Runnable done,
                                    boolean deferRender, Ledger.Message editedMessage) {
@@ -5920,15 +5767,18 @@ public final class MainActivity extends GateActivity {
             var nextDaily = store.putDailyOnly(update);
             if (ParsedSmsIndex.rulesVersion(previousJournal, previousAdjustments, autoEnabled)
                     == ParsedSmsIndex.rulesVersion(nextDaily, previousAdjustments, autoEnabled)) {
-                CommitmentModels.CommitmentsSnapshot commSnap = null;
+                DeductionsModel.Prepared dedPrep = null;
                 if (full && dailySaveAffectsCommitments(previousJournal, nextDaily)) {
-                    commSnap = CommitmentsRepository.recomputeIncremental(
+                    var commSnap = CommitmentsRepository.recomputeIncremental(
                         this, rowsSnapshot, nextDaily, previousAdjustments,
                         store.allPayeeRules(), balancesSnapshot, zone
                     );
+                    if (commSnap != null) {
+                        dedPrep = DeductionsScreenBinder.prepare(commSnap, rowsSnapshot, System.currentTimeMillis());
+                    }
                     WidgetUpdater.update(this, WidgetType.PLAN_4X2);
                 }
-                return new DailySaveResult(null, null, nextDaily, commSnap);
+                return new DailySaveResult(null, null, nextDaily, dedPrep);
             }
             if (full) return new DailySaveResult(new InboxData(nextDaily), null, nextDaily, null);
             return new DailySaveResult(null, new HomeSummaryController().refresh(store, zone), nextDaily, null);
@@ -5950,8 +5800,9 @@ public final class MainActivity extends GateActivity {
                     preparedCache.removeIf(k -> CACHE_ACTIVITY.equals(k.screen()));
                 }
                 long revNow = WorkbenchStore.revision();
-                if (result.commitments() != null) {
-                    putPrepared(CACHE_DEDUCTIONS, null, revNow, tabDataVersion, demo, zone, result.commitments().updatedAtMs(), result.commitments());
+                long dedVer = tabDataVersion + cardSettingsVersion;
+                if (result.deductions() != null) {
+                    putPrepared(CACHE_DEDUCTIONS, null, revNow, dedVer, demo, zone, result.deductions().computedAt(), result.deductions());
                 } else {
                     preparedCache.removeIf(k -> CACHE_DEDUCTIONS.equals(k.screen()));
                 }
@@ -6445,9 +6296,9 @@ public final class MainActivity extends GateActivity {
         return layout;
     }
 
-    private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
+    int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
 
-    private TextView text(LinearLayout container, CharSequence value, int size, int color, boolean bold) {
+    TextView text(LinearLayout container, CharSequence value, int size, int color, boolean bold) {
         var view = new TextView(this);
         view.setText(value);
         view.setTextSize(size);
@@ -6462,7 +6313,7 @@ public final class MainActivity extends GateActivity {
         return getResources().getDimensionPixelSize(resId);
     }
 
-    private LinearLayout card(LinearLayout container, int color) {
+    LinearLayout card(LinearLayout container, int color) {
         var card = column();
         var layout = new LinearLayout.LayoutParams(-1, -2);
         layout.setMargins(0, dim(R.dimen.card_gap) * 2 / 3, 0, dim(R.dimen.card_gap) / 3);
@@ -6490,11 +6341,11 @@ public final class MainActivity extends GateActivity {
         return new RippleDrawable(ColorStateList.valueOf((PINE & 0x00FFFFFF) | 0x24000000), shape(color, radius), null);
     }
 
-    private Button button(LinearLayout container, String label, Runnable click) {
+    Button button(LinearLayout container, String label, Runnable click) {
         return control(container, label, false, "normal", click);
     }
 
-    private Button control(LinearLayout container, String label, boolean selected, String style, Runnable click) {
+    Button control(LinearLayout container, String label, boolean selected, String style, Runnable click) {
         var button = new Button(this);
         button.setText(label);
         button.setTextSize(14);

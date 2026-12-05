@@ -48,8 +48,11 @@ final class ContactNames {
     }
 
     String find(String address) {
-        if (!lookups.containsKey(address)) lookups.put(address, names.get(key(address, country)));
-        return lookups.get(address);
+        if (address == null) return null;
+        synchronized (lookups) {
+            if (!lookups.containsKey(address)) lookups.put(address, names.get(key(address, country)));
+            return lookups.get(address);
+        }
     }
 
     boolean sameAs(ContactNames previous) {

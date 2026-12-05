@@ -61,19 +61,27 @@ final class DeductionsScreenBinder {
 
     private DeductionsScreenBinder() {}
 
+    static DeductionsModel.Prepared prepare(
+            CommitmentModels.CommitmentsSnapshot snapshot,
+            List<Ledger.Message> financialMessages,
+            long nowMs
+    ) {
+        return DeductionsModel.prepare(snapshot, financialMessages, nowMs);
+    }
+
     static View buildView(
             MainActivity activity,
             ThemeTokens theme,
-            CommitmentModels.CommitmentsSnapshot snapshot,
+            DeductionsModel.Prepared prepared,
             boolean loading,
             boolean refreshFailed,
-            List<Ledger.Message> messages,
             ZoneId zone,
             Callbacks cb
     ) {
         var root = new LinearLayout(activity);
         root.setOrientation(LinearLayout.VERTICAL);
 
+        CommitmentModels.CommitmentsSnapshot snapshot = prepared == null ? null : prepared.snapshot();
         if (loading && snapshot == null) {
             var loadCard = new WorkbenchCardView(activity);
             loadCard.setVariant(WorkbenchCardView.VARIANT_SURFACE, theme);
@@ -217,8 +225,7 @@ final class DeductionsScreenBinder {
         var baLp = new LinearLayout.LayoutParams(-1, -2);
         baLp.topMargin = dp(activity, 8);
         bankCard.addView(bankActions, baLp);
-        boolean hasManualAcct = snapshot.bankAccounts().stream()
-            .anyMatch(a -> a.sourceKind() == CommitmentModels.BalanceSourceKind.MANUAL);
+        boolean hasManualAcct = prepared.hasManualAccount();
         bankActions.addView(chipButton(activity, "Set Manual Balance", WorkbenchChipView.State.NORMAL, theme, () ->
             showManualBalanceDialog(activity, snapshot.bankBalancePaise(), cb)));
         if (hasManualAcct) {
@@ -280,12 +287,9 @@ final class DeductionsScreenBinder {
         addSectionHeader(activity, activeHeaderCard, theme, "Reserved Commitments");
         root.addView(activeHeaderCard);
 
-        var activeList = new ArrayList<CommitmentModels.CommitmentRecord>();
-        var settledList = new ArrayList<CommitmentModels.CommitmentRecord>();
-        for (var rec : snapshot.commitments()) {
-            if (rec.includedInTotal() && rec.remainingUnpaidPaise() > 0L) activeList.add(rec);
-            else settledList.add(rec);
-        }
+        var activeList = prepared.activeCommitments();
+        var settledList = prepared.settledCommitments();
+        var linkableSms = prepared.linkablePaymentSms();
 
         if (activeList.isEmpty()) {
             var noneCard = new WorkbenchCardView(activity);
@@ -296,13 +300,14 @@ final class DeductionsScreenBinder {
             for (var rec : activeList) {
                 root.addView(buildCommitmentCard(
                     activity, theme, rec, snapshot.uncertainMatches().getOrDefault(rec.id(), Collections.emptyList()),
-                    messages, zone, true, cb
+                    linkableSms, zone, true, cb
                 ));
             }
         }
 
         // 5. Settled, Card-Financed, Skipped & Excluded Items
-        if (!settledList.isEmpty() || !snapshot.excludedItems().isEmpty()) {
+        var visibleExcluded = prepared.visibleExcludedItems();
+        if (!settledList.isEmpty() || !visibleExcluded.isEmpty()) {
             var settledHdr = new LinearLayout(activity);
             settledHdr.setOrientation(LinearLayout.VERTICAL);
             addSectionHeader(activity, settledHdr, theme, "Paid, Card-Paid & Excluded");
@@ -310,13 +315,10 @@ final class DeductionsScreenBinder {
 
             for (var rec : settledList) {
                 root.addView(buildCommitmentCard(
-                    activity, theme, rec, Collections.emptyList(), messages, zone, false, cb
+                    activity, theme, rec, Collections.emptyList(), linkableSms, zone, false, cb
                 ));
             }
-            for (var ex : snapshot.excludedItems()) {
-                // Only show excluded items that are not already represented by a settled CommitmentRecord row.
-                boolean duplicateRec = settledList.stream().anyMatch(r -> r.id().equals(ex.id()));
-                if (duplicateRec) continue;
+            for (var ex : visibleExcluded) {
                 var exCard = new WorkbenchCardView(activity);
                 exCard.setVariant(WorkbenchCardView.VARIANT_SURFACE, theme);
                 var exLp = new LinearLayout.LayoutParams(-1, -2);
@@ -646,29 +648,17 @@ final class DeductionsScreenBinder {
     private static void showLinkSmsPicker(
             MainActivity activity,
             CommitmentModels.CommitmentRecord rec,
-            List<Ledger.Message> messages,
+            List<Ledger.Message> candidates,
             ZoneId zone,
             Callbacks cb
     ) {
-        long cutoff = System.currentTimeMillis() - 45L * 86_400_000L;
-        var candidates = new ArrayList<Ledger.Message>();
-        if (messages != null) {
-            for (var m : messages) {
-                if (m.date < cutoff || m.transaction() == null) continue;
-                var k = m.transaction().kind;
-                if (k != FinanceSms.Kind.EXPENSE && k != FinanceSms.Kind.TRANSFER) continue;
-                if (FinanceSms.cardPayment(m.body)) continue;
-                candidates.add(m);
-            }
-        }
-        candidates.sort((a, b) -> Long.compare(b.date, a.date));
-        int cap = Math.min(candidates.size(), 25);
-        if (cap == 0) {
+        if (candidates == null || candidates.isEmpty()) {
             android.widget.Toast.makeText(
                 activity.dialogContext(), "No Recent Payment SMS Found to Link", android.widget.Toast.LENGTH_SHORT
             ).show();
             return;
         }
+        int cap = Math.min(candidates.size(), 25);
         var shown = candidates.subList(0, cap);
         String[] labels = shown.stream()
             .map(m -> DailyLedger.vendor(m) + " · " + MoneyFormat.wholePaise(CategorySplit.paise(m.transaction().amount))

@@ -56,10 +56,19 @@ class MainThreadSafetyCheck(unittest.TestCase):
         insights_binder = read("app/src/main/java/app/smsworkbench/InsightsScreenBinder.java")
         self.assertIn("record Prepared(", insights_binder)
         self.assertIn("static Prepared prepare(", insights_binder)
-        insights_inflate = insights_binder.split("Callbacks callbacks) {", 1)[1].split("private static View buildCategoryRow(", 1)[0]
-        self.assertIn("prepared.report()", insights_inflate)
+        insights_inflate = insights_binder.split("static View inflateAndBind(", 1)[1].split("private static View buildCategoryRow(", 1)[0]
+        self.assertIn("prepared.model()", insights_inflate)
         self.assertNotIn("SpendingLedger.build(", insights_inflate)
-        self.assertNotIn("zone, messages", insights_inflate)
+        self.assertNotIn("new SpendingReport(", insights_inflate)
+        self.assertNotIn("DerivedInsights.", insights_inflate)
+        self.assertNotIn("WaitListStore.", insights_inflate)
+
+        accounts_binder = read("app/src/main/java/app/smsworkbench/AccountsScreenBinder.java")
+        accounts_bind = accounts_binder.split("static void bindAccounts(", 1)[1]
+        self.assertNotIn("CardBillingSummary.from", accounts_bind)
+        self.assertNotIn("CardAccounts.estimate", accounts_bind)
+        self.assertNotIn("BankBalances.history", accounts_bind)
+        self.assertNotIn("BankBalances.accountLabel", accounts_bind)
 
         report_src = read("app/src/main/java/app/smsworkbench/SpendingReport.java")
         self.assertIn("SpendingLedger spending", report_src)
@@ -92,6 +101,16 @@ class MainThreadSafetyCheck(unittest.TestCase):
         insights_block = main.split("private void insightsScreen()", 1)[1].split("private void chooseInsightsMonth()", 1)[0]
         self.assertIn("prepareInsightsInBackground()", insights_block)
         self.assertNotIn("store.allPayeeRules()", insights_block)
+        self.assertNotIn("WaitListStore.", insights_block)
+        self.assertNotIn("InsightsScreenBinder.prepare(", insights_block)
+
+        accounts_block = main.split("private void accountsScreen()", 1)[1].split("private AccountsScreenBinder.Callbacks accountsCallbacks()", 1)[0]
+        self.assertIn("prepareAccountsInBackground()", accounts_block)
+        self.assertNotIn("CardBillingSummary.", accounts_block)
+        self.assertNotIn("CardAccounts.estimate", accounts_block)
+        self.assertNotIn("BankBalances.history", accounts_block)
+
+        self.assertIn("prepareBalanceHistoryInBackground()", main)
 
         activity_block = main.split("private void activityScreen()", 1)[1].split("private boolean showBalance = true;", 1)[0]
         self.assertIn("payeeRulesForUi(", activity_block)
