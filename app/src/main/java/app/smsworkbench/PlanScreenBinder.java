@@ -48,7 +48,11 @@ final class PlanScreenBinder {
         Map<String, BigDecimal> monthCategorySpend,
         String subtitle,
         long computedAt
-    ) {}
+    ) {
+        long contentSignature() {
+            return Objects.hash(month, subtitle, pace, upcomingBills, monthCategorySpend);
+        }
+    }
 
     private PlanScreenBinder() {}
 
@@ -211,10 +215,11 @@ final class PlanScreenBinder {
             toolsScroll.setVisibility(View.GONE);
             var loadingCard = new WorkbenchCardView(activity);
             loadingCard.setVariant(WorkbenchCardView.VARIANT_SURFACE, theme);
-            var tv = new TextView(activity);
-            tv.setText("Loading Plan…");
-            tv.setTextColor(theme.muted());
-            loadingCard.addView(tv);
+            loadingCard.setContentDescription("Loading Plan");
+            ThemeAttrs.addSkeletonBar(activity, loadingCard, theme, 160, 16, 12);
+            ThemeAttrs.addSkeletonBar(activity, loadingCard, theme, -1, 14, 10);
+            ThemeAttrs.addSkeletonBar(activity, loadingCard, theme, -1, 44, 10);
+            ThemeAttrs.addSkeletonBar(activity, loadingCard, theme, 190, 14, 0);
             billsContainer.addView(loadingCard);
             return root;
         }

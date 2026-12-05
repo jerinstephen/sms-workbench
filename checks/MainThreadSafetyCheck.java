@@ -16,6 +16,7 @@ public final class MainThreadSafetyCheck {
         testConcurrentReadersDuringWritesNeverFail();
         testPreparedCacheBoundsThreadSafetyAndClear();
         testInsightsPrepareFromAggregatesMatchesFull();
+        testContentSignatureStableAcrossTimestamps();
         System.out.println("MainThreadSafetyCheck: ALL PASSED");
     }
 
@@ -250,5 +251,23 @@ public final class MainThreadSafetyCheck {
         cache.put(new PreparedCache.Key("Insights", nov, false, 1L, ist), 200L);
         int removed = cache.removeEntriesIf((k, v) -> dec.equals(k.month()));
         assert removed == 1 && cache.size() == 1 : "removeEntriesIf should drop only matched month";
+    }
+
+    private static void testContentSignatureStableAcrossTimestamps() {
+        ZoneId ist = ZoneId.of("Asia/Kolkata");
+        YearMonth dec = YearMonth.of(2026, 12);
+        YearMonth nov = YearMonth.of(2026, 11);
+        var msgs = List.of(
+            new Ledger.Message("HDFCBK", "INR 450.00 debited via UPI to SWIGGY", nov.atDay(15).atTime(10, 0).atZone(ist).toInstant().toEpochMilli(), 1, false),
+            new Ledger.Message("HDFCBK", "INR 1200.00 spent on card at AMAZON", dec.atDay(3).atTime(19, 30).atZone(ist).toInstant().toEpochMilli(), 1, false)
+        );
+        var daily = DailyLedger.EMPTY;
+        long t1 = dec.atDay(5).atTime(12, 0).atZone(ist).toInstant().toEpochMilli();
+        long t2 = t1 + 120_000L;
+        var ledger = SpendingLedger.build(msgs, daily, FinanceAdjustments.EMPTY, Map.of(), null, null, true, ist, t1);
+        var byMonth = Map.of(nov, ledger.categoryTotals(nov, ist), dec, ledger.categoryTotals(dec, ist));
+        var p1 = InsightsModel.prepare(dec, byMonth, ledger, msgs, List.of(), daily, FinanceAdjustments.EMPTY, Map.of(), 0L, ist, t1);
+        var p2 = InsightsModel.prepare(dec, byMonth, ledger, msgs, List.of(), daily, FinanceAdjustments.EMPTY, Map.of(), 0L, ist, t2);
+        assert p1.contentSignature() == p2.contentSignature() : "contentSignature must ignore computedAt";
     }
 }

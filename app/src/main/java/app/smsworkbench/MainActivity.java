@@ -315,9 +315,7 @@ public final class MainActivity extends GateActivity {
 
     private void ensureDestinationData() {
         if (archiveReady || demo) return;
-        if (messagePage()) { if (pagedMessages.isEmpty()) loadInboxPage(true); }
-        else if (!Arrays.asList("Home", "Today", "Settings", "Appearance").contains(page))
-            loadFullInboxAsync(android.os.SystemClock.elapsedRealtime(), summaryReady);
+        if (messagePage() && pagedMessages.isEmpty()) loadInboxPage(true);
     }
 
     private record LoadedInboxBundle(
@@ -960,6 +958,8 @@ public final class MainActivity extends GateActivity {
     private void todayShellScreen() {
         prepareTodayInBackground();
         var todayPrep = cachedPreparedValue(CACHE_TODAY, null, TodayScreenBinder.Prepared.class);
+        renderedShowingPlaceholder = (todayPrep == null);
+        renderedContentSignature = signatureOf(todayPrep);
         if (importingSms || migratingStorage) importProgressCard();
         var snapshot = GateActivity.pinEnabled(this) ? null : HomeSnapshot.read(this);
         freshnessBanner(snapshot);
@@ -1160,6 +1160,8 @@ public final class MainActivity extends GateActivity {
     @Override protected void onLockCleared() {
         renderedDestination = null;
         renderedThemeHash = Integer.MIN_VALUE;
+        renderedContentSignature = 0L;
+        renderedShowingPlaceholder = false;
         tabScrollY.clear();
         if (content != null) content.removeAllViews();
     }
@@ -1172,6 +1174,34 @@ public final class MainActivity extends GateActivity {
     private WorkbenchStore.WeeklyAllowanceState weeklyAllowanceState;
     private boolean preparingToday;
     private long todayPrepareFailedAt;
+    private long renderedContentSignature;
+    private boolean renderedShowingPlaceholder;
+
+    private static long signatureOf(Object prepared) {
+        if (prepared instanceof TodayScreenBinder.Prepared p) return p.contentSignature();
+        if (prepared instanceof PlanScreenBinder.Prepared p) return p.contentSignature();
+        if (prepared instanceof InsightsScreenBinder.Prepared p) return p.contentSignature();
+        if (prepared instanceof ActivityScreenBinder.Prepared p) return p.contentSignature();
+        if (prepared instanceof DeductionsModel.Prepared p) return p.contentSignature();
+        if (prepared instanceof AccountsModel.AccountsPrepared p) return p.contentSignature();
+        if (prepared instanceof AccountsModel.BalanceHistoryPrepared p) return p.contentSignature();
+        return 0L;
+    }
+
+    private <T> void commitPreparedResult(
+            String cacheScreen, YearMonth cacheMonth,
+            long scope, boolean preview, ZoneId z,
+            long computedAt, T out, boolean viewingCurrentPage
+    ) {
+        syncExternalDirtyDelta();
+        if (scope != scopeEpoch(cacheScreen, cacheMonth) || preview != demo || !Objects.equals(z, zone)) return;
+        LocalDate curDay = LocalDate.now(zone);
+        long nextSig = signatureOf(out);
+        putPrepared(cacheScreen, cacheMonth, WorkbenchStore.revision(), scope, preview, z, curDay, computedAt, out);
+        if (!viewingCurrentPage) return;
+        if (!renderedShowingPlaceholder && renderedContentSignature == nextSig && nextSig != 0L) return;
+        showPage(page);
+    }
 
     private List<Ledger.Message> financialInput(List<Ledger.Message> fallback) {
         return !financialMessagesCache.isEmpty() || fallback.isEmpty() ? financialMessagesCache : fallback;
@@ -1215,13 +1245,13 @@ public final class MainActivity extends GateActivity {
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 preparingToday = false;
-                syncExternalDirtyDelta();
-                LocalDate curDay = LocalDate.now(zone);
-                if (out == null) todayPrepareFailedAt = System.currentTimeMillis();
-                else if (scope == scopeEpoch(CACHE_TODAY, null) && preview == demo && Objects.equals(z, zone)) {
-                    putPrepared(CACHE_TODAY, null, WorkbenchStore.revision(), scope, preview, z, curDay, out.computedAt(), out);
+                if (out == null) {
+                    todayPrepareFailedAt = System.currentTimeMillis();
+                    if ("Today".equals(page) || "Home".equals(page)) showPage(page);
+                    return;
                 }
-                if ("Today".equals(page) || "Home".equals(page)) render();
+                commitPreparedResult(CACHE_TODAY, null, scope, preview, z, out.computedAt(), out,
+                    "Today".equals(page) || "Home".equals(page));
             });
         });
     }
@@ -1237,7 +1267,7 @@ public final class MainActivity extends GateActivity {
         long revision = WorkbenchStore.revision();
         YearMonth targetMonth = month;
         long scope = scopeEpoch(CACHE_PLAN, targetMonth);
-        if (preparingPlan || (!archiveReady && !demo) || now - planPrepareFailedAt < 10_000) return;
+        if (preparingPlan || (!archiveReady && !summaryReady && !demo) || now - planPrepareFailedAt < 10_000) return;
         var hit = cachedEntry(CACHE_PLAN, targetMonth, PlanScreenBinder.Prepared.class);
         if (hit != null && hit.isCurrent(revision, scope, demo, zone, today)) return;
         var rows = financialInput(messages);
@@ -1246,14 +1276,23 @@ public final class MainActivity extends GateActivity {
         var balances = bankBalances;
         var cachedLedger = cachedSpendingLedger;
         var activeStore = store;
+        boolean full = archiveReady || demo;
         boolean preview = demo;
         ZoneId z = zone;
         preparingPlan = true;
         tabWorker.execute(() -> {
             PlanScreenBinder.Prepared prepared = null;
             try {
-                var rules = activeStore != null && !preview ? activeStore.allPayeeRules() : PayeeRule.fromDaily(journal);
-                prepared = PlanScreenBinder.prepare(rows, journal, adjusted, rules, balances, cachedLedger, targetMonth, z, System.currentTimeMillis());
+                if (full) {
+                    var rules = activeStore != null && !preview ? activeStore.allPayeeRules() : PayeeRule.fromDaily(journal);
+                    prepared = PlanScreenBinder.prepare(rows, journal, adjusted, rules, balances, cachedLedger, targetMonth, z, System.currentTimeMillis());
+                } else if (activeStore != null) {
+                    var finState = activeStore.readFinanceState().data();
+                    var rules = activeStore.allPayeeRules();
+                    prepared = PlanScreenBinder.prepare(
+                        finState.inbox().messages(), finState.daily(), finState.adjustments(),
+                        rules, balances, null, targetMonth, z, System.currentTimeMillis());
+                }
             } catch (Exception unavailable) {
                 SafeLog.failure("MainActivity-prepare-plan", unavailable);
             }
@@ -1261,19 +1300,66 @@ public final class MainActivity extends GateActivity {
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 preparingPlan = false;
-                syncExternalDirtyDelta();
-                LocalDate curDay = LocalDate.now(zone);
-                if (out == null) planPrepareFailedAt = System.currentTimeMillis();
-                else if (scope == scopeEpoch(CACHE_PLAN, targetMonth) && preview == demo && Objects.equals(z, zone)) {
-                    putPrepared(CACHE_PLAN, targetMonth, WorkbenchStore.revision(), scope, preview, z, curDay, out.computedAt(), out);
+                if (out == null) {
+                    planPrepareFailedAt = System.currentTimeMillis();
+                    if ("Plan".equals(page)) showPage(page);
+                    return;
                 }
-                if ("Plan".equals(page)) render();
+                commitPreparedResult(CACHE_PLAN, targetMonth, scope, preview, z, out.computedAt(), out,
+                    "Plan".equals(page));
             });
         });
     }
 
     private boolean preparingInsights;
     private long insightsPrepareFailedAt;
+
+    private InsightsScreenBinder.Prepared computeInsightsPrepared(
+            YearMonth targetMonth,
+            Map<YearMonth, Map<String, BigDecimal>> totalsSnapshot,
+            SpendingLedger cachedLedger,
+            List<Ledger.Message> rows,
+            List<ParsedSmsIndex.Row> derivedSnapshot,
+            DailyLedger journal,
+            FinanceAdjustments adjusted,
+            WorkbenchStore activeStore,
+            boolean full,
+            boolean preview,
+            ZoneId z
+    ) throws Exception {
+        long skippedPaise = WaitListStore.skippedTotalPaise(this);
+        if (!preview && activeStore != null && activeStore.hasFreshTransactionIndex(journal, adjusted)) {
+            long nowMs = System.currentTimeMillis();
+            var summary = activeStore.monthSpendSummary(targetMonth, z);
+            var priorSummary = activeStore.monthSpendSummary(targetMonth.minusMonths(1), z);
+            boolean personalShares = activeStore.monthHasPersonalShares(targetMonth, z);
+            boolean hasAny = !summary.totals().isEmpty() || !priorSummary.totals().isEmpty()
+                || activeStore.hasAnySpend(nowMs);
+            String habit = derivedSnapshot != null && !derivedSnapshot.isEmpty()
+                ? DerivedInsights.habitTimeInsight(derivedSnapshot, targetMonth.atDay(1), z)
+                : DerivedInsights.habitTimeInsightFromTimestamps(activeStore.spendTimestamps(nowMs), z);
+            return InsightsScreenBinder.prepareFromAggregates(
+                targetMonth,
+                summary.totals(),
+                summary.categoryCounts(),
+                summary.expenseCount(),
+                personalShares,
+                priorSummary.totals().isEmpty() ? null : priorSummary.totals(),
+                hasAny,
+                habit,
+                journal,
+                skippedPaise,
+                z,
+                nowMs
+            );
+        } else if (full || preview) {
+            var rules = activeStore != null && !preview ? activeStore.allPayeeRules() : PayeeRule.fromDaily(journal);
+            return InsightsScreenBinder.prepare(
+                targetMonth, totalsSnapshot, cachedLedger, rows, derivedSnapshot,
+                journal, adjusted, rules, skippedPaise, z, System.currentTimeMillis());
+        }
+        return null;
+    }
 
     private void prepareInsightsInBackground() {
         syncExternalDirtyDelta();
@@ -1300,37 +1386,9 @@ public final class MainActivity extends GateActivity {
         tabWorker.execute(() -> {
             InsightsScreenBinder.Prepared prepared = null;
             try {
-                long skippedPaise = WaitListStore.skippedTotalPaise(this);
-                if (!preview && activeStore != null && activeStore.hasFreshTransactionIndex(journal, adjusted)) {
-                    long nowMs = System.currentTimeMillis();
-                    var summary = activeStore.monthSpendSummary(targetMonth, z);
-                    var priorSummary = activeStore.monthSpendSummary(targetMonth.minusMonths(1), z);
-                    boolean personalShares = activeStore.monthHasPersonalShares(targetMonth, z);
-                    boolean hasAny = !summary.totals().isEmpty() || !priorSummary.totals().isEmpty()
-                        || activeStore.hasAnySpend(nowMs);
-                    String habit = derivedSnapshot != null && !derivedSnapshot.isEmpty()
-                        ? DerivedInsights.habitTimeInsight(derivedSnapshot, targetMonth.atDay(1), z)
-                        : DerivedInsights.habitTimeInsightFromTimestamps(activeStore.spendTimestamps(nowMs), z);
-                    prepared = InsightsScreenBinder.prepareFromAggregates(
-                        targetMonth,
-                        summary.totals(),
-                        summary.categoryCounts(),
-                        summary.expenseCount(),
-                        personalShares,
-                        priorSummary.totals().isEmpty() ? null : priorSummary.totals(),
-                        hasAny,
-                        habit,
-                        journal,
-                        skippedPaise,
-                        z,
-                        nowMs
-                    );
-                } else if (full || preview) {
-                    var rules = activeStore != null && !preview ? activeStore.allPayeeRules() : PayeeRule.fromDaily(journal);
-                    prepared = InsightsScreenBinder.prepare(
-                        targetMonth, totalsSnapshot, cachedLedger, rows, derivedSnapshot,
-                        journal, adjusted, rules, skippedPaise, z, System.currentTimeMillis());
-                }
+                prepared = computeInsightsPrepared(
+                    targetMonth, totalsSnapshot, cachedLedger, rows, derivedSnapshot,
+                    journal, adjusted, activeStore, full, preview, z);
             } catch (Exception unavailable) {
                 SafeLog.failure("MainActivity-prepare-insights", unavailable);
             }
@@ -1338,13 +1396,13 @@ public final class MainActivity extends GateActivity {
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 preparingInsights = false;
-                syncExternalDirtyDelta();
-                LocalDate curDay = LocalDate.now(zone);
-                if (out == null) insightsPrepareFailedAt = System.currentTimeMillis();
-                else if (scope == scopeEpoch(CACHE_INSIGHTS, targetMonth) && preview == demo && Objects.equals(z, zone)) {
-                    putPrepared(CACHE_INSIGHTS, targetMonth, WorkbenchStore.revision(), scope, preview, z, curDay, out.computedAt(), out);
+                boolean onPage = "Insights".equals(page) || "Analytics".equals(page) || "Spending".equals(page);
+                if (out == null) {
+                    insightsPrepareFailedAt = System.currentTimeMillis();
+                    if (onPage) showPage(page);
+                    return;
                 }
-                if ("Insights".equals(page) || "Analytics".equals(page) || "Spending".equals(page)) render();
+                commitPreparedResult(CACHE_INSIGHTS, targetMonth, scope, preview, z, out.computedAt(), out, onPage);
             });
         });
     }
@@ -1352,16 +1410,58 @@ public final class MainActivity extends GateActivity {
     private boolean preparingActivity;
     private long activityPrepareFailedAt;
 
+    private ActivityScreenBinder.Prepared cachedActivityPrepared(YearMonth targetMonth) {
+        var fullPrep = cachedPreparedValue(CACHE_ACTIVITY, null, ActivityScreenBinder.Prepared.class);
+        if (fullPrep != null) return fullPrep;
+        return cachedPreparedValue(CACHE_ACTIVITY, targetMonth, ActivityScreenBinder.Prepared.class);
+    }
+
+    private ActivityScreenBinder.Prepared computeActivityPrepared(
+            YearMonth targetMonth,
+            Set<YearMonth> knownMonths,
+            List<Ledger.Message> rows,
+            DailyLedger journal,
+            FinanceAdjustments adjusted,
+            SpendingLedger cachedLedger,
+            WorkbenchStore activeStore,
+            boolean full,
+            boolean preview,
+            ZoneId z
+    ) throws Exception {
+        if (full || preview) {
+            var rules = activeStore != null && !preview ? activeStore.allPayeeRules() : PayeeRule.fromDaily(journal);
+            return ActivityScreenBinder.prepare(rows, journal, adjusted, rules, cachedLedger, z, System.currentTimeMillis());
+        } else if (activeStore != null) {
+            long padStart = targetMonth.atDay(1).minusDays(4).atStartOfDay(z).toInstant().toEpochMilli();
+            long padEnd = targetMonth.plusMonths(1).atDay(1).plusDays(4).atStartOfDay(z).toInstant().toEpochMilli();
+            var rangeMsgs = activeStore.readFinancialMessagesInRange(padStart, padEnd);
+            var rules = activeStore.allPayeeRules();
+            return ActivityScreenBinder.prepareForMonth(
+                rangeMsgs, targetMonth, knownMonths, journal, adjusted, rules, z, System.currentTimeMillis());
+        }
+        return null;
+    }
+
     private void prepareActivityInBackground() {
         syncExternalDirtyDelta();
         long now = System.currentTimeMillis();
         LocalDate today = LocalDate.now(zone);
         dropStaleDateOrZoneEntries(today, zone);
         long revision = WorkbenchStore.revision();
-        long scope = scopeEpoch(CACHE_ACTIVITY, null);
-        if (preparingActivity || (!archiveReady && !demo) || now - activityPrepareFailedAt < 10_000) return;
-        var hit = cachedEntry(CACHE_ACTIVITY, null, ActivityScreenBinder.Prepared.class);
+        boolean full = archiveReady || demo;
+        YearMonth targetMonth = month;
+        YearMonth cacheMonth = full ? null : targetMonth;
+        long scope = scopeEpoch(CACHE_ACTIVITY, cacheMonth);
+        if (preparingActivity || (!archiveReady && !summaryReady && !demo) || now - activityPrepareFailedAt < 10_000) return;
+        var hit = cachedEntry(CACHE_ACTIVITY, cacheMonth, ActivityScreenBinder.Prepared.class);
         if (hit != null && hit.isCurrent(revision, scope, demo, zone, today)) return;
+        if (!full) {
+            var fullHit = cachedEntry(CACHE_ACTIVITY, null, ActivityScreenBinder.Prepared.class);
+            if (fullHit != null && fullHit.isCurrent(revision, scope, demo, zone, today)) return;
+        }
+        var knownMonths = new HashSet<YearMonth>(spendingByMonth.keySet());
+        knownMonths.addAll(analytics.keySet());
+        knownMonths.add(targetMonth);
         var rows = financialInput(messages);
         var journal = daily;
         var adjusted = adjustments;
@@ -1373,8 +1473,8 @@ public final class MainActivity extends GateActivity {
         tabWorker.execute(() -> {
             ActivityScreenBinder.Prepared prepared = null;
             try {
-                var rules = activeStore != null && !preview ? activeStore.allPayeeRules() : PayeeRule.fromDaily(journal);
-                prepared = ActivityScreenBinder.prepare(rows, journal, adjusted, rules, cachedLedger, z, System.currentTimeMillis());
+                prepared = computeActivityPrepared(
+                    targetMonth, knownMonths, rows, journal, adjusted, cachedLedger, activeStore, full, preview, z);
             } catch (Exception unavailable) {
                 SafeLog.failure("MainActivity-prepare-activity", unavailable);
             }
@@ -1382,13 +1482,13 @@ public final class MainActivity extends GateActivity {
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 preparingActivity = false;
-                syncExternalDirtyDelta();
-                LocalDate curDay = LocalDate.now(zone);
-                if (out == null) activityPrepareFailedAt = System.currentTimeMillis();
-                else if (scope == scopeEpoch(CACHE_ACTIVITY, null) && preview == demo && Objects.equals(z, zone)) {
-                    putPrepared(CACHE_ACTIVITY, null, WorkbenchStore.revision(), scope, preview, z, curDay, out.computedAt(), out);
+                boolean onPage = "Activity".equals(page) || "Daily".equals(page) || "Transactions".equals(page);
+                if (out == null) {
+                    activityPrepareFailedAt = System.currentTimeMillis();
+                    if (onPage) showPage(page);
+                    return;
                 }
-                if ("Activity".equals(page) || "Daily".equals(page) || "Transactions".equals(page)) render();
+                commitPreparedResult(CACHE_ACTIVITY, cacheMonth, scope, preview, z, out.computedAt(), out, onPage);
             });
         });
     }
@@ -1436,13 +1536,21 @@ public final class MainActivity extends GateActivity {
                     snap = CommitmentsRepository.recomputeIncremental(
                         this, rows, journal, adjusted, rules, balances, z
                     );
-                } else if (forceRefresh && activeStore != null) {
-                    snap = CommitmentsRepository.getOrCompute(this, activeStore, true, z);
+                } else if (activeStore != null) {
+                    snap = forceRefresh
+                        ? CommitmentsRepository.getOrCompute(this, activeStore, true, z)
+                        : CommitmentsRepository.peekBest(this);
+                    if (snap == null) snap = CommitmentsRepository.getOrCompute(this, activeStore, false, z);
                 } else {
                     snap = CommitmentsRepository.peekBest(this);
                 }
                 if (snap != null) {
-                    prepared = DeductionsScreenBinder.prepare(snap, rows, System.currentTimeMillis());
+                    var candidateRows = !rows.isEmpty() || activeStore == null || preview
+                        ? rows
+                        : activeStore.readFinancialMessagesInRange(
+                            today.minusDays(46).atStartOfDay(z).toInstant().toEpochMilli(),
+                            System.currentTimeMillis() + 86_400_000L);
+                    prepared = DeductionsScreenBinder.prepare(snap, candidateRows, System.currentTimeMillis());
                 }
             } catch (Exception unavailable) {
                 SafeLog.failure("MainActivity-prepare-deductions", unavailable);
@@ -1452,19 +1560,18 @@ public final class MainActivity extends GateActivity {
                 if (isDestroyed()) return;
                 preparingDeductions = false;
                 deductionsRefreshing = false;
-                syncExternalDirtyDelta();
-                LocalDate curDay = LocalDate.now(zone);
                 if (out == null) {
                     deductionsPrepareFailedAt = System.currentTimeMillis();
                     if (forceRefresh) toast("Couldn't Refresh; Keeping Last Saved Data");
-                } else if (scope == scopeEpoch(CACHE_DEDUCTIONS, null) && preview == demo && Objects.equals(z, zone)) {
-                    putPrepared(CACHE_DEDUCTIONS, null, WorkbenchStore.revision(), scope, preview, z, curDay, out.computedAt(), out);
-                    if (forceRefresh) {
-                        toast("Updated Balance After Commitments");
-                        if (!preview) WidgetUpdater.update(this, WidgetType.PLAN_4X2);
-                    }
+                    if ("Deductions".equals(page)) showPage(page);
+                    return;
                 }
-                if ("Deductions".equals(page)) render();
+                if (forceRefresh && scope == scopeEpoch(CACHE_DEDUCTIONS, null) && preview == demo && Objects.equals(z, zone)) {
+                    toast("Updated Balance After Commitments");
+                    if (!preview) WidgetUpdater.update(this, WidgetType.PLAN_4X2);
+                }
+                commitPreparedResult(CACHE_DEDUCTIONS, null, scope, preview, z, out.computedAt(), out,
+                    "Deductions".equals(page));
             });
         });
     }
@@ -1484,6 +1591,30 @@ public final class MainActivity extends GateActivity {
         };
     }
 
+    private AccountsModel.AccountsPrepared computeAccountsPrepared(
+            List<BankBalances.History> balances,
+            List<CardAccounts.Account> cards,
+            List<Ledger.Message> rows,
+            DailyLedger journal,
+            FinanceAdjustments adjusted,
+            AccountsModel.CardPrefReader prefReader,
+            ContactNames contacts,
+            WorkbenchStore activeStore,
+            boolean full,
+            boolean preview,
+            ZoneId z,
+            LocalDate today
+    ) throws Exception {
+        List<Ledger.Message> accountRows = rows;
+        if (!full && !preview && accountRows.isEmpty() && activeStore != null) {
+            long sinceMs = today.minusDays(90).atStartOfDay(z).toInstant().toEpochMilli();
+            long untilMs = System.currentTimeMillis() + 86_400_000L;
+            accountRows = activeStore.readFinancialMessagesInRange(sinceMs, untilMs);
+        }
+        return AccountsScreenBinder.prepareAccounts(
+            balances, cards, accountRows, journal, adjusted, prefReader, contacts, preview, z, today, System.currentTimeMillis());
+    }
+
     private void prepareAccountsInBackground() {
         syncExternalDirtyDelta();
         long now = System.currentTimeMillis();
@@ -1491,7 +1622,7 @@ public final class MainActivity extends GateActivity {
         dropStaleDateOrZoneEntries(today, zone);
         long revision = WorkbenchStore.revision();
         long scope = scopeEpoch(CACHE_ACCOUNTS, null);
-        if (preparingAccounts || (!archiveReady && !demo) || now - accountsPrepareFailedAt < 10_000) return;
+        if (preparingAccounts || (!archiveReady && !summaryReady && !demo) || now - accountsPrepareFailedAt < 10_000) return;
         var hit = cachedEntry(CACHE_ACCOUNTS, null, AccountsModel.AccountsPrepared.class);
         if (hit != null && hit.isCurrent(revision, scope, demo, zone, today)) return;
         var balances = bankBalances;
@@ -1501,14 +1632,16 @@ public final class MainActivity extends GateActivity {
         var adjusted = adjustments;
         var prefReader = cardPrefReader();
         var contacts = contactNames;
+        var activeStore = store;
+        boolean full = archiveReady;
         boolean preview = demo;
         ZoneId z = zone;
         preparingAccounts = true;
         tabWorker.execute(() -> {
             AccountsModel.AccountsPrepared prepared = null;
             try {
-                prepared = AccountsScreenBinder.prepareAccounts(
-                    balances, cards, rows, journal, adjusted, prefReader, contacts, preview, z, today, System.currentTimeMillis());
+                prepared = computeAccountsPrepared(
+                    balances, cards, rows, journal, adjusted, prefReader, contacts, activeStore, full, preview, z, today);
             } catch (Exception unavailable) {
                 SafeLog.failure("MainActivity-prepare-accounts", unavailable);
             }
@@ -1516,13 +1649,13 @@ public final class MainActivity extends GateActivity {
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 preparingAccounts = false;
-                syncExternalDirtyDelta();
-                LocalDate curDay = LocalDate.now(zone);
-                if (out == null) accountsPrepareFailedAt = System.currentTimeMillis();
-                else if (scope == scopeEpoch(CACHE_ACCOUNTS, null) && preview == demo && Objects.equals(z, zone)) {
-                    putPrepared(CACHE_ACCOUNTS, null, WorkbenchStore.revision(), scope, preview, z, curDay, out.computedAt(), out);
+                if (out == null) {
+                    accountsPrepareFailedAt = System.currentTimeMillis();
+                    if ("Accounts".equals(page)) showPage(page);
+                    return;
                 }
-                if ("Accounts".equals(page)) render();
+                commitPreparedResult(CACHE_ACCOUNTS, null, scope, preview, z, out.computedAt(), out,
+                    "Accounts".equals(page));
             });
         });
     }
@@ -1538,7 +1671,7 @@ public final class MainActivity extends GateActivity {
         long revision = WorkbenchStore.revision();
         YearMonth targetMonth = month;
         long scope = scopeEpoch(CACHE_BALANCE_HISTORY, targetMonth);
-        if (preparingBalanceHistory || (!archiveReady && !demo) || now - balanceHistoryPrepareFailedAt < 10_000) return;
+        if (preparingBalanceHistory || (!archiveReady && !summaryReady && !demo) || now - balanceHistoryPrepareFailedAt < 10_000) return;
         var hit = cachedEntry(CACHE_BALANCE_HISTORY, targetMonth, AccountsModel.BalanceHistoryPrepared.class);
         if (hit != null && hit.isCurrent(revision, scope, demo, zone, today)) return;
         var balances = bankBalances;
@@ -1556,13 +1689,13 @@ public final class MainActivity extends GateActivity {
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 preparingBalanceHistory = false;
-                syncExternalDirtyDelta();
-                LocalDate curDay = LocalDate.now(zone);
-                if (out == null) balanceHistoryPrepareFailedAt = System.currentTimeMillis();
-                else if (scope == scopeEpoch(CACHE_BALANCE_HISTORY, targetMonth) && preview == demo && Objects.equals(z, zone)) {
-                    putPrepared(CACHE_BALANCE_HISTORY, targetMonth, WorkbenchStore.revision(), scope, preview, z, curDay, out.computedAt(), out);
+                if (out == null) {
+                    balanceHistoryPrepareFailedAt = System.currentTimeMillis();
+                    if ("Balance history".equals(page)) showPage(page);
+                    return;
                 }
-                if ("Balance history".equals(page)) render();
+                commitPreparedResult(CACHE_BALANCE_HISTORY, targetMonth, scope, preview, z, out.computedAt(), out,
+                    "Balance history".equals(page));
             });
         });
     }
@@ -1706,7 +1839,7 @@ public final class MainActivity extends GateActivity {
         boolean effectiveArchiveReady;
         if (activePlan != null) {
             prepared = activePlan;
-            effectiveArchiveReady = archiveReady || demo;
+            effectiveArchiveReady = true;
         } else if ((archiveReady || demo) && messages.isEmpty()) {
             prepared = PlanScreenBinder.prepare(messages, daily, adjustments, rules, bankBalances, cachedSpendingLedger, month, zone, System.currentTimeMillis());
             effectiveArchiveReady = true;
@@ -1714,6 +1847,8 @@ public final class MainActivity extends GateActivity {
             prepared = null;
             effectiveArchiveReady = false;
         }
+        renderedShowingPlaceholder = (prepared == null);
+        renderedContentSignature = signatureOf(prepared);
         View view = PlanScreenBinder.inflateAndBind(
             this, content, theme, month, zone, effectiveArchiveReady, messages, daily, adjustments, rules, bankBalances, prepared,
             new PlanScreenBinder.Callbacks() {
@@ -1746,13 +1881,12 @@ public final class MainActivity extends GateActivity {
     }
 
     private void deductionsScreen() {
-        if (!archiveReady && !demo && store != null) {
-            loadFullInboxAsync(android.os.SystemClock.elapsedRealtime(), summaryReady);
-        }
         prepareDeductionsInBackground(false);
         var deductionsPrepared = cachedPreparedValue(CACHE_DEDUCTIONS, null, DeductionsModel.Prepared.class);
+        renderedShowingPlaceholder = (deductionsPrepared == null || deductionsPrepared.snapshot() == null);
+        renderedContentSignature = signatureOf(deductionsPrepared);
         View view = DeductionsScreenBinder.buildView(
-            this, theme, deductionsPrepared, preparingDeductions || !archiveReady,
+            this, theme, deductionsPrepared, preparingDeductions || deductionsPrepared == null,
             CommitmentsRepository.lastRefreshFailed(), zone,
             new DeductionsScreenBinder.Callbacks() {
                 @Override public void onRefreshRequested() {
@@ -1846,6 +1980,8 @@ public final class MainActivity extends GateActivity {
         var activeInsights = cachedPreparedValue(CACHE_INSIGHTS, month, InsightsScreenBinder.Prepared.class);
         InsightsScreenBinder.Prepared prepared = activeInsights != null && month.equals(activeInsights.month())
             ? activeInsights : null;
+        renderedShowingPlaceholder = (prepared == null);
+        renderedContentSignature = signatureOf(prepared);
         boolean effectiveArchiveReady = prepared != null;
         boolean emptyInbox = demo ? messages.isEmpty() : (summaryReady ? summaryMessageCount == 0 : messages.isEmpty());
         boolean canConnect = !demo && (!BuildConfig.FINANCE_ONLY || canReadSms());
@@ -1895,7 +2031,7 @@ public final class MainActivity extends GateActivity {
             .setSingleChoiceItems(labels, checked, (dialog, which) -> {
                 month = list.get(which);
                 dialog.dismiss();
-                render();
+                showPage(page);
             })
             .setNegativeButton(R.string.ui_button_cancel_19766e, null)
             .show();
@@ -1962,10 +2098,6 @@ public final class MainActivity extends GateActivity {
         if (("Inbox".equals(destination) || "Offers".equals(destination))
                 && !archiveReady && !demo && store != null) {
             if (pagedMessages.isEmpty()) loadInboxPage(true);
-        } else if (!"Home".equals(destination) && !"Today".equals(destination) && !"Settings".equals(destination)
-                && !"Appearance".equals(destination) && !"Inbox".equals(destination) && !"Offers".equals(destination)
-                && !archiveReady && !demo && store != null) {
-            loadFullInboxAsync(android.os.SystemClock.elapsedRealtime(), summaryReady);
         }
         showPage(destination);
         scheduleRecentSms();
@@ -2767,14 +2899,14 @@ public final class MainActivity extends GateActivity {
 
     private void activityScreen() {
         prepareActivityInBackground();
-        var activityPrepared = cachedPreparedValue(CACHE_ACTIVITY, null, ActivityScreenBinder.Prepared.class);
+        var activityPrepared = cachedActivityPrepared(month);
         boolean readyActivity = activityPrepared != null;
         var rules = store != null && !demo ? store.payeeRulesForUi(daily) : PayeeRule.fromDaily(daily);
         ActivityScreenBinder.Prepared prepared;
         boolean effectiveArchiveReady;
         if (readyActivity) {
             prepared = activityPrepared;
-            effectiveArchiveReady = archiveReady || demo;
+            effectiveArchiveReady = true;
         } else if ((archiveReady || demo) && messages.isEmpty()) {
             prepared = ActivityScreenBinder.prepare(messages, daily, adjustments, rules, cachedSpendingLedger, zone, System.currentTimeMillis());
             effectiveArchiveReady = true;
@@ -2782,6 +2914,8 @@ public final class MainActivity extends GateActivity {
             prepared = null;
             effectiveArchiveReady = false;
         }
+        renderedShowingPlaceholder = (prepared == null);
+        renderedContentSignature = signatureOf(prepared);
         View view = ActivityScreenBinder.inflateAndBind(
             this, content, theme, month, zone, effectiveArchiveReady, messages, daily, adjustments, rules,
             dailySearch, dailyMethod, dailyFlowFilter, oldestFirst, dailySelecting, dailySelected, prepared,
@@ -2792,14 +2926,14 @@ public final class MainActivity extends GateActivity {
                     month = selected;
                     dailyRows = 25;
                     renderedDestination = null;
-                    render();
+                    showPage(page);
                 }
                 @Override public void onDateSelected(LocalDate selected) {
                     activityDate = selected;
                     dailyRows = 25;
                     if (selected != null) month = YearMonth.from(selected);
                     renderedDestination = null;
-                    render();
+                    showPage(page);
                 }
                 @Override public void onFlowFilterChanged(String f) { dailyFlowFilter = f; dailyRows = 25; render(); }
                 @Override public void showMorePayments() { dailyRows += 25; render(); }
@@ -3157,9 +3291,11 @@ public final class MainActivity extends GateActivity {
     private void accountsScreen() {
         prepareAccountsInBackground();
         var prepared = cachedPreparedValue(CACHE_ACCOUNTS, null, AccountsModel.AccountsPrepared.class);
+        renderedShowingPlaceholder = (prepared == null);
+        renderedContentSignature = signatureOf(prepared);
         AccountsScreenBinder.bindAccounts(
             this, content, theme, INK, MUTED, SURFACE, PINE, showBalance, expandedAccounts,
-            smsActionLabel(), archiveReady || demo ? prepared : null, zone, accountsCallbacks()
+            smsActionLabel(), prepared, zone, accountsCallbacks()
         );
     }
 
@@ -3300,9 +3436,11 @@ public final class MainActivity extends GateActivity {
     private void balanceTrend() {
         prepareBalanceHistoryInBackground();
         var prepared = cachedPreparedValue(CACHE_BALANCE_HISTORY, month, AccountsModel.BalanceHistoryPrepared.class);
+        renderedShowingPlaceholder = (prepared == null);
+        renderedContentSignature = signatureOf(prepared);
         AccountsScreenBinder.bindBalanceHistory(
             this, content, theme, INK, MUTED, SURFACE, showBalance, selectedBalanceAccount,
-            archiveReady || demo ? prepared : null, accountsCallbacks()
+            prepared, accountsCallbacks()
         );
     }
 
@@ -5672,12 +5810,8 @@ public final class MainActivity extends GateActivity {
                     tasks.add(() -> maintenanceWorker.execute(() -> BillNotifier.schedule(getApplicationContext(), snapshot)));
                     tasks.add(this::ensureParsedIndexIfNeeded);
                     tasks.add(this::startPlainMigrationIfNeeded);
-                } else if (!withFullArchive && !archiveReady && !loadingArchive && !demo && !importingSms && store != null) {
-                    tasks.add(() -> {
-                        if (!archiveReady && !loadingArchive && !demo && !importingSms && store != null) {
-                            loadFullInboxAsync(android.os.SystemClock.elapsedRealtime(), summaryReady);
-                        }
-                    });
+                } else if (!withFullArchive && summaryReady && !demo && store != null) {
+                    tasks.add(this::warmCurrentMonthTabsInBackground);
                 }
                 if (firstIdleRun) {
                     tasks.add(this::refreshContacts);
@@ -5685,8 +5819,107 @@ public final class MainActivity extends GateActivity {
                     tasks.add(this::scheduleRecentSms);
                 }
                 runIdleStep(tasks);
-            }, withFullArchive ? 800 : 1200);
+            }, withFullArchive ? 800 : 100);
             return false;
+        });
+    }
+
+    private void warmCurrentMonthTabsInBackground() {
+        syncExternalDirtyDelta();
+        if (demo || store == null || (!summaryReady && !archiveReady)) return;
+        LocalDate today = LocalDate.now(zone);
+        dropStaleDateOrZoneEntries(today, zone);
+        long revision = WorkbenchStore.revision();
+        YearMonth targetMonth = month;
+        boolean full = archiveReady;
+        boolean preview = demo;
+        ZoneId z = zone;
+        long insightsScope = scopeEpoch(CACHE_INSIGHTS, targetMonth);
+        long accountsScope = scopeEpoch(CACHE_ACCOUNTS, null);
+        YearMonth activityCacheMonth = full ? null : targetMonth;
+        long activityScope = scopeEpoch(CACHE_ACTIVITY, activityCacheMonth);
+
+        var insHit = cachedEntry(CACHE_INSIGHTS, targetMonth, InsightsScreenBinder.Prepared.class);
+        boolean needInsights = !preparingInsights && (insHit == null || !insHit.isCurrent(revision, insightsScope, preview, z, today));
+        var acctHit = cachedEntry(CACHE_ACCOUNTS, null, AccountsModel.AccountsPrepared.class);
+        boolean needAccounts = !preparingAccounts && (acctHit == null || !acctHit.isCurrent(revision, accountsScope, preview, z, today));
+        var actHit = cachedEntry(CACHE_ACTIVITY, activityCacheMonth, ActivityScreenBinder.Prepared.class);
+        boolean needActivity = !preparingActivity && (actHit == null || !actHit.isCurrent(revision, activityScope, preview, z, today));
+        if (!needInsights && !needAccounts && !needActivity) return;
+
+        var totalsSnapshot = spendingByMonth;
+        var cachedLedger = cachedSpendingLedger;
+        var rows = financialInput(messages);
+        var derivedSnapshot = derivedRows;
+        var journal = daily;
+        var adjusted = adjustments;
+        var balances = bankBalances;
+        var cards = cardAccounts;
+        var prefReader = cardPrefReader();
+        var contacts = contactNames;
+        var knownMonths = new HashSet<YearMonth>(spendingByMonth.keySet());
+        knownMonths.addAll(analytics.keySet());
+        knownMonths.add(targetMonth);
+        var activeStore = store;
+
+        tabWorker.execute(() -> {
+            int priorPriority = android.os.Process.myTid() > 0
+                ? android.os.Process.getThreadPriority(android.os.Process.myTid()) : 0;
+            try {
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+            } catch (Throwable ignored) {}
+            try {
+                if (needInsights && !isDestroyed()) {
+                    try {
+                        var insOut = computeInsightsPrepared(
+                            targetMonth, totalsSnapshot, cachedLedger, rows, derivedSnapshot,
+                            journal, adjusted, activeStore, full, preview, z);
+                        if (insOut != null) {
+                            runOnUiThread(() -> {
+                                if (!isDestroyed()) commitPreparedResult(
+                                    CACHE_INSIGHTS, targetMonth, insightsScope, preview, z, insOut.computedAt(), insOut,
+                                    "Insights".equals(page) || "Analytics".equals(page) || "Spending".equals(page));
+                            });
+                        }
+                    } catch (Exception unavailable) {
+                        SafeLog.failure("MainActivity-warm-insights", unavailable);
+                    }
+                }
+                if (needAccounts && !isDestroyed()) {
+                    try {
+                        var acctOut = computeAccountsPrepared(
+                            balances, cards, rows, journal, adjusted, prefReader, contacts, activeStore, full, preview, z, today);
+                        if (acctOut != null) {
+                            runOnUiThread(() -> {
+                                if (!isDestroyed()) commitPreparedResult(
+                                    CACHE_ACCOUNTS, null, accountsScope, preview, z, acctOut.computedAt(), acctOut,
+                                    "Accounts".equals(page));
+                            });
+                        }
+                    } catch (Exception unavailable) {
+                        SafeLog.failure("MainActivity-warm-accounts", unavailable);
+                    }
+                }
+                if (needActivity && !isDestroyed()) {
+                    try {
+                        var actOut = computeActivityPrepared(
+                            targetMonth, knownMonths, rows, journal, adjusted, cachedLedger, activeStore, full, preview, z);
+                        if (actOut != null) {
+                            runOnUiThread(() -> {
+                                if (!isDestroyed()) commitPreparedResult(
+                                    CACHE_ACTIVITY, activityCacheMonth, activityScope, preview, z, actOut.computedAt(), actOut,
+                                    "Activity".equals(page) || "Daily".equals(page) || "Transactions".equals(page));
+                            });
+                        }
+                    } catch (Exception unavailable) {
+                        SafeLog.failure("MainActivity-warm-activity", unavailable);
+                    }
+                }
+            } finally {
+                try {
+                    android.os.Process.setThreadPriority(priorPriority);
+                } catch (Throwable ignored) {}
+            }
         });
     }
 

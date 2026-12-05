@@ -31,6 +31,8 @@ final class DailyLedger {
 
     Set<String> keys() { return values.stringPropertyNames(); }
 
+    int contentHash() { return values.hashCode(); }
+
     DailyLedger with(String id, String value) {
         var updated = new Properties();
         updated.putAll(values);

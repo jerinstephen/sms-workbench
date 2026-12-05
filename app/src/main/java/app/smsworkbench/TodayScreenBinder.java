@@ -51,6 +51,19 @@ final class TodayScreenBinder {
                  long computedAt) {
             this(messages, daily, adjustments, spending, pace, needs, null, false, computedAt);
         }
+
+        long contentSignature() {
+            return Objects.hash(
+                messages == null ? 0 : messages.size(),
+                daily == null ? 0 : daily.contentHash(),
+                adjustments,
+                spending == null ? 0 : spending.allRows().size(),
+                pace,
+                needs,
+                nextBill,
+                nextBillReady
+            );
+        }
     }
 
     /** Compute once on the worker; binding or refreshing progress must never rescan the inbox. */
@@ -235,11 +248,10 @@ final class TodayScreenBinder {
                 syncing.setPadding(0, ThemeAttrs.dp(activity, 6), 0, 0);
                 emptyCard.addView(syncing);
             } else {
-                var title = new TextView(activity);
-                title.setText("Loading Your Local Ledger");
-                title.setTextSize(17);
-                title.setTextColor(theme.ink());
-                emptyCard.addView(title);
+                emptyCard.setContentDescription("Loading Today");
+                ThemeAttrs.addSkeletonBar(activity, emptyCard, theme, 140, 14, 12);
+                ThemeAttrs.addSkeletonBar(activity, emptyCard, theme, -1, 32, 12);
+                ThemeAttrs.addSkeletonBar(activity, emptyCard, theme, 210, 14, 0);
             }
             return root;
         }

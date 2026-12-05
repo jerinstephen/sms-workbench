@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -19,7 +20,41 @@ final class DeductionsModel {
         List<CommitmentModels.ExcludedOrPaidItem> visibleExcludedItems,
         List<Ledger.Message> linkablePaymentSms,
         long computedAt
-    ) {}
+    ) {
+        long contentSignature() {
+            int snapHash = 0;
+            if (snapshot != null) {
+                snapHash = Objects.hash(
+                    snapshot.period(),
+                    snapshot.hasBankBalance(),
+                    snapshot.overallBalanceKind(),
+                    snapshot.bankBalancePaise(),
+                    snapshot.emiLoanPaise(),
+                    snapshot.cardOutstandingPaise(),
+                    snapshot.utilitiesPaise(),
+                    snapshot.subscriptionsPaise(),
+                    snapshot.totalCommitmentsPaise(),
+                    snapshot.availablePaise(),
+                    snapshot.shortfall(),
+                    snapshot.staleData(),
+                    snapshot.bankAccounts(),
+                    snapshot.cards(),
+                    snapshot.commitments(),
+                    snapshot.excludedItems(),
+                    snapshot.uncertainMatches(),
+                    snapshot.salaryEstimate()
+                );
+            }
+            return Objects.hash(
+                snapHash,
+                hasManualAccount,
+                activeCommitments,
+                settledCommitments,
+                visibleExcludedItems,
+                linkablePaymentSms == null ? 0 : linkablePaymentSms.size()
+            );
+        }
+    }
 
     private DeductionsModel() {}
 
