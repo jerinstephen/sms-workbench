@@ -12,7 +12,7 @@ All editions retain Internet, notification and boot/background scheduling permis
 
 **Balance After Commitments** uses the installed `MonthlyOutlookWidget` provider. Its **Deductions** destination explains remaining commitments and guards against double deduction of already posted payments. Enabling or removing the PIN requests a privacy refresh for every placed widget.
 
-See [Security Notes](docs/security-notes.md), [Storage Notes](docs/storage-notes.md), [Background Work](docs/background-work.md), and the [Widget Consolidation Roadmap](docs/widget-consolidation.md).
+See [Security Notes](docs/security-notes.md), [Storage Notes](docs/storage-notes.md), [Background Work](docs/background-work.md), and the [Widget Consolidation Roadmap](docs/widget-consolidation.md). The [Code Review Report](docs/code-review-report.md) records the changes, test results, and device coverage.
 
 ## Notification Preview
  

@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased — Code Review Fixes
+
+- Move the SMS provider checkpoint into Room and make sync restart safely after interruption without duplicating stored messages.
+- Persist PIN retry limits, require the current PIN before removal, and refresh widget privacy on enable and removal.
+- Bound background receiver work and keep sensitive values out of exception logs.
+- Preserve existing Room and backup compatibility. Add migration, backup restore, and synthetic inbox regression checks.
+- Restore the optional Home support reminder and keep the Balance After Commitments widget routed to Deductions.
+- Align CI checks, validate edition manifests, make release artifacts traceable, and keep unsigned release candidates in draft.
+
+See the [Code Review Report](docs/code-review-report.md) for commits and verification.
+
 ## 0.29.36
 
 - Persist the first-frame Home snapshot on the saved-summary path, keep saved figures visible during automatic refresh, and make refresh retries silent background tasks.
