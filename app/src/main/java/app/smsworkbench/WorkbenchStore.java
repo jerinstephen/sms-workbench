@@ -19,6 +19,143 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
     static long revision() { return generation; }
     static long inboxRevision() { return inboxGeneration; }
 
+    record DirtyDelta(
+            boolean globalReset,
+            Set<java.time.YearMonth> months,
+            boolean touchesBalances,
+            boolean touchesCards,
+            boolean touchesDaily
+    ) {
+        static final DirtyDelta NONE = new DirtyDelta(false, Collections.emptySet(), false, false, false);
+        static final DirtyDelta GLOBAL = new DirtyDelta(true, Collections.emptySet(), true, true, true);
+        boolean isEmpty() {
+            return !globalReset && months.isEmpty() && !touchesBalances && !touchesCards && !touchesDaily;
+        }
+        DirtyDelta merge(DirtyDelta other) {
+            if (other == null || other.isEmpty()) return this;
+            if (this.isEmpty()) return other;
+            if (this.globalReset || other.globalReset) return GLOBAL;
+            var merged = new java.util.LinkedHashSet<java.time.YearMonth>(this.months);
+            merged.addAll(other.months);
+            return new DirtyDelta(
+                false,
+                Collections.unmodifiableSet(merged),
+                this.touchesBalances || other.touchesBalances,
+                this.touchesCards || other.touchesCards,
+                this.touchesDaily || other.touchesDaily
+            );
+        }
+    }
+
+    private record DeltaRecord(long revision, DirtyDelta delta) {}
+    private static final int MAX_DELTA_HISTORY = 64;
+    private static final java.util.ArrayDeque<DeltaRecord> DELTA_HISTORY = new java.util.ArrayDeque<>();
+
+    static DirtyDelta dirtyDeltaSince(long fromRevision) {
+        synchronized (REVISION_LOCK) {
+            long current = generation;
+            if (fromRevision == current) return DirtyDelta.NONE;
+            if (fromRevision <= 0L || fromRevision > current || DELTA_HISTORY.isEmpty()) return DirtyDelta.GLOBAL;
+            if (DELTA_HISTORY.peekFirst().revision() > fromRevision + 1L) return DirtyDelta.GLOBAL;
+            boolean touchesBalances = false;
+            boolean touchesCards = false;
+            boolean touchesDaily = false;
+            var months = new java.util.LinkedHashSet<java.time.YearMonth>();
+            boolean matchedAny = false;
+            for (var rec : DELTA_HISTORY) {
+                if (rec.revision() <= fromRevision) continue;
+                matchedAny = true;
+                var d = rec.delta();
+                if (d.globalReset()) return DirtyDelta.GLOBAL;
+                months.addAll(d.months());
+                touchesBalances |= d.touchesBalances();
+                touchesCards |= d.touchesCards();
+                touchesDaily |= d.touchesDaily();
+            }
+            if (!matchedAny) return DirtyDelta.GLOBAL;
+            return new DirtyDelta(false, Collections.unmodifiableSet(months), touchesBalances, touchesCards, touchesDaily);
+        }
+    }
+
+    private static DirtyDelta deltaForMessages(Iterable<Ledger.Message> messages, java.time.ZoneId zone, boolean forceDaily) {
+        if (messages == null) return DirtyDelta.NONE;
+        var months = new java.util.LinkedHashSet<java.time.YearMonth>();
+        boolean touchesBalances = false;
+        boolean touchesCards = false;
+        boolean any = false;
+        for (var m : messages) {
+            if (m == null) continue;
+            any = true;
+            months.add(java.time.YearMonth.from(java.time.Instant.ofEpochMilli(m.date).atZone(zone)));
+            if (BankBalances.bankFor(m) != null || FinanceSms.cardPayment(m.body)) touchesBalances = true;
+            if (CardAccounts.isCreditCard(m.body) || CardAccounts.hasBalanceNotice(m.body)
+                    || (m.transaction() != null && TransactionParties.hasCardDetails(m.body))) {
+                touchesCards = true;
+            }
+        }
+        if (!any) return DirtyDelta.NONE;
+        return new DirtyDelta(false, Collections.unmodifiableSet(months), touchesBalances, touchesCards, forceDaily);
+    }
+
+    private DirtyDelta deltaForDailyDiff(DailyLedger previous, DailyLedger next, java.time.ZoneId zone) {
+        if (previous == next) return DirtyDelta.NONE;
+        var allKeys = new java.util.HashSet<String>();
+        if (previous != null) allKeys.addAll(previous.keys());
+        if (next != null) allKeys.addAll(next.keys());
+        var months = new java.util.LinkedHashSet<java.time.YearMonth>();
+        boolean touchesBalances = false;
+        boolean touchesCards = false;
+        boolean touchesDaily = false;
+        for (String key : allKeys) {
+            String prevVal = previous == null ? "" : previous.get(key);
+            String nextVal = next == null ? "" : next.get(key);
+            if (java.util.Objects.equals(prevVal, nextVal)) continue;
+            touchesDaily = true;
+            if ("self_ids".equals(key) || key.startsWith("cardpayacct:")) {
+                touchesBalances = true;
+                touchesCards = true;
+                continue;
+            }
+            if (key.startsWith("merchant:") || key.startsWith("merchantdate:")
+                    || key.startsWith("payeerule:") || key.startsWith("review:")
+                    || key.startsWith("hidecat:")) {
+                return DirtyDelta.GLOBAL;
+            }
+            if (key.startsWith("budget:")) {
+                int colon = key.indexOf(':', "budget:".length());
+                String ymRaw = colon > 0 ? key.substring("budget:".length(), colon) : key.substring("budget:".length());
+                try {
+                    months.add(java.time.YearMonth.parse(ymRaw));
+                    continue;
+                } catch (Exception ignored) {}
+            }
+            int sep = key.indexOf(':');
+            if (sep > 0) {
+                String prefix = key.substring(0, sep);
+                String rest = key.substring(sep + 1);
+                if ("category".equals(prefix) || "note".equals(prefix) || "tags".equals(prefix)
+                        || "triptag".equals(prefix) || "split".equals(prefix) || "people".equals(prefix)
+                        || "exclude".equals(prefix) || "method".equals(prefix) || "flow".equals(prefix)
+                        || "flowsrc".equals(prefix) || "flowpair".equals(prefix) || "flowdismiss".equals(prefix)
+                        || "needsdismiss".equals(prefix)) {
+                    if ("flow".equals(prefix) || "flowsrc".equals(prefix) || "flowpair".equals(prefix)
+                            || "split".equals(prefix) || "method".equals(prefix) || "exclude".equals(prefix)) {
+                        touchesBalances = true;
+                        touchesCards = true;
+                    }
+                    Long ts = db.spending().timestampFor(rest);
+                    if (ts != null) {
+                        months.add(java.time.YearMonth.from(java.time.Instant.ofEpochMilli(ts).atZone(zone)));
+                    } else {
+                        return DirtyDelta.GLOBAL;
+                    }
+                }
+            }
+        }
+        if (!touchesDaily) return DirtyDelta.NONE;
+        return new DirtyDelta(false, Collections.unmodifiableSet(months), touchesBalances, touchesCards, true);
+    }
+
     private static void ensureRevisionsLoaded(Context context) {
         if (revisionsLoaded) return;
         synchronized (REVISION_LOCK) {
@@ -31,12 +168,23 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
     }
 
     private void bumpRevisions(boolean inboxChanged) {
-        if (inboxChanged) inboxGeneration++;
-        generation++;
-        context.getSharedPreferences("workbench_revisions", Context.MODE_PRIVATE).edit()
-            .putLong("generation", generation)
-            .putLong("inbox_generation", inboxGeneration)
-            .apply();
+        bumpRevisions(inboxChanged, DirtyDelta.GLOBAL);
+    }
+
+    private void bumpRevisions(boolean inboxChanged, DirtyDelta delta) {
+        synchronized (REVISION_LOCK) {
+            if (inboxChanged) inboxGeneration++;
+            generation++;
+            DirtyDelta effective = delta == null ? DirtyDelta.GLOBAL : delta;
+            if (!effective.isEmpty()) {
+                DELTA_HISTORY.addLast(new DeltaRecord(generation, effective));
+                while (DELTA_HISTORY.size() > MAX_DELTA_HISTORY) DELTA_HISTORY.removeFirst();
+            }
+            context.getApplicationContext().getSharedPreferences("workbench_revisions", Context.MODE_PRIVATE).edit()
+                .putLong("generation", generation)
+                .putLong("inbox_generation", inboxGeneration)
+                .apply();
+        }
     }
     private List<Ledger.Message> indexedSource;
     private Map<String, Ledger.Message> indexedMessages;
@@ -159,6 +307,13 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
     boolean parsedIndexNeedsRebuild(DailyLedger daily, FinanceAdjustments adjusted, int messageCount) {
         int rulesVer = ParsedSmsIndex.rulesVersion(daily, adjusted, autoCategorizeEnabled());
         return db.parts().currentTransactionCount(ParsedSmsIndex.PARSER_VERSION, rulesVer) != messageCount;
+    }
+
+    boolean hasFreshTransactionIndex(DailyLedger daily, FinanceAdjustments adjusted) {
+        int txCount = db.parts().transactionCount();
+        if (txCount <= 0) return false;
+        int rulesVer = ParsedSmsIndex.rulesVersion(daily, adjusted, autoCategorizeEnabled());
+        return db.parts().currentTransactionCount(ParsedSmsIndex.PARSER_VERSION, rulesVer) == txCount;
     }
 
     private Map<String, String> dictionary() {
@@ -296,6 +451,56 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         return out;
     }
 
+    record MonthSpendSummary(
+            Map<String, java.math.BigDecimal> totals,
+            Map<String, Integer> categoryCounts,
+            int expenseCount
+    ) {}
+
+    MonthSpendSummary monthSpendSummary(java.time.YearMonth month, java.time.ZoneId zone) {
+        long start = month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
+        long end = month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
+        long nowMs = System.currentTimeMillis();
+        var totals = new java.util.TreeMap<String, java.math.BigDecimal>();
+        var counts = new java.util.TreeMap<String, Integer>();
+        for (var row : db.spending().categorySumsBetween(start, end, nowMs)) {
+            if (row.category == null || row.totalPaise <= 0L) continue;
+            totals.put(row.category, CategorySplit.rupees(row.totalPaise));
+            counts.put(row.category, row.txCount);
+        }
+        int expenseCount = db.spending().countSpendBetween(start, end, nowMs);
+        return new MonthSpendSummary(
+            Collections.unmodifiableMap(totals),
+            Collections.unmodifiableMap(counts),
+            expenseCount
+        );
+    }
+
+    List<Long> spendTimestamps(long nowMs) {
+        return db.spending().spendTimestamps(nowMs);
+    }
+
+    boolean hasAnySpend(long nowMs) {
+        return db.spending().hasAnySpend(nowMs);
+    }
+
+    boolean monthHasPersonalShares(java.time.YearMonth month, java.time.ZoneId zone) throws Exception {
+        long start = month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
+        long end = month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
+        synchronized (LOCK) {
+            if (!db.parts().exists("sms-index")) return false;
+            var fps = db.spending().spendFingerprintsBetween(start, end, System.currentTimeMillis());
+            if (fps.isEmpty()) return false;
+            for (int i = 0; i < fps.size(); i += 250) {
+                var slice = fps.subList(i, Math.min(fps.size(), i + 250));
+                for (var m : decodeMessagesForFingerprints(slice)) {
+                    if (m.hasPeople()) return true;
+                }
+            }
+            return false;
+        }
+    }
+
     List<WorkbenchDatabase.MerchantSum> spendTopMerchants(long startMs, long endMs, int limit) {
         return db.spending().topMerchantsBetween(startMs, endMs, System.currentTimeMillis(), limit);
     }
@@ -418,7 +623,21 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
             if (cached != null) cached = new WorkbenchData(cached.inbox(), cached.trips(), finalDaily);
             var full = cached != null ? cached : readLocked();
             rebuildParsedIndex(full.inbox().messages(), finalDaily, full.adjustments(), zone);
-            bumpRevisions(false);
+            DirtyDelta flowDelta;
+            if (optionalRule != null && newFlow != FlowType.NOT_ME && !optionalRule.payeeKey().isEmpty()) {
+                flowDelta = DirtyDelta.GLOBAL;
+            } else {
+                var months = new java.util.LinkedHashSet<java.time.YearMonth>();
+                for (var m : targetMessages) {
+                    months.add(java.time.YearMonth.from(java.time.Instant.ofEpochMilli(m.date).atZone(zone)));
+                }
+                if (pairedFingerprint != null && !pairedFingerprint.isEmpty()) {
+                    Long pairedTs = db.spending().timestampFor(pairedFingerprint);
+                    if (pairedTs != null) months.add(java.time.YearMonth.from(java.time.Instant.ofEpochMilli(pairedTs).atZone(zone)));
+                }
+                flowDelta = new DirtyDelta(false, Collections.unmodifiableSet(months), true, true, true);
+            }
+            bumpRevisions(false, flowDelta);
             CommitmentsRepository.invalidateMemory();
             SpendingWidget.refresh(context);
             return finalDaily;
@@ -450,7 +669,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
             if (cached != null) cached = new WorkbenchData(cached.inbox(), cached.trips(), previousDaily);
             var full = cached != null ? cached : readLocked();
             rebuildParsedIndex(full.inbox().messages(), previousDaily, full.adjustments(), zone);
-            bumpRevisions(false);
+            bumpRevisions(false, DirtyDelta.GLOBAL);
             CommitmentsRepository.invalidateMemory();
             SpendingWidget.refresh(context);
             return previousDaily;
@@ -635,25 +854,44 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
                 pageCache.put(cacheKey, Collections.emptyList());
                 return Collections.emptyList();
             }
-            var owners = new ArrayList<String>(fps.size());
-            for (String fp : fps) owners.add("sms:" + fp);
+            var immutable = Collections.unmodifiableList(decodeMessagesForFingerprints(fps));
+            pageCache.put(cacheKey, immutable);
+            return immutable;
+        }
+    }
+
+    List<Ledger.Message> readFinancialMessagesInRange(long startMs, long endMs) throws Exception {
+        synchronized (LOCK) {
+            if (!db.parts().exists("sms-index")) readLocked();
+            var rows = db.spending().financialRangeOrdered(startMs, endMs);
+            if (rows.isEmpty()) return Collections.emptyList();
+            var fps = new ArrayList<String>(rows.size());
+            for (var r : rows) fps.add(r.fingerprint);
+            return decodeMessagesForFingerprints(fps);
+        }
+    }
+
+    private List<Ledger.Message> decodeMessagesForFingerprints(List<String> fps) throws Exception {
+        if (fps == null || fps.isEmpty()) return Collections.emptyList();
+        var result = new ArrayList<Ledger.Message>(fps.size());
+        for (int offset = 0; offset < fps.size(); offset += 250) {
+            var batch = fps.subList(offset, Math.min(fps.size(), offset + 250));
+            var owners = new ArrayList<String>(batch.size());
+            for (String fp : batch) owners.add("sms:" + fp);
             var parts = db.parts().readBatch(owners);
-            var byOwner = new HashMap<String, ByteArrayOutputStream>(fps.size() * 2);
+            var byOwner = new HashMap<String, ByteArrayOutputStream>(batch.size() * 2);
             for (var p : parts) {
                 byOwner.computeIfAbsent(p.owner, k -> new ByteArrayOutputStream()).write(p.payload);
             }
-            var result = new ArrayList<Ledger.Message>(fps.size());
-            for (String fp : fps) {
+            for (String fp : batch) {
                 var bos = byOwner.get("sms:" + fp);
                 if (bos == null) continue;
                 byte[] clear = WorkbenchDatabase.decodePayload(bos.toByteArray());
                 var msgs = Archive.decodeRows(clear).messages();
                 if (!msgs.isEmpty()) result.add(msgs.get(0));
             }
-            var immutable = Collections.unmodifiableList(result);
-            pageCache.put(cacheKey, immutable);
-            return immutable;
         }
+        return result;
     }
 
     <T> T withSnapshot(java.util.concurrent.Callable<T> projection) throws Exception {
@@ -1106,7 +1344,8 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
                 if (parsedIndexNeedsRebuild(next, adjusted, cached.inbox().messages().size()))
                     rebuildParsedIndex(cached.inbox().messages(), next, adjusted, java.time.ZoneId.systemDefault());
             }
-            bumpRevisions(false);
+            DirtyDelta dailyDelta = deltaForDailyDiff(current, next, java.time.ZoneId.systemDefault());
+            bumpRevisions(false, dailyDelta);
             CommitmentsRepository.invalidateMemory();
             if (priorFinance != null) {
                 var previous = priorFinance.data();
@@ -1155,11 +1394,11 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         return trips;
     }
 
-    private void writeInboxRows(Archive.State old, Archive.State next) throws Exception {
-        writeInboxRows(old, next, null);
+    private DirtyDelta writeInboxRows(Archive.State old, Archive.State next) throws Exception {
+        return writeInboxRows(old, next, null);
     }
 
-    private void writeInboxRows(Archive.State old, Archive.State next, PhoneInboxScanner.Progress progress) throws Exception {
+    private DirtyDelta writeInboxRows(Archive.State old, Archive.State next, PhoneInboxScanner.Progress progress) throws Exception {
         var prior = new HashMap<String, Ledger.Message>();
         if (old != null) for (var m : old.messages()) prior.put(m.fingerprint(),m);
         var changed = new ArrayList<Ledger.Message>();
@@ -1265,6 +1504,11 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         db.put("sms-index", bytes.toByteArray());
         if (old == null || !old.deleted().equals(next.deleted()))
             db.put("sms-deleted", Archive.encode(new Archive.State(Collections.emptyList(),next.deleted())));
+        if (old == null) return DirtyDelta.GLOBAL;
+        var touched = new ArrayList<Ledger.Message>(toUpdate.size() + prior.size());
+        touched.addAll(toUpdate);
+        touched.addAll(prior.values());
+        return deltaForMessages(touched, zone, false);
     }
 
     private Archive.State readInboxRows() throws Exception {
@@ -1328,15 +1572,20 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
 
     private void saveTrip(Trip old, Trip next) throws Exception { tripStorage.saveTrip(old, next); }
 
-    private void writeSections(WorkbenchData previous, WorkbenchData data) throws Exception {
-        writeSections(previous, data, null);
+    private DirtyDelta writeSections(WorkbenchData previous, WorkbenchData data) throws Exception {
+        return writeSections(previous, data, null);
     }
 
-    private void writeSections(WorkbenchData previous, WorkbenchData data, PhoneInboxScanner.Progress progress) throws Exception {
-        if (previous == null || previous.inbox() != data.inbox())
-            writeInboxRows(previous == null ? null : previous.inbox(), data.inbox(), progress);
+    private DirtyDelta writeSections(WorkbenchData previous, WorkbenchData data, PhoneInboxScanner.Progress progress) throws Exception {
+        var zone = java.time.ZoneId.systemDefault();
+        DirtyDelta delta = DirtyDelta.NONE;
+        if (previous == null || previous.inbox() != data.inbox()) {
+            delta = delta.merge(writeInboxRows(previous == null ? null : previous.inbox(), data.inbox(), progress));
+        }
         if (previous == null || previous.daily() != data.daily()) {
             db.put("daily", data.daily().encode());
+            if (previous == null) delta = DirtyDelta.GLOBAL;
+            else delta = delta.merge(deltaForDailyDiff(previous.daily(), data.daily(), zone));
             if (previous != null && previous.inbox() == data.inbox()) {
                 syncPayeeRulesToRoomLocked(data.daily(), loadPayeeRulesLocked());
             }
@@ -1362,6 +1611,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
             }
             db.put("order", bytes.toByteArray());
         }
+        return delta;
     }
 
     private void saveProviderId(long id) throws IOException {
@@ -1397,9 +1647,10 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         }
         data.validate();
         var next = data;
+        final DirtyDelta[] writtenDelta = {DirtyDelta.NONE};
         db.runInTransaction(() -> {
             if (providerId != null) checkSyncInterrupted();
-            writeSections(previous, next, progress);
+            writtenDelta[0] = writeSections(previous, next, progress);
             // Roll back archive and checkpoint together on cancellation during persistence.
             if (providerId != null) checkSyncInterrupted();
             db.put("summary/dirty", new byte[]{1});
@@ -1410,7 +1661,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         if (previous != null && previous.daily() != next.daily() && previous.inbox() == next.inbox()) {
             rebuildParsedIndex(next.inbox().messages(), next.daily(), next.adjustments(), java.time.ZoneId.systemDefault());
         }
-        bumpRevisions(previous.inbox() != data.inbox());
+        bumpRevisions(previous.inbox() != data.inbox(), writtenDelta[0]);
         cached = data;
         pageCache.clear();
         CommitmentsRepository.invalidateMemory();

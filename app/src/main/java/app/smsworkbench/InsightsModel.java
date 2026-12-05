@@ -64,6 +64,46 @@ final class InsightsModel {
                 ParsedSmsIndex.filterFinancial(messages == null ? Collections.emptyList() : messages),
                 safeDaily, adjustments, rules, null, null, true, zone, nowMs);
         SpendingReport report = new SpendingReport(month, totals, priorTotal, ledger, zone);
+        String habit = derivedRows != null && !derivedRows.isEmpty()
+            ? DerivedInsights.habitTimeInsight(derivedRows, month.atDay(1), zone)
+            : "";
+        return buildPrepared(month, !allTotals.isEmpty(), totals, prior, report, habit, safeDaily, skippedPaise, zone, nowMs);
+    }
+
+    static Prepared prepareFromAggregates(
+            YearMonth month,
+            Map<String, BigDecimal> roomMonthTotals,
+            Map<String, Integer> roomCategoryCounts,
+            int roomExpenseCount,
+            boolean personalShares,
+            Map<String, BigDecimal> priorMonthTotals,
+            boolean hasAnyHistory,
+            String habitInsight,
+            DailyLedger daily,
+            long skippedPaise,
+            ZoneId zone,
+            long nowMs
+    ) {
+        DailyLedger safeDaily = daily == null ? DailyLedger.EMPTY : daily;
+        Map<String, BigDecimal> totals = roomMonthTotals == null ? Map.of() : roomMonthTotals;
+        BigDecimal priorTotal = priorMonthTotals == null ? null : Ledger.total(priorMonthTotals);
+        SpendingReport report = new SpendingReport(month, totals, roomCategoryCounts, roomExpenseCount, personalShares, priorTotal);
+        return buildPrepared(month, hasAnyHistory || !totals.isEmpty(), totals, priorMonthTotals, report,
+            habitInsight == null ? "" : habitInsight, safeDaily, skippedPaise, zone, nowMs);
+    }
+
+    private static Prepared buildPrepared(
+            YearMonth month,
+            boolean hasAnyHistory,
+            Map<String, BigDecimal> totals,
+            Map<String, BigDecimal> prior,
+            SpendingReport report,
+            String habitInsight,
+            DailyLedger safeDaily,
+            long skippedPaise,
+            ZoneId zone,
+            long nowMs
+    ) {
 
         double coverage = SpendingLedger.labelCoverageShare(totals);
         ClarityData clarity;
@@ -97,16 +137,16 @@ final class InsightsModel {
             }
         }
 
-        CalloutData callout = computeCallout(month, zone, totals, prior, derivedRows, safeDaily, skippedPaise);
+        CalloutData callout = computeCallout(month, zone, totals, prior, habitInsight, safeDaily, skippedPaise);
         return new Prepared(
-            month, report, report.count(), !allTotals.isEmpty(),
+            month, report, report.count(), hasAnyHistory,
             clarity, Collections.unmodifiableList(categoryRows), callout, nowMs
         );
     }
 
     private static CalloutData computeCallout(
             YearMonth month, ZoneId zone, Map<String, BigDecimal> totals, Map<String, BigDecimal> prior,
-            List<ParsedSmsIndex.Row> derivedRows, DailyLedger daily, long skippedPaise) {
+            String habitInsight, DailyLedger daily, long skippedPaise) {
         String subKey = null;
         BigDecimal subAmount = BigDecimal.ZERO;
         for (var e : totals.entrySet()) {
@@ -150,11 +190,8 @@ final class InsightsModel {
             return new CalloutData("Saved by Waiting", body, CalloutAction.PAUSE_BEFORE_BUYING, null);
         }
 
-        if (derivedRows != null && !derivedRows.isEmpty()) {
-            String habit = DerivedInsights.habitTimeInsight(derivedRows, month.atDay(1), zone);
-            if (!habit.isEmpty()) {
-                return new CalloutData("Spending Rhythm", habit + ".", CalloutAction.NONE, null);
-            }
+        if (habitInsight != null && !habitInsight.isEmpty()) {
+            return new CalloutData("Spending Rhythm", habitInsight + ".", CalloutAction.NONE, null);
         }
 
         return new CalloutData(

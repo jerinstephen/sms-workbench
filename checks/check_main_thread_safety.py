@@ -85,6 +85,17 @@ class MainThreadSafetyCheck(unittest.TestCase):
         self.assertIn("renderedThemeHash", main)
         self.assertIn("PreparedCache", main)
         self.assertIn("idleArchiveMaintenanceScheduled", main)
+        self.assertIn("syncExternalDirtyDelta()", main)
+        self.assertIn("dropStaleDateOrZoneEntries(", main)
+        self.assertIn("prepareFromAggregates(", main)
+        self.assertNotIn("now - computedAt < 60_000", main)
+        self.assertNotIn("now - weeklyAllowanceLoadedAt < 60_000", main)
+
+        store = read("app/src/main/java/app/smsworkbench/WorkbenchStore.java")
+        self.assertIn("dirtyDeltaSince(", store)
+        self.assertIn("monthSpendSummary(", store)
+        self.assertIn("hasFreshTransactionIndex(", store)
+        self.assertIn("readFinancialMessagesInRange(", store)
 
         gate = read("app/src/main/java/app/smsworkbench/GateActivity.java")
         self.assertIn("PreparedCache.clearAll()", gate)

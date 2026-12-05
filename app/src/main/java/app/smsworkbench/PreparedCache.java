@@ -156,6 +156,22 @@ final class PreparedCache<K, V> {
         }
     }
 
+    int removeEntriesIf(java.util.function.BiPredicate<K, V> predicate) {
+        if (predicate == null) return 0;
+        synchronized (lock) {
+            int removed = 0;
+            var it = entries.entrySet().iterator();
+            while (it.hasNext()) {
+                var e = it.next();
+                if (predicate.test(e.getKey(), e.getValue())) {
+                    it.remove();
+                    removed++;
+                }
+            }
+            return removed;
+        }
+    }
+
     void clear() {
         synchronized (lock) {
             entries.clear();

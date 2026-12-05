@@ -15,6 +15,7 @@ public final class MainThreadSafetyCheck {
         testColdFallbackAndCopyIsolation();
         testConcurrentReadersDuringWritesNeverFail();
         testPreparedCacheBoundsThreadSafetyAndClear();
+        testInsightsPrepareFromAggregatesMatchesFull();
         System.out.println("MainThreadSafetyCheck: ALL PASSED");
     }
 
@@ -198,5 +199,56 @@ public final class MainThreadSafetyCheck {
         assert cache.size() > 0;
         PreparedCache.clearAll();
         assert cache.size() == 0 : "PreparedCache.clearAll() must empty all registered caches";
+    }
+
+    private static void testInsightsPrepareFromAggregatesMatchesFull() {
+        ZoneId ist = ZoneId.of("Asia/Kolkata");
+        YearMonth dec = YearMonth.of(2026, 12);
+        YearMonth nov = YearMonth.of(2026, 11);
+        var msgs = List.of(
+            new Ledger.Message("HDFCBK", "INR 450.00 debited via UPI to SWIGGY", nov.atDay(1).atTime(10, 0).atZone(ist).toInstant().toEpochMilli(), 1, false),
+            new Ledger.Message("HDFCBK", "INR 1200.00 spent on card at AMAZON", dec.atDay(3).atTime(19, 30).atZone(ist).toInstant().toEpochMilli(), 1, false),
+            new Ledger.Message("HDFCBK", "INR 300.00 debited via UPI to ZOMATO", dec.atDay(4).atTime(20, 15).atZone(ist).toInstant().toEpochMilli(), 1, false)
+        );
+        var daily = DailyLedger.EMPTY
+            .with("category:" + msgs.get(0).fingerprint(), "Dining")
+            .with("category:" + msgs.get(1).fingerprint(), "Shopping");
+        long nowMs = dec.atDay(5).atTime(12, 0).atZone(ist).toInstant().toEpochMilli();
+        var ledger = SpendingLedger.build(msgs, daily, FinanceAdjustments.EMPTY, Map.of(), null, null, true, ist, nowMs);
+        var byMonth = new java.util.TreeMap<YearMonth, Map<String, java.math.BigDecimal>>();
+        byMonth.put(nov, ledger.categoryTotals(nov, ist));
+        byMonth.put(dec, ledger.categoryTotals(dec, ist));
+        var rows = new ArrayList<ParsedSmsIndex.Row>();
+        for (var r : ledger.allRows()) {
+            rows.add(ParsedSmsIndex.parse(r.message(), daily, FinanceAdjustments.EMPTY, ist,
+                ParsedSmsIndex.PARSER_VERSION, 1, Map.of(), false, r));
+        }
+
+        var fullPrep = InsightsModel.prepare(dec, byMonth, ledger, msgs, rows, daily, FinanceAdjustments.EMPTY, Map.of(), 0L, ist, nowMs);
+        var fullNov = ledger.categoryTotals(nov, ist);
+        var fullDec = ledger.categoryTotals(dec, ist);
+        var reportDec = fullPrep.report();
+        var countsDec = new java.util.TreeMap<String, Integer>(reportDec.counts);
+        var timestamps = new ArrayList<Long>();
+        for (var r : rows) if (r.countsAsSpend(nowMs)) timestamps.add(r.date());
+        String habit = DerivedInsights.habitTimeInsightFromTimestamps(timestamps, ist);
+
+        var aggPrep = InsightsModel.prepareFromAggregates(
+            dec, fullDec, countsDec, fullPrep.expenseCount(), reportDec.personalShares,
+            fullNov.isEmpty() ? null : fullNov, true, habit, daily, 0L, ist, nowMs);
+
+        assert fullPrep.report().total.compareTo(aggPrep.report().total) == 0 : "Total mismatch";
+        assert Objects.equals(fullPrep.expenseCount(), aggPrep.expenseCount()) : "Expense count mismatch";
+        assert Objects.equals(fullPrep.hasAnyHistory(), aggPrep.hasAnyHistory()) : "History flag mismatch";
+        assert Objects.equals(fullPrep.categories(), aggPrep.categories()) : "Category rows mismatch";
+        assert Objects.equals(fullPrep.clarity(), aggPrep.clarity()) : "Clarity mismatch";
+        assert Objects.equals(fullPrep.callout(), aggPrep.callout()) : "Callout mismatch";
+        assert Objects.equals(fullPrep.report().counts, aggPrep.report().counts) : "Category counts mismatch";
+
+        var cache = new PreparedCache<PreparedCache.Key, Long>(3);
+        cache.put(new PreparedCache.Key("Insights", dec, false, 1L, ist), 100L);
+        cache.put(new PreparedCache.Key("Insights", nov, false, 1L, ist), 200L);
+        int removed = cache.removeEntriesIf((k, v) -> dec.equals(k.month()));
+        assert removed == 1 && cache.size() == 1 : "removeEntriesIf should drop only matched month";
     }
 }
