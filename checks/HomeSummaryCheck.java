@@ -77,6 +77,14 @@ public final class HomeSummaryCheck {
         long crc = HomeSummaryCodec.crc32(encoded);
         var decoded = HomeSummaryCodec.decode(encoded);
 
+        // Bank alerts can report a balance without giving a statement or transaction date.
+        var undated = new BankBalances.Snapshot("Synthetic Bank", "1234", BigDecimal.TEN, baseMs, null, false, baseMs);
+        var history = new BankBalances.History(undated, List.of(new BankBalances.Point(today, undated)),
+            new BankBalances.Estimate(BigDecimal.TEN, 0, baseMs));
+        var undatedSummary = new HomeSummaryCodec.Summary(summary.schemaVersion(), 42L, 7L, summary.parserVersion(),
+            rulesBefore, baseMs, today, all.size(), 1, daily, adj, totals, analytics, List.of(history), cards, plan);
+        assert HomeSummaryCodec.decode(HomeSummaryCodec.encode(undatedSummary)).balances().equals(List.of(history));
+
         assert decoded.dataRevision() == 42L;
         assert decoded.inboxRevision() == 7L;
         assert decoded.messageCount() == all.size();

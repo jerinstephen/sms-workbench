@@ -322,15 +322,21 @@ final class HomeSummaryCodec {
         out.writeUTF(s.account());
         writeDecimal(out, s.amount());
         out.writeLong(s.received());
-        out.writeLong(s.asOf().toEpochDay());
+        // Keep the existing eight-byte field. Long.MIN_VALUE is outside the LocalDate range.
+        out.writeLong(s.asOf() == null ? Long.MIN_VALUE : s.asOf().toEpochDay());
         out.writeBoolean(s.dailyReport());
         out.writeLong(s.effectiveAt());
     }
 
     private static BankBalances.Snapshot readSnapshot(DataInputStream in) throws IOException {
         if (!in.readBoolean()) return null;
-        return new BankBalances.Snapshot(in.readUTF(), in.readUTF(), readDecimal(in),
-            in.readLong(), LocalDate.ofEpochDay(in.readLong()), in.readBoolean(), in.readLong());
+        String bank = in.readUTF();
+        String account = in.readUTF();
+        BigDecimal amount = readDecimal(in);
+        long received = in.readLong();
+        long day = in.readLong();
+        LocalDate asOf = day == Long.MIN_VALUE ? null : LocalDate.ofEpochDay(day);
+        return new BankBalances.Snapshot(bank, account, amount, received, asOf, in.readBoolean(), in.readLong());
     }
 
     private static void writeCardBalance(DataOutputStream out, CardAccounts.Balance b) throws IOException {
