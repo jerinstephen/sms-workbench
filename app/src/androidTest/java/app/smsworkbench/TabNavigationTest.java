@@ -23,6 +23,23 @@ import static org.junit.Assume.assumeTrue;
 public final class TabNavigationTest {
     private final android.app.Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
 
+    private volatile String navigatingTab;
+    private long taskStarted;
+    private String taskTab;
+
+    private void observeNavigationTasks() {
+        instrumentation.runOnMainSync(() -> android.os.Looper.getMainLooper().setMessageLogging(line -> {
+            if (line.startsWith(">>>>>")) {
+                taskStarted = SystemClock.uptimeMillis();
+                taskTab = navigatingTab;
+            } else if (line.startsWith("<<<<<") && taskTab != null) {
+                android.util.Log.i("TabNavigationTest", taskTab + " UI task in "
+                    + (SystemClock.uptimeMillis() - taskStarted) + " ms");
+                taskTab = null;
+            }
+        }));
+    }
+
     @Test public void cachedTabsStayVisibleDuringRefreshOfThirtyThousandMessages() throws Exception {
         assumeTrue("Requires a dedicated synthetic emulator",
             "true".equals(InstrumentationRegistry.getArguments().getString("tabNavigationInbox"))
@@ -40,10 +57,12 @@ public final class TabNavigationTest {
             opened = (MainActivity) instrumentation.startActivitySync(
                 new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             MainActivity activity = opened;
+            observeNavigationTasks();
             await(() -> archiveReady(activity));
 
             tapTab(activity, "Activity");
             await(() -> shown(activity, R.id.activity_date_button));
+            View activityDateTool = activity.findViewById(R.id.activity_date_button);
             String oldActivityTotal = viewText(activity, R.id.activity_month_summary);
             assertFalse(oldActivityTotal.isBlank());
             tapTab(activity, "Plan");
@@ -93,6 +112,8 @@ public final class TabNavigationTest {
             for (int round = 0; round < 2; round++) {
                 tapTab(activity, "Activity");
                 assertTrue("Activity keeps its date tools", shown(activity, R.id.activity_date_button));
+                assertSame("Warm navigation reuses the prepared Activity view", activityDateTool,
+                    activity.findViewById(R.id.activity_date_button));
                 assertEquals(oldActivityTotal, viewText(activity, R.id.activity_month_summary));
                 tapTab(activity, "Plan");
                 assertTrue("Plan keeps its controls", shown(activity, R.id.plan_tools_scroll));
@@ -112,6 +133,8 @@ public final class TabNavigationTest {
             await(() -> shown(activity, R.id.insights_loaded_container)
                 && !oldInsightsTotal.equals(viewText(activity, R.id.insights_hero_total)));
         } finally {
+            navigatingTab = null;
+            instrumentation.runOnMainSync(() -> android.os.Looper.getMainLooper().setMessageLogging(null));
             releaseRefresh.countDown();
             if (opened != null) instrumentation.runOnMainSync(opened::finish);
             store.putInbox(original);
@@ -132,13 +155,31 @@ public final class TabNavigationTest {
         return (Boolean) field(activity, "archiveReady");
     }
 
-    private void tapTab(MainActivity activity, String tab) {
+    private void tapTab(MainActivity activity, String tab) throws InterruptedException {
+        var firstDraw = new CountDownLatch(1);
         instrumentation.runOnMainSync(() -> {
             var navigation = activity.<android.view.ViewGroup>findViewById(R.id.shell_bottom_nav);
             for (int i = 0; i < navigation.getChildCount(); i++) {
                 View child = navigation.getChildAt(i);
                 if (tab.contentEquals(child.getContentDescription())) {
                     long start = SystemClock.uptimeMillis();
+                    navigatingTab = tab;
+                    var decor = activity.getWindow().getDecorView();
+                    var observer = decor.getViewTreeObserver();
+                    observer.addOnDrawListener(new android.view.ViewTreeObserver.OnDrawListener() {
+                        private boolean drawn;
+                        @Override public void onDraw() {
+                            if (drawn) return;
+                            drawn = true;
+                            if (tab.equals(navigatingTab)) navigatingTab = null;
+                            firstDraw.countDown();
+                            android.util.Log.i("TabNavigationTest", tab + " first draw in "
+                                + (SystemClock.uptimeMillis() - start) + " ms");
+                            decor.post(() -> {
+                                if (observer.isAlive()) observer.removeOnDrawListener(this);
+                            });
+                        }
+                    });
                     assertTrue(child.performClick());
                     android.util.Log.i("TabNavigationTest", tab + " click returned in "
                         + (SystemClock.uptimeMillis() - start) + " ms");
@@ -147,6 +188,7 @@ public final class TabNavigationTest {
             }
             fail("Tab unavailable: " + tab);
         });
+        assertTrue("Tab did not draw: " + tab, firstDraw.await(10, TimeUnit.SECONDS));
     }
 
     private boolean shown(MainActivity activity, int id) {

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased - Credit Card Programme Phase 0(e)
+
+- Reuse prepared tab pages and headers during navigation; update bottom navigation selection in place.
+- Prepare Plan/Activity empty states and the Today card-bill fallback off the UI thread; replace loading copy with matching placeholders.
+- Use the financial index for tab preparation and remove full-inbox requests from prepared tab navigation.
+- Warm prepared tabs at idle with background-priority workers, and reject preparation that crosses a PIN lock.
+- Extend five-bank golden checks and 30,000-SMS navigation measurements. Full programme completion and strict performance acceptance remain pending; see docs/credit-card-programme.md.
+
 ## Unreleased - Credit Card Programme Phase 0(d)
 
 - Separate shell construction from page binding, retain tab/month scroll, and apply theme changes on Today.

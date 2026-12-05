@@ -148,6 +148,8 @@ abstract class GateActivity extends Activity {
 
     private boolean enabled() { return pinEnabled(this); }
 
+    final boolean isUiUnlocked() { return !enabled() || unlocked; }
+
     final void whenUnlocked(Runnable action) {
         if (!enabled() || unlocked) {
             action.run();

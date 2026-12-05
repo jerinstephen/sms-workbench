@@ -53,7 +53,7 @@ final class ActivityScreenBinder {
         static final MonthRows EMPTY = new MonthRows(Map.of(), BigDecimal.ZERO, 0);
     }
 
-    record Prepared(Map<YearMonth, MonthRows> months, ReviewBatch reviewBatch, long computedAt) {}
+    record Prepared(Map<YearMonth, MonthRows> months, ReviewBatch reviewBatch, List<Ledger.Message> messages, long computedAt) {}
 
 
     private ActivityScreenBinder() {}
@@ -131,36 +131,11 @@ final class ActivityScreenBinder {
             }
             months.put(entry.getKey(), new MonthRows(Map.copyOf(days), total, count));
         }
-        return new Prepared(Map.copyOf(months), batch, nowMs);
+        return new Prepared(Map.copyOf(months), batch, List.copyOf(financial), nowMs);
     }
 
     private static LocalDate dayOf(Ledger.Message message, ZoneId zone) {
         return Instant.ofEpochMilli(message.date).atZone(zone).toLocalDate();
-    }
-
-    static View inflateAndBind(
-            MainActivity activity,
-            LinearLayout container,
-            ThemeTokens theme,
-            YearMonth month,
-            ZoneId zone,
-            boolean archiveReady,
-            List<Ledger.Message> messages,
-            DailyLedger daily,
-            FinanceAdjustments adjustments,
-            Map<String, PayeeRule> rules,
-            String dailySearch,
-            String dailyMethod,
-            String dailyFlowFilter,
-            boolean oldestFirst,
-            boolean selecting,
-            Set<String> selectedFingerprints,
-            Callbacks cb
-    ) {
-        return inflateAndBind(
-            activity, container, theme, month, zone, archiveReady, messages, daily, adjustments, rules,
-            dailySearch, dailyMethod, dailyFlowFilter, oldestFirst, selecting, selectedFingerprints, null, null, 25, cb
-        );
     }
 
     static View inflateAndBind(
@@ -212,20 +187,20 @@ final class ActivityScreenBinder {
         batchDot.setBackground(ThemeAttrs.rounded(activity, theme.accent(), 99, 0));
         batchChev.setColorFilter(theme.muted());
 
-        if (!archiveReady || (!messages.isEmpty() && prepared == null)) {
+        if (prepared == null) {
             toolsScroll.setVisibility(View.GONE);
             var load = new WorkbenchCardView(activity);
             load.setVariant(WorkbenchCardView.VARIANT_SURFACE, theme);
-            var tv = new TextView(activity);
-            tv.setText("Loading Activity…");
-            tv.setTextColor(theme.muted());
-            load.addView(tv);
+            load.setContentDescription("Loading activity");
+            for (int i = 0; i < 5; i++) {
+                activity.placeholderBlock(load, 120, 14, 10);
+                activity.placeholderBlock(load, 220, 32, 14);
+            }
             daysContainer.addView(load);
             return root;
         }
 
-        long nowMs = System.currentTimeMillis();
-        Prepared active = prepared != null ? prepared : prepare(messages, daily, adjustments, rules, zone, nowMs);
+        Prepared active = prepared;
         var monthRows = active.months().getOrDefault(month, MonthRows.EMPTY);
         monthText.setText(month.format(MONTH_LABEL));
         monthBtn.setOnClickListener(v -> showMonthPicker(activity, month, zone, active.months().keySet(), cb));
@@ -278,7 +253,7 @@ final class ActivityScreenBinder {
             selCard.setVisibility(View.VISIBLE);
             selTitle.setText(selectedFingerprints.size() + " Selected");
             var chosen = new ArrayList<Ledger.Message>();
-            for (var m : messages) if (selectedFingerprints.contains(m.fingerprint())) chosen.add(m);
+            for (var m : active.messages()) if (selectedFingerprints.contains(m.fingerprint())) chosen.add(m);
             addSelectChip(activity, selActions, "Not a Spend", theme, () -> cb.markSelectionNotSpend(chosen));
             addSelectChip(activity, selActions, "Change Category", theme, () -> cb.changeSelectionCategory(chosen));
             addSelectChip(activity, selActions, "Cancel", theme, cb::cancelSelection);
@@ -375,13 +350,13 @@ final class ActivityScreenBinder {
             var empty = new WorkbenchCardView(activity);
             empty.setVariant(WorkbenchCardView.VARIANT_SURFACE, theme);
             var t = new TextView(activity);
-            if (selectedDay != null && !messages.isEmpty()) t.setText(R.string.activity_no_payments_on_date);
-            else t.setText(messages.isEmpty() ? "No Bank SMS Connected Yet" : "No Matching Payments This Month");
+            if (selectedDay != null && !active.messages().isEmpty()) t.setText(R.string.activity_no_payments_on_date);
+            else t.setText(active.messages().isEmpty() ? "No Bank SMS Connected Yet" : "No Matching Payments This Month");
             t.setTextSize(16);
             t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
             t.setTextColor(theme.ink());
             empty.addView(t);
-            if (messages.isEmpty()) {
+            if (active.messages().isEmpty()) {
                 var btn = new WorkbenchPrimaryButton(activity);
                 btn.setText("Connect SMS");
                 btn.setOnClickListener(v -> cb.openConnectSms());

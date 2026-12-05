@@ -71,7 +71,10 @@ public final class MainActivity extends GateActivity {
     private static final int CHART_MUTED = 0xFF7FAF9C;
     private int EXPENSE_BAR;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
-    private final ExecutorService tabWorker = Executors.newFixedThreadPool(2);
+    private final ExecutorService tabWorker = Executors.newFixedThreadPool(2, task -> new Thread(() -> {
+        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+        task.run();
+    }, "screen-preparation"));
     private final ExecutorService maintenanceWorker = Executors.newSingleThreadExecutor();
     private final ExecutorService smsExecutor = Executors.newSingleThreadExecutor();
     private final ZoneId zone = ZoneId.systemDefault();
@@ -283,10 +286,15 @@ public final class MainActivity extends GateActivity {
         });
     }
 
+    private static boolean usesPreparedFinancialData(String destination) {
+        return Arrays.asList("Today", "Home", "Plan", "Activity", "Daily", "Transactions", "Insights",
+            "Analytics", "Spending", "Accounts", "Balance history", "Deductions").contains(destination);
+    }
+
     private void ensureDestinationData() {
         if (archiveReady || demo) return;
         if (messagePage()) { if (pagedMessages.isEmpty()) loadInboxPage(true); }
-        else if (!Arrays.asList("Home", "Today", "Settings", "Appearance").contains(page))
+        else if (!usesPreparedFinancialData(page) && !Arrays.asList("Settings", "Appearance").contains(page))
             loadFullInboxAsync(android.os.SystemClock.elapsedRealtime(), summaryReady);
     }
 
@@ -308,6 +316,8 @@ public final class MainActivity extends GateActivity {
         final String activePage = page;
         final boolean preview = demo;
         final ZoneId z = zone;
+        final long privacyEpoch = PreparedCache.clearEpoch();
+        final LocalDate preparationDay = LocalDate.now(z);
         Task<LoadedInboxBundle> task = () -> {
             long t0 = System.nanoTime();
             if (store == null) store = new WorkbenchStore(this);
@@ -337,23 +347,25 @@ public final class MainActivity extends GateActivity {
             loadingArchive = false;
             var result = bundle.inbox();
             setInbox(result);
-            if (bundle.revision() == WorkbenchStore.revision() && bundle.demoMode() == demo) {
+            if (privacyEpoch == PreparedCache.clearEpoch() && Objects.equals(z, zone)
+                    && preparationDay.equals(LocalDate.now(zone))
+                    && bundle.revision() == WorkbenchStore.revision() && bundle.demoMode() == demo) {
                 syncExternalDirtyDelta();
                 LocalDate today = LocalDate.now(zone);
                 if (bundle.today() != null) {
-                    putPrepared(CACHE_TODAY, null, bundle.revision(), scopeEpoch(CACHE_TODAY, null),
+                    putLoadedPrepared(CACHE_TODAY, null, bundle.revision(), scopeEpoch(CACHE_TODAY, null),
                         bundle.demoMode(), zone, today, bundle.today().computedAt(), bundle.today());
                 }
                 if (bundle.plan() != null) {
-                    putPrepared(CACHE_PLAN, bundle.targetMonth(), bundle.revision(), scopeEpoch(CACHE_PLAN, bundle.targetMonth()),
+                    putLoadedPrepared(CACHE_PLAN, bundle.targetMonth(), bundle.revision(), scopeEpoch(CACHE_PLAN, bundle.targetMonth()),
                         bundle.demoMode(), zone, today, bundle.plan().computedAt(), bundle.plan());
                 }
                 if (bundle.activity() != null) {
-                    putPrepared(CACHE_ACTIVITY, null, bundle.revision(), scopeEpoch(CACHE_ACTIVITY, null),
+                    putLoadedPrepared(CACHE_ACTIVITY, null, bundle.revision(), scopeEpoch(CACHE_ACTIVITY, null),
                         bundle.demoMode(), zone, today, bundle.activity().computedAt(), bundle.activity());
                 }
                 if (bundle.insights() != null) {
-                    putPrepared(CACHE_INSIGHTS, bundle.targetMonth(), bundle.revision(), scopeEpoch(CACHE_INSIGHTS, bundle.targetMonth()),
+                    putLoadedPrepared(CACHE_INSIGHTS, bundle.targetMonth(), bundle.revision(), scopeEpoch(CACHE_INSIGHTS, bundle.targetMonth()),
                         bundle.demoMode(), zone, today, bundle.insights().computedAt(), bundle.insights());
                 }
             }
@@ -662,68 +674,45 @@ public final class MainActivity extends GateActivity {
             | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
     }
 
-    private final Map<String, Integer> pageScrollPositions = new HashMap<>();
+    private record PageViewState(YearMonth month, boolean demo, int theme, boolean showBalance,
+        String search, String method, String flow, boolean oldestFirst, int rows, boolean selecting,
+        Set<String> selected, LocalDate activityDate, Set<String> expanded, String balanceAccount, List<?> today) {}
+    private record BoundPage(LinearLayout content, Object prepared, PageViewState state, List<View> header) {}
+    private final Map<String, BoundPage> boundPages = new LinkedHashMap<>(8, .75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, BoundPage> eldest) { return size() > 8; }
+    };
+    private boolean allowPageReuse;
 
-    private void buildShell(int themeSig) {
-        if (root == null || renderedThemeHash != themeSig) {
-            renderedThemeHash = themeSig;
-            root = (LinearLayout) getLayoutInflater().inflate(R.layout.shell_main, null);
-            root.setBackgroundColor(PAPER);
-            root.setOnApplyWindowInsetsListener((view, insets) -> {
-                if (android.os.Build.VERSION.SDK_INT >= 30) {
-                    var bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-                    int keyboard = insets.getInsets(WindowInsets.Type.ime()).bottom;
-                    view.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, keyboard));
-                }
-                return insets;
-            });
-            content = null;
-            setContentView(root);
-        }
+    private Object pagePreparedToken() {
+        return switch (page) {
+            case "Today", "Home" -> cachedPreparedValue(CACHE_TODAY, null, TodayScreenBinder.Prepared.class);
+            case "Plan" -> cachedPreparedValue(CACHE_PLAN, month, PlanScreenBinder.Prepared.class);
+            case "Insights", "Analytics", "Spending" -> cachedPreparedValue(CACHE_INSIGHTS, month, InsightsScreenBinder.Prepared.class);
+            case "Activity", "Daily", "Transactions" -> cachedPreparedValue(CACHE_ACTIVITY, null, ActivityScreenBinder.Prepared.class);
+            case "Accounts" -> cachedPreparedValue(CACHE_ACCOUNTS, null, AccountsModel.AccountsPrepared.class);
+            case "Balance history" -> cachedPreparedValue(CACHE_BALANCE_HISTORY, month, AccountsModel.BalanceHistoryPrepared.class);
+            default -> null;
+        };
     }
 
-    private void render() {
-        resolveTheme();
-        showPage(page);
+    private PageViewState pageViewState() {
+        return new PageViewState(month, demo, renderedThemeHash, showBalance, dailySearch, dailyMethod, dailyFlowFilter,
+            oldestFirst, dailyRows, dailySelecting, Set.copyOf(dailySelected), activityDate,
+            Set.copyOf(expandedAccounts), selectedBalanceAccount,
+            "Today".equals(page) || "Home".equals(page) ? Arrays.asList(weeklyAllowanceState, homeActions,
+                importingSms, migratingStorage, freshnessState, lastLoadedAt, hasUnresolvedNeedsYou()) : List.of());
     }
 
-    private void showPage(String requestedPage) {
-        page = requestedPage;
-        if (page.isEmpty()) page = homePageName();
-        String destination = page + ":" + (messagePage() ? Objects.toString(threadSender, "")
-            : ("Spending".equals(page) || "Insights".equals(page) || "Daily".equals(page) || "Activity".equals(page)) ? month.toString() : "");
-        int themeSig = Objects.hash(PAPER, SURFACE, INK, PINE, theme.dark());
-        if (root != null && renderedThemeHash == themeSig && "Today".equals(page) && destination.equals(renderedDestination) && content != null && currentScroll != null) {
-            int previousY = currentScroll.getScrollY();
-            content.removeAllViews();
-            todayShellScreen();
-            updateBusyBar();
-            if (previousY != 0) currentScroll.post(() -> currentScroll.scrollTo(0, previousY));
-            return;
-        }
-        if (currentScroll != null && renderedDestination != null) {
-            pageScrollPositions.put(renderedDestination, currentScroll.getScrollY());
-        }
-        int previousY = pageScrollPositions.getOrDefault(destination, 0);
-        renderedDestination = destination;
-        inboxRows = null;
-        inboxCount = null;
-        selectionCount = null;
-        deleteSelected = null;
-        selectShown = null;
-        busyBar = null;
-        busyStatus = null;
+    private List<View> createPageHeader() {
+        var holder = new LinearLayout(this);
+        bindPageHeader(holder);
+        var children = new ArrayList<View>();
+        for (int i = 0; i < holder.getChildCount(); i++) children.add(holder.getChildAt(i));
+        holder.removeAllViews();
+        return List.copyOf(children);
+    }
 
-        buildShell(themeSig);
-        LinearLayout header = root.findViewById(R.id.shell_header);
-        header.removeAllViews();
-        busyBar = root.findViewById(R.id.shell_busy_bar);
-        busyStatus = root.findViewById(R.id.shell_busy_status);
-        ProgressBar shellProgress = root.findViewById(R.id.shell_busy_progress);
-        shellProgress.setIndeterminateTintList(ColorStateList.valueOf(PINE));
-        ScrollView scroll = root.findViewById(R.id.shell_scroll);
-        FrameLayout wrapper = root.findViewById(R.id.shell_scroll_host);
-
+    private void bindPageHeader(LinearLayout header) {
         if (!Arrays.asList(TABS).contains(page)) {
             inboxIcon(header, R.drawable.trip_back, "Back", false, () -> {
                 if ("Balance history".equals(page)) navigate("Accounts");
@@ -798,46 +787,183 @@ public final class MainActivity extends GateActivity {
             overflow.setOnClickListener(view -> inboxActions(overflow));
         }
 
+    }
+
+    private LinearLayout createPageContent() {
+        var next = new LinearLayout(this) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                int width = Math.min(View.MeasureSpec.getSize(widthSpec), dp(680));
+                super.onMeasure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), heightSpec);
+            }
+        };
+        next.setOrientation(LinearLayout.VERTICAL);
+        next.setPadding(dim(R.dimen.page_padding_h), 0, dim(R.dimen.page_padding_h), dim(R.dimen.page_padding_v) + dp(8));
+        return next;
+    }
+
+    private void schedulePageWarmup(String destination) {
+        if (!Arrays.asList(CACHE_PLAN, CACHE_INSIGHTS, CACHE_ACTIVITY, CACHE_ACCOUNTS).contains(destination)) return;
+        android.os.Looper.myQueue().addIdleHandler(() -> {
+            if (isDestroyed() || !isUiUnlocked() || root == null || theme == null || destination.equals(page)) return false;
+            String previousPage = page;
+            LinearLayout previousContent = content;
+            try {
+                page = destination;
+                Object prepared = pagePreparedToken();
+                if (prepared == null) return false;
+                var state = pageViewState();
+                String key = destination + ":" + ((CACHE_INSIGHTS.equals(destination) || CACHE_ACTIVITY.equals(destination)) ? month : "");
+                var hit = boundPages.get(key);
+                if (hit != null && hit.prepared() == prepared && hit.state().equals(state)) return false;
+                content = createPageContent();
+                switch (destination) {
+                    case CACHE_PLAN -> planShellScreen();
+                    case CACHE_INSIGHTS -> insightsScreen();
+                    case CACHE_ACTIVITY -> activityScreen();
+                    case CACHE_ACCOUNTS -> accountsScreen();
+                }
+                boundPages.put(key, new BoundPage(content, prepared, state, createPageHeader()));
+            } finally {
+                page = previousPage;
+                content = previousContent;
+            }
+            return false;
+        });
+    }
+
+    private final Map<String, Integer> pageScrollPositions = new HashMap<>();
+
+    private void buildShell(int themeSig) {
+        if (root == null || renderedThemeHash != themeSig) {
+            renderedThemeHash = themeSig;
+            root = (LinearLayout) getLayoutInflater().inflate(R.layout.shell_main, null);
+            root.setBackgroundColor(PAPER);
+            root.setOnApplyWindowInsetsListener((view, insets) -> {
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    var bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                    int keyboard = insets.getInsets(WindowInsets.Type.ime()).bottom;
+                    view.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, keyboard));
+                }
+                return insets;
+            });
+            content = null;
+            boundPages.clear();
+            setContentView(root);
+        }
+    }
+
+    private void render() {
+        resolveTheme();
+        showPage(page);
+    }
+
+    private void showPage(String requestedPage) {
+        page = requestedPage;
+        if (page.isEmpty()) page = homePageName();
+        String destination = page + ":" + (messagePage() ? Objects.toString(threadSender, "")
+            : ("Spending".equals(page) || "Insights".equals(page) || "Daily".equals(page) || "Activity".equals(page)) ? month.toString() : "");
+        int themeSig = Objects.hash(PAPER, SURFACE, INK, PINE, theme.dark());
+        if (root != null && renderedThemeHash == themeSig && "Today".equals(page) && destination.equals(renderedDestination) && content != null && currentScroll != null) {
+            int previousY = currentScroll.getScrollY();
+            content.removeAllViews();
+            todayShellScreen();
+            var token = pagePreparedToken();
+            if (token != null && isUiUnlocked()) {
+                var header = root.<LinearLayout>findViewById(R.id.shell_header);
+                var headerViews = new ArrayList<View>();
+                for (int i = 0; i < header.getChildCount(); i++) headerViews.add(header.getChildAt(i));
+                boundPages.put(destination, new BoundPage(content, token, pageViewState(), List.copyOf(headerViews)));
+            }
+            updateBusyBar();
+            if (previousY != 0) currentScroll.post(() -> currentScroll.scrollTo(0, previousY));
+            return;
+        }
+        if (currentScroll != null && renderedDestination != null) {
+            pageScrollPositions.put(renderedDestination, currentScroll.getScrollY());
+        }
+        int previousY = pageScrollPositions.getOrDefault(destination, 0);
+        renderedDestination = destination;
+        inboxRows = null;
+        inboxCount = null;
+        selectionCount = null;
+        deleteSelected = null;
+        selectShown = null;
+        busyBar = null;
+        busyStatus = null;
+
+        buildShell(themeSig);
+        Object preparedToken = pagePreparedToken();
+        var viewState = pageViewState();
+        var savedPage = allowPageReuse ? boundPages.get(destination) : null;
+        boolean reusePage = savedPage != null && preparedToken != null && savedPage.prepared() == preparedToken
+            && savedPage.state().equals(viewState);
+        LinearLayout header = root.findViewById(R.id.shell_header);
+        header.removeAllViews();
+        busyBar = root.findViewById(R.id.shell_busy_bar);
+        busyStatus = root.findViewById(R.id.shell_busy_status);
+        ProgressBar shellProgress = root.findViewById(R.id.shell_busy_progress);
+        shellProgress.setIndeterminateTintList(ColorStateList.valueOf(PINE));
+        ScrollView scroll = root.findViewById(R.id.shell_scroll);
+        FrameLayout wrapper = root.findViewById(R.id.shell_scroll_host);
+
+        if (reusePage && !savedPage.header().isEmpty()) {
+            for (View child : savedPage.header()) header.addView(child);
+        } else {
+            bindPageHeader(header);
+        }
+
         updateBusyBar();
         currentScroll = scroll;
-        if (content == null) {
-            content = new LinearLayout(this) {
-                @Override protected void onMeasure(int widthSpec, int heightSpec) {
-                    int width = Math.min(View.MeasureSpec.getSize(widthSpec), dp(680));
-                    super.onMeasure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), heightSpec);
-                }
-            };
-            content.setOrientation(LinearLayout.VERTICAL);
-            content.setPadding(dim(R.dimen.page_padding_h), 0, dim(R.dimen.page_padding_h), dim(R.dimen.page_padding_v) + dp(8));
-            wrapper.addView(content, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+        wrapper.removeAllViews();
+        if (reusePage) {
+            content = savedPage.content();
         } else {
-            content.removeAllViews();
+            content = createPageContent();
         }
-        switch (page) {
-            case "Today":
-            case "Home":
-                todayShellScreen();
-                break;
-            case "Plan": planShellScreen(); break;
-            case "Deductions": deductionsScreen(); break;
-            case "Accounts": accountsScreen(); break;
-            case "Balance history": balanceTrend(); break;
-            case "Insights":
-            case "Analytics":
-            case "Spending":
-                insightsScreen();
-                break;
-            case "Activity":
-            case "Daily":
-            case "Transactions":
-                activityScreen();
-                break;
-            case "Settings": workbenchSettings(); break;
-            case "Appearance": appearanceScreen(); break;
-            case "Backup": backup(); break;
-            default: inbox();
+        wrapper.addView(content, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+        if (reusePage) {
+            switch (page) {
+                case "Today", "Home" -> prepareTodayInBackground();
+                case "Plan" -> preparePlanInBackground();
+                case "Insights", "Analytics", "Spending" -> prepareInsightsInBackground();
+                case "Activity", "Daily", "Transactions" -> prepareActivityInBackground();
+                case "Accounts" -> prepareAccountsInBackground();
+                case "Balance history" -> prepareBalanceHistoryInBackground();
+            }
+        } else {
+            switch (page) {
+                case "Today":
+                case "Home":
+                    todayShellScreen();
+                    break;
+                case "Plan": planShellScreen(); break;
+                case "Deductions": deductionsScreen(); break;
+                case "Accounts": accountsScreen(); break;
+                case "Balance history": balanceTrend(); break;
+                case "Insights":
+                case "Analytics":
+                case "Spending":
+                    insightsScreen();
+                    break;
+                case "Activity":
+                case "Daily":
+                case "Transactions":
+                    activityScreen();
+                    break;
+                case "Settings": workbenchSettings(); break;
+                case "Appearance": appearanceScreen(); break;
+                case "Backup": backup(); break;
+                default: inbox();
+            }
         }
-        if (previousY != 0) scroll.post(() -> scroll.scrollTo(0, previousY));
+        if (preparedToken != null && isUiUnlocked()) {
+            var headerViews = new ArrayList<View>();
+            for (int i = 0; i < header.getChildCount(); i++) headerViews.add(header.getChildAt(i));
+            boundPages.put(destination, new BoundPage(content, preparedToken, viewState, List.copyOf(headerViews)));
+        }
+        if (previousY != 0) scroll.post(() -> {
+            if (destination.equals(renderedDestination)) scroll.scrollTo(0, previousY);
+        });
         else scroll.scrollTo(0, 0);
 
         LinearLayout undoSlot = root.findViewById(R.id.shell_undo_slot);
@@ -855,11 +981,23 @@ public final class MainActivity extends GateActivity {
             undoSlot.setVisibility(View.GONE);
         }
         LinearLayout navigation = root.findViewById(R.id.shell_bottom_nav);
-        navigation.removeAllViews();
         navigation.setBackgroundColor(SURFACE);
         View divider = root.findViewById(R.id.shell_nav_divider);
         divider.setBackgroundColor(theme.divider());
-        for (int i = 0; i < TABS.length; i++) navigationTab(navigation, TABS[i], TAB_ICONS[i]);
+        if (navigation.getChildCount() != TABS.length) {
+            navigation.removeAllViews();
+            for (int i = 0; i < TABS.length; i++) navigationTab(navigation, TABS[i], TAB_ICONS[i]);
+        } else {
+            for (int i = 0; i < TABS.length; i++) {
+                var tab = (LinearLayout) navigation.getChildAt(i);
+                boolean selected = tabSelected(TABS[i]);
+                tab.setSelected(selected);
+                ((ImageView) tab.getChildAt(0)).setColorFilter(selected ? theme.accent() : MUTED);
+                var label = (TextView) tab.getChildAt(1);
+                label.setTextColor(selected ? theme.accent() : MUTED);
+                label.setTypeface(Typeface.DEFAULT, selected ? Typeface.BOLD : Typeface.NORMAL);
+            }
+        }
     }
 
     private ImageButton circularHeaderButton(int iconRes, String desc, Runnable click) {
@@ -1074,17 +1212,27 @@ public final class MainActivity extends GateActivity {
         return entry == null ? null : entry.value();
     }
 
+    private <T> void putLoadedPrepared(String screen, YearMonth targetMonth, long rev, long scopeEpoch,
+            boolean preview, ZoneId z, LocalDate computedDate, long computedAt, T value) {
+        var scope = new PreparedCache.Key(screen, targetMonth, preview, rev, z);
+        var current = preparedCache.latestMatching(key -> key.sameScope(scope));
+        if (current != null && current.isCurrent(rev, scopeEpoch, preview, z, computedDate)) return;
+        putPrepared(screen, targetMonth, rev, scopeEpoch, preview, z, computedDate, computedAt, value);
+    }
+
     private <T> void putPrepared(String screen, YearMonth targetMonth, long rev, long scopeEpoch,
                                  boolean preview, ZoneId z, LocalDate computedDate, long computedAt, T value) {
-        if (value == null) return;
+        if (value == null || !isUiUnlocked()) return;
         var key = new PreparedCache.Key(screen, targetMonth, preview, rev, z);
         preparedCache.removeIf(k -> k.sameScope(key));
         preparedCache.put(key, new PreparedEntry<>(value, rev, scopeEpoch, preview, z, computedDate, computedAt));
+        schedulePageWarmup(screen);
     }
 
     @Override protected void onLockCleared() {
         renderedDestination = null;
         pageScrollPositions.clear();
+        boundPages.clear();
         if (content != null) content.removeAllViews();
     }
 
@@ -1101,11 +1249,13 @@ public final class MainActivity extends GateActivity {
     }
 
     private void prepareTodayInBackground() {
+        if (!isUiUnlocked()) return;
         syncExternalDirtyDelta();
         long now = System.currentTimeMillis();
         LocalDate today = LocalDate.now(zone);
         dropStaleDateOrZoneEntries(today, zone);
         long revision = WorkbenchStore.revision();
+        long privacyEpoch = PreparedCache.clearEpoch();
         long scope = scopeEpoch(CACHE_TODAY, null);
         if (preparingToday || (!archiveReady && !summaryReady && !demo) || now - todayPrepareFailedAt < 10_000) return;
         var hit = cachedEntry(CACHE_TODAY, null, TodayScreenBinder.Prepared.class);
@@ -1141,7 +1291,7 @@ public final class MainActivity extends GateActivity {
                 syncExternalDirtyDelta();
                 LocalDate curDay = LocalDate.now(zone);
                 if (out == null) todayPrepareFailedAt = System.currentTimeMillis();
-                else if (scope == scopeEpoch(CACHE_TODAY, null) && preview == demo && Objects.equals(z, zone)) {
+                else if (privacyEpoch == PreparedCache.clearEpoch() && today.equals(curDay) && scope == scopeEpoch(CACHE_TODAY, null) && preview == demo && Objects.equals(z, zone)) {
                     putPrepared(CACHE_TODAY, null, WorkbenchStore.revision(), scope, preview, z, curDay, out.computedAt(), out);
                 }
                 if ("Today".equals(page) || "Home".equals(page)) render();
@@ -1153,14 +1303,16 @@ public final class MainActivity extends GateActivity {
     private long planPrepareFailedAt;
 
     private void preparePlanInBackground() {
+        if (!isUiUnlocked()) return;
         syncExternalDirtyDelta();
         long now = System.currentTimeMillis();
         LocalDate today = LocalDate.now(zone);
         dropStaleDateOrZoneEntries(today, zone);
         long revision = WorkbenchStore.revision();
+        long privacyEpoch = PreparedCache.clearEpoch();
         YearMonth targetMonth = month;
         long scope = scopeEpoch(CACHE_PLAN, targetMonth);
-        if (preparingPlan || (!archiveReady && !demo) || now - planPrepareFailedAt < 10_000) return;
+        if (preparingPlan || (!archiveReady && !summaryReady && !demo) || now - planPrepareFailedAt < 10_000) return;
         var hit = cachedEntry(CACHE_PLAN, targetMonth, PlanScreenBinder.Prepared.class);
         if (hit != null && hit.isCurrent(revision, scope, demo, zone, today)) return;
         var rows = financialInput(messages);
@@ -1169,14 +1321,19 @@ public final class MainActivity extends GateActivity {
         var balances = bankBalances;
         var cachedLedger = cachedSpendingLedger;
         var activeStore = store;
+        boolean full = archiveReady || demo;
         boolean preview = demo;
         ZoneId z = zone;
         preparingPlan = true;
         tabWorker.execute(() -> {
             PlanScreenBinder.Prepared prepared = null;
             try {
-                var rules = activeStore != null && !preview ? activeStore.allPayeeRules() : PayeeRule.fromDaily(journal);
-                prepared = PlanScreenBinder.prepare(rows, journal, adjusted, rules, balances, cachedLedger, targetMonth, z, System.currentTimeMillis());
+                var source = !full && activeStore != null ? activeStore.readFinanceState().data() : null;
+                var inputRows = source == null ? rows : source.inbox().messages();
+                var inputJournal = source == null ? journal : source.daily();
+                var inputAdjusted = source == null ? adjusted : source.adjustments();
+                var rules = activeStore != null && !preview ? activeStore.allPayeeRules() : PayeeRule.fromDaily(inputJournal);
+                prepared = PlanScreenBinder.prepare(inputRows, inputJournal, inputAdjusted, rules, balances, source == null ? cachedLedger : null, targetMonth, z, System.currentTimeMillis());
             } catch (Exception unavailable) {
                 SafeLog.failure("MainActivity-prepare-plan", unavailable);
             }
@@ -1187,7 +1344,7 @@ public final class MainActivity extends GateActivity {
                 syncExternalDirtyDelta();
                 LocalDate curDay = LocalDate.now(zone);
                 if (out == null) planPrepareFailedAt = System.currentTimeMillis();
-                else if (scope == scopeEpoch(CACHE_PLAN, targetMonth) && preview == demo && Objects.equals(z, zone)) {
+                else if (privacyEpoch == PreparedCache.clearEpoch() && today.equals(curDay) && scope == scopeEpoch(CACHE_PLAN, targetMonth) && preview == demo && Objects.equals(z, zone)) {
                     putPrepared(CACHE_PLAN, targetMonth, WorkbenchStore.revision(), scope, preview, z, curDay, out.computedAt(), out);
                 }
                 if ("Plan".equals(page)) render();
@@ -1199,11 +1356,13 @@ public final class MainActivity extends GateActivity {
     private long insightsPrepareFailedAt;
 
     private void prepareInsightsInBackground() {
+        if (!isUiUnlocked()) return;
         syncExternalDirtyDelta();
         long now = System.currentTimeMillis();
         LocalDate today = LocalDate.now(zone);
         dropStaleDateOrZoneEntries(today, zone);
         long revision = WorkbenchStore.revision();
+        long privacyEpoch = PreparedCache.clearEpoch();
         YearMonth targetMonth = month;
         long scope = scopeEpoch(CACHE_INSIGHTS, targetMonth);
         if (preparingInsights || (!archiveReady && !summaryReady && !demo) || now - insightsPrepareFailedAt < 10_000) return;
@@ -1264,7 +1423,7 @@ public final class MainActivity extends GateActivity {
                 syncExternalDirtyDelta();
                 LocalDate curDay = LocalDate.now(zone);
                 if (out == null) insightsPrepareFailedAt = System.currentTimeMillis();
-                else if (scope == scopeEpoch(CACHE_INSIGHTS, targetMonth) && preview == demo && Objects.equals(z, zone)) {
+                else if (privacyEpoch == PreparedCache.clearEpoch() && today.equals(curDay) && scope == scopeEpoch(CACHE_INSIGHTS, targetMonth) && preview == demo && Objects.equals(z, zone)) {
                     putPrepared(CACHE_INSIGHTS, targetMonth, WorkbenchStore.revision(), scope, preview, z, curDay, out.computedAt(), out);
                 }
                 if ("Insights".equals(page) || "Analytics".equals(page) || "Spending".equals(page)) render();
@@ -1276,13 +1435,15 @@ public final class MainActivity extends GateActivity {
     private long activityPrepareFailedAt;
 
     private void prepareActivityInBackground() {
+        if (!isUiUnlocked()) return;
         syncExternalDirtyDelta();
         long now = System.currentTimeMillis();
         LocalDate today = LocalDate.now(zone);
         dropStaleDateOrZoneEntries(today, zone);
         long revision = WorkbenchStore.revision();
+        long privacyEpoch = PreparedCache.clearEpoch();
         long scope = scopeEpoch(CACHE_ACTIVITY, null);
-        if (preparingActivity || (!archiveReady && !demo) || now - activityPrepareFailedAt < 10_000) return;
+        if (preparingActivity || (!archiveReady && !summaryReady && !demo) || now - activityPrepareFailedAt < 10_000) return;
         var hit = cachedEntry(CACHE_ACTIVITY, null, ActivityScreenBinder.Prepared.class);
         if (hit != null && hit.isCurrent(revision, scope, demo, zone, today)) return;
         var rows = financialInput(messages);
@@ -1290,14 +1451,19 @@ public final class MainActivity extends GateActivity {
         var adjusted = adjustments;
         var cachedLedger = cachedSpendingLedger;
         var activeStore = store;
+        boolean full = archiveReady || demo;
         boolean preview = demo;
         ZoneId z = zone;
         preparingActivity = true;
         tabWorker.execute(() -> {
             ActivityScreenBinder.Prepared prepared = null;
             try {
-                var rules = activeStore != null && !preview ? activeStore.allPayeeRules() : PayeeRule.fromDaily(journal);
-                prepared = ActivityScreenBinder.prepare(rows, journal, adjusted, rules, cachedLedger, z, System.currentTimeMillis());
+                var source = !full && activeStore != null ? activeStore.readFinanceState().data() : null;
+                var inputRows = source == null ? rows : source.inbox().messages();
+                var inputJournal = source == null ? journal : source.daily();
+                var inputAdjusted = source == null ? adjusted : source.adjustments();
+                var rules = activeStore != null && !preview ? activeStore.allPayeeRules() : PayeeRule.fromDaily(inputJournal);
+                prepared = ActivityScreenBinder.prepare(inputRows, inputJournal, inputAdjusted, rules, source == null ? cachedLedger : null, z, System.currentTimeMillis());
             } catch (Exception unavailable) {
                 SafeLog.failure("MainActivity-prepare-activity", unavailable);
             }
@@ -1308,7 +1474,7 @@ public final class MainActivity extends GateActivity {
                 syncExternalDirtyDelta();
                 LocalDate curDay = LocalDate.now(zone);
                 if (out == null) activityPrepareFailedAt = System.currentTimeMillis();
-                else if (scope == scopeEpoch(CACHE_ACTIVITY, null) && preview == demo && Objects.equals(z, zone)) {
+                else if (privacyEpoch == PreparedCache.clearEpoch() && today.equals(curDay) && scope == scopeEpoch(CACHE_ACTIVITY, null) && preview == demo && Objects.equals(z, zone)) {
                     putPrepared(CACHE_ACTIVITY, null, WorkbenchStore.revision(), scope, preview, z, curDay, out.computedAt(), out);
                 }
                 if ("Activity".equals(page) || "Daily".equals(page) || "Transactions".equals(page)) render();
@@ -1321,11 +1487,13 @@ public final class MainActivity extends GateActivity {
     private long deductionsPrepareFailedAt;
 
     private void prepareDeductionsInBackground(boolean forceRefresh) {
+        if (!isUiUnlocked()) return;
         syncExternalDirtyDelta();
         long now = System.currentTimeMillis();
         LocalDate today = LocalDate.now(zone);
         dropStaleDateOrZoneEntries(today, zone);
         long revision = WorkbenchStore.revision();
+        long privacyEpoch = PreparedCache.clearEpoch();
         long scope = scopeEpoch(CACHE_DEDUCTIONS, null);
         if (preparingDeductions) return;
         if (!forceRefresh && now - deductionsPrepareFailedAt < 10_000) return;
@@ -1380,7 +1548,7 @@ public final class MainActivity extends GateActivity {
                 if (out == null) {
                     deductionsPrepareFailedAt = System.currentTimeMillis();
                     if (forceRefresh) toast("Couldn't Refresh; Keeping Last Saved Data");
-                } else if (scope == scopeEpoch(CACHE_DEDUCTIONS, null) && preview == demo && Objects.equals(z, zone)) {
+                } else if (privacyEpoch == PreparedCache.clearEpoch() && today.equals(curDay) && scope == scopeEpoch(CACHE_DEDUCTIONS, null) && preview == demo && Objects.equals(z, zone)) {
                     putPrepared(CACHE_DEDUCTIONS, null, WorkbenchStore.revision(), scope, preview, z, curDay, out.computedAt(), out);
                     if (forceRefresh) {
                         toast("Updated Balance After Commitments");
@@ -1408,13 +1576,15 @@ public final class MainActivity extends GateActivity {
     }
 
     private void prepareAccountsInBackground() {
+        if (!isUiUnlocked()) return;
         syncExternalDirtyDelta();
         long now = System.currentTimeMillis();
         LocalDate today = LocalDate.now(zone);
         dropStaleDateOrZoneEntries(today, zone);
         long revision = WorkbenchStore.revision();
+        long privacyEpoch = PreparedCache.clearEpoch();
         long scope = scopeEpoch(CACHE_ACCOUNTS, null);
-        if (preparingAccounts || (!archiveReady && !demo) || now - accountsPrepareFailedAt < 10_000) return;
+        if (preparingAccounts || (!archiveReady && !summaryReady && !demo) || now - accountsPrepareFailedAt < 10_000) return;
         var hit = cachedEntry(CACHE_ACCOUNTS, null, AccountsModel.AccountsPrepared.class);
         if (hit != null && hit.isCurrent(revision, scope, demo, zone, today)) return;
         var balances = bankBalances;
@@ -1424,14 +1594,18 @@ public final class MainActivity extends GateActivity {
         var adjusted = adjustments;
         var prefReader = cardPrefReader();
         var contacts = contactNames;
+        boolean full = archiveReady || demo;
+        var activeStore = store;
         boolean preview = demo;
         ZoneId z = zone;
         preparingAccounts = true;
         tabWorker.execute(() -> {
             AccountsModel.AccountsPrepared prepared = null;
             try {
+                var source = !full && activeStore != null ? activeStore.readFinanceState().data() : null;
                 prepared = AccountsScreenBinder.prepareAccounts(
-                    balances, cards, rows, journal, adjusted, prefReader, contacts, preview, z, today, System.currentTimeMillis());
+                    balances, cards, source == null ? rows : source.inbox().messages(),
+                    source == null ? journal : source.daily(), source == null ? adjusted : source.adjustments(), prefReader, contacts, preview, z, today, System.currentTimeMillis());
             } catch (Exception unavailable) {
                 SafeLog.failure("MainActivity-prepare-accounts", unavailable);
             }
@@ -1442,7 +1616,7 @@ public final class MainActivity extends GateActivity {
                 syncExternalDirtyDelta();
                 LocalDate curDay = LocalDate.now(zone);
                 if (out == null) accountsPrepareFailedAt = System.currentTimeMillis();
-                else if (scope == scopeEpoch(CACHE_ACCOUNTS, null) && preview == demo && Objects.equals(z, zone)) {
+                else if (privacyEpoch == PreparedCache.clearEpoch() && today.equals(curDay) && scope == scopeEpoch(CACHE_ACCOUNTS, null) && preview == demo && Objects.equals(z, zone)) {
                     putPrepared(CACHE_ACCOUNTS, null, WorkbenchStore.revision(), scope, preview, z, curDay, out.computedAt(), out);
                 }
                 if ("Accounts".equals(page)) render();
@@ -1454,14 +1628,16 @@ public final class MainActivity extends GateActivity {
     private long balanceHistoryPrepareFailedAt;
 
     private void prepareBalanceHistoryInBackground() {
+        if (!isUiUnlocked()) return;
         syncExternalDirtyDelta();
         long now = System.currentTimeMillis();
         LocalDate today = LocalDate.now(zone);
         dropStaleDateOrZoneEntries(today, zone);
         long revision = WorkbenchStore.revision();
+        long privacyEpoch = PreparedCache.clearEpoch();
         YearMonth targetMonth = month;
         long scope = scopeEpoch(CACHE_BALANCE_HISTORY, targetMonth);
-        if (preparingBalanceHistory || (!archiveReady && !demo) || now - balanceHistoryPrepareFailedAt < 10_000) return;
+        if (preparingBalanceHistory || (!archiveReady && !summaryReady && !demo) || now - balanceHistoryPrepareFailedAt < 10_000) return;
         var hit = cachedEntry(CACHE_BALANCE_HISTORY, targetMonth, AccountsModel.BalanceHistoryPrepared.class);
         if (hit != null && hit.isCurrent(revision, scope, demo, zone, today)) return;
         var balances = bankBalances;
@@ -1482,7 +1658,7 @@ public final class MainActivity extends GateActivity {
                 syncExternalDirtyDelta();
                 LocalDate curDay = LocalDate.now(zone);
                 if (out == null) balanceHistoryPrepareFailedAt = System.currentTimeMillis();
-                else if (scope == scopeEpoch(CACHE_BALANCE_HISTORY, targetMonth) && preview == demo && Objects.equals(z, zone)) {
+                else if (privacyEpoch == PreparedCache.clearEpoch() && today.equals(curDay) && scope == scopeEpoch(CACHE_BALANCE_HISTORY, targetMonth) && preview == demo && Objects.equals(z, zone)) {
                     putPrepared(CACHE_BALANCE_HISTORY, targetMonth, WorkbenchStore.revision(), scope, preview, z, curDay, out.computedAt(), out);
                 }
                 if ("Balance history".equals(page)) render();
@@ -1625,18 +1801,8 @@ public final class MainActivity extends GateActivity {
         preparePlanInBackground();
         var activePlan = cachedPreparedValue(CACHE_PLAN, month, PlanScreenBinder.Prepared.class);
         var rules = store != null && !demo ? store.payeeRulesForUi(daily) : PayeeRule.fromDaily(daily);
-        PlanScreenBinder.Prepared prepared;
-        boolean effectiveArchiveReady;
-        if (activePlan != null) {
-            prepared = activePlan;
-            effectiveArchiveReady = archiveReady || demo;
-        } else if ((archiveReady || demo) && messages.isEmpty()) {
-            prepared = PlanScreenBinder.prepare(messages, daily, adjustments, rules, bankBalances, cachedSpendingLedger, month, zone, System.currentTimeMillis());
-            effectiveArchiveReady = true;
-        } else {
-            prepared = null;
-            effectiveArchiveReady = false;
-        }
+        var prepared = activePlan;
+        boolean effectiveArchiveReady = prepared != null;
         View view = PlanScreenBinder.inflateAndBind(
             this, content, theme, month, zone, effectiveArchiveReady, messages, daily, adjustments, rules, bankBalances, prepared,
             new PlanScreenBinder.Callbacks() {
@@ -1669,9 +1835,6 @@ public final class MainActivity extends GateActivity {
     }
 
     private void deductionsScreen() {
-        if (!archiveReady && !demo && store != null) {
-            loadFullInboxAsync(android.os.SystemClock.elapsedRealtime(), summaryReady);
-        }
         prepareDeductionsInBackground(false);
         var deductionsPrepared = cachedPreparedValue(CACHE_DEDUCTIONS, null, DeductionsModel.Prepared.class);
         View view = DeductionsScreenBinder.buildView(
@@ -1824,11 +1987,15 @@ public final class MainActivity extends GateActivity {
             .show();
     }
 
-    private void navigationTab(LinearLayout navigation, String destination, int iconResource) {
-        boolean selected = page.equals(destination)
+    private boolean tabSelected(String destination) {
+        return page.equals(destination)
             || ("Today".equals(destination) && "Home".equals(page))
             || ("Activity".equals(destination) && ("Daily".equals(page) || "Transactions".equals(page)))
             || ("Insights".equals(destination) && ("Analytics".equals(page) || "Spending".equals(page)));
+    }
+
+    private void navigationTab(LinearLayout navigation, String destination, int iconResource) {
+        boolean selected = tabSelected(destination);
         var tab = column();
         tab.setGravity(Gravity.CENTER);
         tab.setMinimumHeight(dp(58));
@@ -1884,12 +2051,14 @@ public final class MainActivity extends GateActivity {
         if (("Inbox".equals(destination) || "Offers".equals(destination))
                 && !archiveReady && !demo && store != null) {
             if (pagedMessages.isEmpty()) loadInboxPage(true);
-        } else if (!"Home".equals(destination) && !"Today".equals(destination) && !"Settings".equals(destination)
+        } else if (!usesPreparedFinancialData(destination) && !"Settings".equals(destination)
                 && !"Appearance".equals(destination) && !"Inbox".equals(destination) && !"Offers".equals(destination)
                 && !archiveReady && !demo && store != null) {
             loadFullInboxAsync(android.os.SystemClock.elapsedRealtime(), summaryReady);
         }
-        render();
+        allowPageReuse = true;
+        try { render(); }
+        finally { allowPageReuse = false; }
         scheduleRecentSms();
     }
 
@@ -2692,18 +2861,8 @@ public final class MainActivity extends GateActivity {
         var activityPrepared = cachedPreparedValue(CACHE_ACTIVITY, null, ActivityScreenBinder.Prepared.class);
         boolean readyActivity = activityPrepared != null;
         var rules = store != null && !demo ? store.payeeRulesForUi(daily) : PayeeRule.fromDaily(daily);
-        ActivityScreenBinder.Prepared prepared;
-        boolean effectiveArchiveReady;
-        if (readyActivity) {
-            prepared = activityPrepared;
-            effectiveArchiveReady = archiveReady || demo;
-        } else if ((archiveReady || demo) && messages.isEmpty()) {
-            prepared = ActivityScreenBinder.prepare(messages, daily, adjustments, rules, cachedSpendingLedger, zone, System.currentTimeMillis());
-            effectiveArchiveReady = true;
-        } else {
-            prepared = null;
-            effectiveArchiveReady = false;
-        }
+        var prepared = activityPrepared;
+        boolean effectiveArchiveReady = prepared != null;
         View view = ActivityScreenBinder.inflateAndBind(
             this, content, theme, month, zone, effectiveArchiveReady, messages, daily, adjustments, rules,
             dailySearch, dailyMethod, dailyFlowFilter, oldestFirst, dailySelecting, dailySelected, prepared,
@@ -3081,7 +3240,7 @@ public final class MainActivity extends GateActivity {
         var prepared = cachedPreparedValue(CACHE_ACCOUNTS, null, AccountsModel.AccountsPrepared.class);
         AccountsScreenBinder.bindAccounts(
             this, content, theme, INK, MUTED, SURFACE, PINE, showBalance, expandedAccounts,
-            smsActionLabel(), archiveReady || demo ? prepared : null, zone, accountsCallbacks()
+            smsActionLabel(), prepared, zone, accountsCallbacks()
         );
     }
 
@@ -3224,7 +3383,7 @@ public final class MainActivity extends GateActivity {
         var prepared = cachedPreparedValue(CACHE_BALANCE_HISTORY, month, AccountsModel.BalanceHistoryPrepared.class);
         AccountsScreenBinder.bindBalanceHistory(
             this, content, theme, INK, MUTED, SURFACE, showBalance, selectedBalanceAccount,
-            archiveReady || demo ? prepared : null, accountsCallbacks()
+            prepared, accountsCallbacks()
         );
     }
 
@@ -5602,6 +5761,10 @@ public final class MainActivity extends GateActivity {
                     });
                 }
                 if (firstIdleRun) {
+                    tasks.add(this::prepareInsightsInBackground);
+                    tasks.add(this::prepareAccountsInBackground);
+                    tasks.add(this::prepareActivityInBackground);
+                    tasks.add(this::preparePlanInBackground);
                     tasks.add(this::refreshContacts);
                     tasks.add(this::offerPhoneImport);
                     tasks.add(this::scheduleRecentSms);
@@ -5972,7 +6135,7 @@ public final class MainActivity extends GateActivity {
                 if (onlyLimits && prevToday != null) {
                     var updatedToday = new TodayScreenBinder.Prepared(prevToday.messages(), daily, prevToday.adjustments(),
                         prevToday.spending(), prevToday.pace(), prevToday.needs(),
-                        prevToday.nextBill(), prevToday.nextBillReady(), prevToday.computedAt());
+                        prevToday.nextBill(), prevToday.nextBillReady(), prevToday.cardBill(), prevToday.computedAt());
                     putPrepared(CACHE_TODAY, null, revNow, scopeEpoch(CACHE_TODAY, null),
                         demo, zone, curDay, updatedToday.computedAt(), updatedToday);
                 } else {

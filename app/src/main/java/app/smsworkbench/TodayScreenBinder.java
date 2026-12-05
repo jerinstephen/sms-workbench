@@ -45,11 +45,11 @@ final class TodayScreenBinder {
 
     record Prepared(List<Ledger.Message> messages, DailyLedger daily, FinanceAdjustments adjustments,
                     SpendingLedger spending, PaydayPlan.PaceSnapshot pace, NeedsYouResolver.PendingItem needs,
-                    DueReminder nextBill, boolean nextBillReady, long computedAt) {
+                    DueReminder nextBill, boolean nextBillReady, CardBill cardBill, long computedAt) {
         Prepared(List<Ledger.Message> messages, DailyLedger daily, FinanceAdjustments adjustments,
                  SpendingLedger spending, PaydayPlan.PaceSnapshot pace, NeedsYouResolver.PendingItem needs,
                  long computedAt) {
-            this(messages, daily, adjustments, spending, pace, needs, null, false, computedAt);
+            this(messages, daily, adjustments, spending, pace, needs, null, false, null, computedAt);
         }
     }
 
@@ -77,7 +77,22 @@ final class TodayScreenBinder {
         var pace = PaydayPlan.pace(daily, spending, today, zone, balances, null);
         var needs = NeedsYouResolver.resolveForApp(rows, daily, spending, pace, today, zone, nowMs);
         var nextBill = pickNextBill(rows, daily, today);
-        return new Prepared(rows, daily, adjustments, spending, pace, needs, nextBill, true, nowMs);
+        return new Prepared(rows, daily, adjustments, spending, pace, needs, nextBill, true,
+            prepareCardBill(rows, daily, adjustments, today, zone), nowMs);
+    }
+
+    record CardBill(String issuer, BigDecimal remaining, LocalDate paymentDue) {}
+
+    private static CardBill prepareCardBill(List<Ledger.Message> rows, DailyLedger daily,
+                                           FinanceAdjustments adjustments, LocalDate today, ZoneId zone) {
+        for (var account : CardAccounts.index(rows, zone, adjustments, daily)) {
+            if (!account.credit() || account.statement() == null || account.statement().amount().signum() <= 0) continue;
+            var bill = CardBillingSummary.from(account, today, zone, false, 19, 8);
+            if (bill.remaining() == null || bill.remaining().signum() <= 0 || bill.paymentDue() == null
+                    || bill.paymentDue().isBefore(today)) continue;
+            return new CardBill(account.id().issuer(), bill.remaining(), bill.paymentDue());
+        }
+        return null;
     }
 
     private static DueReminder pickNextBill(List<Ledger.Message> messages, DailyLedger daily, LocalDate today) {
@@ -111,31 +126,6 @@ final class TodayScreenBinder {
         String footer,
         List<NeedsYouCardView.Action> actions
     ) {}
-
-    static View inflateAndBind(
-            MainActivity activity,
-            LinearLayout container,
-            ThemeTokens theme,
-            boolean archiveReady,
-            boolean summaryReady,
-            boolean demo,
-            boolean showBalance,
-            BankBalances.History selectedHistory,
-            List<Ledger.Message> messages,
-            List<CardAccounts.Account> cardAccounts,
-            DailyLedger daily,
-            FinanceAdjustments adjustments,
-            HomeActionSummary homeActions,
-            HomeSnapshot snapshot,
-            ZoneId zone,
-            Callbacks cb
-    ) {
-        return inflateAndBind(
-            activity, container, theme, archiveReady, summaryReady, demo, showBalance, false,
-            selectedHistory, messages, cardAccounts, daily, adjustments, homeActions, snapshot, zone,
-            prepare(messages, daily, adjustments, zone, System.currentTimeMillis()), cb
-        );
-    }
 
     static View inflateAndBind(
             MainActivity activity,
@@ -473,7 +463,7 @@ final class TodayScreenBinder {
     ) {
         DueReminder bestBill = prepared != null && prepared.nextBillReady()
             ? prepared.nextBill()
-            : pickNextBill(messages, daily, today);
+            : null;
         if (bestBill != null) {
             card.setVisibility(View.VISIBLE);
             boolean reserved = daily != null && daily.on("reserve", bestBill.id());
@@ -496,21 +486,15 @@ final class TodayScreenBinder {
             card.setOnClickListener(v -> cb.openPlan());
             return;
         }
-        // Or upcoming credit card statement bill due
-        if (cardAccounts != null) {
-            for (var acc : cardAccounts) {
-                if (!acc.credit() || acc.statement() == null || acc.statement().amount().signum() <= 0) continue;
-                var bill = CardBillingSummary.from(acc, today, zone, false, 19, 8);
-                if (bill.remaining() == null || bill.remaining().signum() <= 0 || bill.paymentDue() == null) continue;
-                if (bill.paymentDue().isBefore(today)) continue;
-                long days = ChronoUnit.DAYS.between(today, bill.paymentDue());
-                String when = days == 0 ? "today" : days == 1 ? "tomorrow" : "in " + days + " days";
-                card.setVisibility(View.VISIBLE);
-                titleView.setText(acc.id().issuer() + " Card · " + MoneyFormat.whole(bill.remaining()));
-                subtitleView.setText(SHORT_DAY_DATE.format(bill.paymentDue()) + ", " + when);
-                card.setOnClickListener(v -> cb.openPlan());
-                return;
-            }
+        var bill = prepared == null ? null : prepared.cardBill();
+        if (bill != null) {
+            long days = ChronoUnit.DAYS.between(today, bill.paymentDue());
+            String when = days == 0 ? "today" : days == 1 ? "tomorrow" : "in " + days + " days";
+            card.setVisibility(View.VISIBLE);
+            titleView.setText(bill.issuer() + " Card \u00b7 " + MoneyFormat.whole(bill.remaining()));
+            subtitleView.setText(SHORT_DAY_DATE.format(bill.paymentDue()) + ", " + when);
+            card.setOnClickListener(v -> cb.openPlan());
+            return;
         }
         card.setVisibility(View.GONE);
     }

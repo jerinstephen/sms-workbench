@@ -52,3 +52,7 @@ python checks/generate_30k_sms.py --out checks/out/sms_30k.xml --count 30000
 # Android debug APKs (all 3 flavors)
 .\gradlew.bat :app:assembleSideloadDebug :app:assemblePlayDebug :app:assemblePlayManualDebug
 ```
+
+## Prepared Navigation Foundation
+
+PreparedCache.clearEpoch rejects in-flight work that crosses a PIN clear. MainActivity keeps a separate eight-entry bound-view LRU keyed by destination and validates prepared identity plus immutable UI state before reuse. Both caches clear on lock; no bound model is stored on disk. Financial tabs can prepare from WorkbenchStore.readFinanceState or saved summary data without asking navigate to hydrate the full source inbox. Legacy delayed archive maintenance remains. No schema or backup format changes in this step. See docs/credit-card-programme.md for measured results and remaining gates.

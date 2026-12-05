@@ -117,3 +117,5 @@ flowchart LR
 ## Isolated Credit Card Programme
 
 See docs/credit-card-programme.md for baseline ownership and phase status. MainActivity.buildShell owns shell lifetime; showPage binds destination content and retains scroll by page/month. The original worktree is not changed.
+
+The credit-card programme foundation draws tabs in 3-44 ms in the recorded 30k fixture, but its 16 ms UI-dispatch gate remains open. See docs/credit-card-programme.md and docs/benchmarks/credit-card-phase0-*.json; card/goal/leak/teaching phases are not implemented yet.

@@ -16,6 +16,7 @@ public final class MainThreadSafetyCheck {
         testConcurrentReadersDuringWritesNeverFail();
         testPreparedCacheBoundsThreadSafetyAndClear();
         testInsightsPrepareFromAggregatesMatchesFull();
+        testRenderPreparationBoundaries();
         System.out.println("MainThreadSafetyCheck: ALL PASSED");
     }
 
@@ -197,7 +198,9 @@ public final class MainThreadSafetyCheck {
 
         // clearAll clears live instances (used when PIN lock engages or backgrounding with PIN on).
         assert cache.size() > 0;
+        long beforeClear = PreparedCache.clearEpoch();
         PreparedCache.clearAll();
+        assert PreparedCache.clearEpoch() > beforeClear : "Clear rejects pre-lock preparation results";
         assert cache.size() == 0 : "PreparedCache.clearAll() must empty all registered caches";
     }
 
@@ -208,7 +211,10 @@ public final class MainThreadSafetyCheck {
         var msgs = List.of(
             new Ledger.Message("HDFCBK", "INR 450.00 debited via UPI to SWIGGY", nov.atDay(1).atTime(10, 0).atZone(ist).toInstant().toEpochMilli(), 1, false),
             new Ledger.Message("HDFCBK", "INR 1200.00 spent on card at AMAZON", dec.atDay(3).atTime(19, 30).atZone(ist).toInstant().toEpochMilli(), 1, false),
-            new Ledger.Message("HDFCBK", "INR 300.00 debited via UPI to ZOMATO", dec.atDay(4).atTime(20, 15).atZone(ist).toInstant().toEpochMilli(), 1, false)
+            new Ledger.Message("SBIBNK", "INR 300.00 debited via UPI to ZOMATO", dec.atDay(4).atTime(20, 15).atZone(ist).toInstant().toEpochMilli(), 1, false),
+            new Ledger.Message("ICICIB", "INR 250.00 debited via UPI to Fictional Cafe", dec.atDay(4).atTime(10, 15).atZone(ist).toInstant().toEpochMilli(), 1, false),
+            new Ledger.Message("AXISBK", "INR 500.00 debited via UPI to Fictional Books", dec.atDay(4).atTime(11, 15).atZone(ist).toInstant().toEpochMilli(), 1, false),
+            new Ledger.Message("KOTAKB", "INR 750.00 debited via UPI to Fictional Market", dec.atDay(4).atTime(12, 15).atZone(ist).toInstant().toEpochMilli(), 1, false)
         );
         var daily = DailyLedger.EMPTY
             .with("category:" + msgs.get(0).fingerprint(), "Dining")
@@ -225,6 +231,9 @@ public final class MainThreadSafetyCheck {
         }
 
         var fullPrep = InsightsModel.prepare(dec, byMonth, ledger, msgs, rows, daily, FinanceAdjustments.EMPTY, Map.of(), 0L, ist, nowMs);
+        assert fullPrep.report().total.compareTo(new java.math.BigDecimal("3000.00")) == 0
+            : "Five-bank golden total must remain 3000.00";
+        assert fullPrep.expenseCount() == 5 : "Five-bank golden count must remain five";
         var fullNov = ledger.categoryTotals(nov, ist);
         var fullDec = ledger.categoryTotals(dec, ist);
         var reportDec = fullPrep.report();
@@ -251,4 +260,48 @@ public final class MainThreadSafetyCheck {
         int removed = cache.removeEntriesIf((k, v) -> dec.equals(k.month()));
         assert removed == 1 && cache.size() == 1 : "removeEntriesIf should drop only matched month";
     }
+    private static void testRenderPreparationBoundaries() throws Exception {
+        var folder = java.nio.file.Path.of("app/src/main/java/app/smsworkbench");
+        String main = new String(java.nio.file.Files.readAllBytes(folder.resolve("MainActivity.java")), java.nio.charset.StandardCharsets.UTF_8);
+        for (String name : List.of("render", "showPage", "buildShell", "bindPageHeader", "todayShellScreen", "planShellScreen",
+                "insightsScreen", "activityScreen", "accountsScreen", "balanceTrend")) {
+            String body = methodBody(main, "private void " + name + "(");
+            assertBindingOnly(body, name);
+        }
+        for (String binder : List.of("TodayScreenBinder", "PlanScreenBinder", "ActivityScreenBinder", "InsightsScreenBinder")) {
+            String source = new String(java.nio.file.Files.readAllBytes(folder.resolve(binder + ".java")), java.nio.charset.StandardCharsets.UTF_8);
+            // Preparation methods precede the first binding overload. Binding and its helpers must not prepare.
+            String binding = source.substring(source.indexOf("    static View inflateAndBind("));
+            assertBindingOnly(binding, binder);
+            assert !binding.contains("setText(\"Loading Plan") && !binding.contains("setText(\"Loading Activity")
+                : binder + " must use layout-matched placeholders";
+            assert !binding.contains(": prepare(") : binder + " must not compute an empty-inbox fallback";
+        }
+        String navigation = methodBody(main, "private void navigate(");
+        assert navigation.contains("!usesPreparedFinancialData(destination)")
+            : "Prepared tabs must not request full inbox hydration";
+    }
+
+    private static void assertBindingOnly(String source, String owner) {
+        for (String heavy : List.of("new SpendingReport(", "SpendingLedger.build(", "DerivedInsights.",
+                "BankBalances.history(", "CardAccounts.index(", "CardAccounts.estimate(",
+                "CardBillingSummary.from(", "ScreenBinder.prepare(")) {
+            assert !source.contains(heavy) : owner + " reaches heavy calculation: " + heavy;
+        }
+    }
+
+    private static String methodBody(String source, String signature) {
+        int start = source.indexOf(signature);
+        if (start < 0) throw new AssertionError("Missing method: " + signature);
+        int open = source.indexOf('{', start);
+        int depth = 1;
+        int end = open + 1;
+        for (; depth > 0 && end < source.length(); end++) {
+            char ch = source.charAt(end);
+            if (ch == '{') depth++;
+            else if (ch == '}') depth--;
+        }
+        return source.substring(open, end);
+    }
+
 }

@@ -50,3 +50,7 @@ Exact layout tokens derived from the Home, Loading, Settings, and Widget mockups
 ## Navigation Shell
 
 Use one shell per active theme. Swap the header actions and page content while retaining each tab/month scroll position. Clear navigation memory when PIN engages. Theme changes apply to Today immediately.
+
+Prepared Plan and Activity use static placeholder blocks matching the eventual card/row footprints. Cached navigation retains content and headers only while the prepared model, theme, month, filter/selection state and Show Balances state match. No financial calculation runs as a binder fallback. Header and page caches clear on PIN engagement.
+
+Build detached tab content and headers at idle after their models are prepared. Preserve a fresh financial-index model when the full archive hydrates at the same revision; navigation should reuse the warmed view.

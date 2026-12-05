@@ -34,6 +34,10 @@ final class PreparedCache<K, V> {
         }
     }
 
+    private static final java.util.concurrent.atomic.AtomicLong CLEAR_EPOCH = new java.util.concurrent.atomic.AtomicLong();
+
+    static long clearEpoch() { return CLEAR_EPOCH.get(); }
+
     private static final Object DEFAULT_GROUP = new Object();
     private static final List<WeakReference<PreparedCache<?, ?>>> INSTANCES = new ArrayList<>();
 
@@ -65,6 +69,7 @@ final class PreparedCache<K, V> {
     }
 
     static void clearAll() {
+        CLEAR_EPOCH.incrementAndGet();
         List<PreparedCache<?, ?>> live = new ArrayList<>();
         synchronized (INSTANCES) {
             var it = INSTANCES.iterator();

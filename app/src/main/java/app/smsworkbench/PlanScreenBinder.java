@@ -141,25 +141,6 @@ final class PlanScreenBinder {
             FinanceAdjustments adjustments,
             Map<String, PayeeRule> rules,
             List<BankBalances.History> balances,
-            Callbacks cb
-    ) {
-        return inflateAndBind(
-            activity, container, theme, month, zone, archiveReady, messages, daily, adjustments, rules, balances, null, cb
-        );
-    }
-
-    static View inflateAndBind(
-            MainActivity activity,
-            LinearLayout container,
-            ThemeTokens theme,
-            YearMonth month,
-            ZoneId zone,
-            boolean archiveReady,
-            List<Ledger.Message> messages,
-            DailyLedger daily,
-            FinanceAdjustments adjustments,
-            Map<String, PayeeRule> rules,
-            List<BankBalances.History> balances,
             Prepared prepared,
             Callbacks cb
     ) {
@@ -202,7 +183,7 @@ final class PlanScreenBinder {
         addReminderBtn.setTextColor(theme.accent());
         divider.setBackgroundColor(theme.divider());
 
-        if (!archiveReady && prepared == null) {
+        if (prepared == null || !month.equals(prepared.month())) {
             unsetBox.setVisibility(View.GONE);
             activeBox.setVisibility(View.GONE);
             limitsCard.setVisibility(View.GONE);
@@ -211,19 +192,17 @@ final class PlanScreenBinder {
             toolsScroll.setVisibility(View.GONE);
             var loadingCard = new WorkbenchCardView(activity);
             loadingCard.setVariant(WorkbenchCardView.VARIANT_SURFACE, theme);
-            var tv = new TextView(activity);
-            tv.setText("Loading Plan…");
-            tv.setTextColor(theme.muted());
-            loadingCard.addView(tv);
+            loadingCard.setContentDescription("Loading plan");
+            activity.placeholderBlock(loadingCard, 130, 14, 10);
+            activity.placeholderBlock(loadingCard, 190, 28, 10);
+            activity.placeholderBlock(loadingCard, 230, 12, 10);
+            activity.placeholderBlock(loadingCard, 210, 12, 4);
             billsContainer.addView(loadingCard);
             return root;
         }
 
-        long nowMs = System.currentTimeMillis();
         LocalDate today = LocalDate.now(zone);
-        Prepared active = prepared != null
-            ? prepared
-            : prepare(messages, daily, adjustments, rules, balances, month, zone, nowMs);
+        Prepared active = prepared;
         var snap = active.pace();
 
         if (!snap.hasPayday()) {
@@ -340,7 +319,7 @@ final class PlanScreenBinder {
                     else cb.openSetPace();
                 });
             }
-            if (!messages.isEmpty()) {
+            if (!active.spending().allRows().isEmpty()) {
                 var calBtn = new Button(activity);
                 calBtn.setText("View Full Reminder Calendar");
                 calBtn.setAllCaps(false);
