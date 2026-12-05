@@ -130,6 +130,8 @@ The server listens on `127.0.0.1:8080`. Use a trusted HTTPS reverse proxy with c
 
 ## Navigation and appearance
 
+Tabs with previously loaded data keep it visible while Workbench refreshes it in the background. A tab or month can still show a loading state the first time it opens after starting the app. Activity shows the first 25 payments. Use **Show More Payments** to load the next group. [30,000-SMS navigation test](docs/startup-benchmark.md#tab-navigation-with-30000-sms)
+
 - **Home** brings together the latest known balance, income and expenses, spending categories, and shortcuts to Trips, Payments, and Reports.
 - **Activity** groups Daily, SMS, and Offers. Use search, payment filters, and sort in the Daily view.
 - **Analytics** contains cash flow, spending categories, budgets, and reports. **Accounts** shows recognized bank accounts and their SMS-reported balance history.
