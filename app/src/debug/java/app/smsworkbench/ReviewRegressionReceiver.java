@@ -95,6 +95,12 @@ public final class ReviewRegressionReceiver extends BroadcastReceiver {
                     var db = WorkbenchDatabase.open(context);
                     check(db.parts().exists("sync/provider-id"), "Durable provider checkpoint exists");
                     check(!context.getSharedPreferences("phone_sms", 0).contains("last_provider_id"), "Legacy checkpoint absent after sync");
+                    if (intent.getBooleanExtra("verify_provider", false)) {
+                        var imported = new HashSet<String>();
+                        for (var message : store.read().inbox().messages()) imported.add(message.fingerprint());
+                        for (var message : PhoneInbox.read(context.getContentResolver()))
+                            check(imported.contains(message.fingerprint()), "Seeded provider message persisted");
+                    }
                     long checkpoint = new java.io.DataInputStream(new java.io.ByteArrayInputStream(db.get("sync/provider-id"))).readLong();
                     android.util.Log.i("SmsWorkbenchReview", "PASS incremental SMS sync checkpoint=" + checkpoint + " before=" + before + " after=" + after);
                     return;

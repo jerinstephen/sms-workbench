@@ -40,6 +40,7 @@ android {
         test.java.srcDir '../checks'
         test.java.exclude 'out/**'
         androidTest.assets.srcDir 'schemas'
+        androidTest.assets.srcDir rootProject.file('checks/fixtures')
         androidTest.assets.srcDir layout.buildDirectory.dir('generated/synthetic-inbox').get().asFile
     }
     testOptions {

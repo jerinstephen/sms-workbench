@@ -58,7 +58,7 @@ def main():
     wait_for("PASS SmsSyncJob completed sync", 180)
     adb("logcat", "-c")
     adb("shell", "am", "broadcast", "--include-stopped-packages", "-n", pkg + "/app.smsworkbench.ReviewRegressionReceiver",
-        "--ez", "sync", "true", "--ez", "expect_unchanged", "true")
+        "--ez", "sync", "true", "--ez", "expect_unchanged", "true", "--ez", "verify_provider", "true")
     wait_for("PASS incremental SMS sync checkpoint=")
     broadcast("ReviewRegressionReceiver", "migrate_checkpoint")
     wait_for("PASS idempotent legacy checkpoint migration with no new SMS")
