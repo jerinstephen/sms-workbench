@@ -1,8 +1,24 @@
-## 0.28.0 release candidate
+# SMS Workbench
+
+Current source: **0.29.36**, version code **102**. Android Views/XML, Java 17, Gradle wrapper 9.6.0 and AGP 9.5.3; compile SDK 36, minimum API 26.
+
+| Edition | Application ID | SMS / Contacts / Location Permissions | Target API |
+| --- | --- | --- | --- |
+| Sideload | `app.smsworkbench.reports` | READ_SMS, RECEIVE_SMS, optional READ_CONTACTS and opt-in approximate/background expense location | 35 |
+| Play Bank SMS | `app.smsworkbench.reports.play` (configurable at build time) | READ_SMS and RECEIVE_SMS; finance-only import and notifications | 36 |
+| Play Manual | Same Play package | No SMS, contacts or location access; manual/XML/backup workflows | 36 |
+
+All editions retain Internet, notification and boot/background scheduling permissions contributed by the app and its dependencies. See the generated merged manifests and `checks/check_play_manifests.py` for the tested surface. Optional permission access still requires consent.
+
+**Balance After Commitments** uses the installed `MonthlyOutlookWidget` provider. Its **Deductions** destination explains remaining commitments and guards against double deduction of already posted payments. Enabling or removing the PIN requests a privacy refresh for every placed widget.
+
+See [Security Notes](docs/security-notes.md), [Storage Notes](docs/storage-notes.md), [Background Work](docs/background-work.md), and the [Widget Consolidation Roadmap](docs/widget-consolidation.md).
+
+## Notification Preview
  
 ## Run and preview the notification designs
 
-Open this project in Android Studio with JDK 17, Android SDK 36 and Gradle 8.11.1. Select the sideloadDebug variant and run on an Android 8+ device or emulator. From a terminal with those tools installed, run `gradle :app:installSideloadDebug`.
+Open this project in Android Studio with JDK 17, Android SDK 36 and Gradle 9.6.0. Select the sideloadDebug variant and run on an Android 8+ device or emulator. From a terminal with those tools installed, run `./gradlew :app:installSideloadDebug`.
 
 In Settings enable financial alerts and OTP alerts. Grant the requested SMS and notification permissions. Connect SMS import to enable transaction detail and category editing. Use the OTP test in Settings or send these fictional SMS to an emulator with Extended Controls → Phone:
 
@@ -26,28 +42,18 @@ Sideload includes Spending review as a preview and provides optional **Buy me a 
 
 The default Play builds keep checkout unavailable. Set the real Play application ID, enable Android Publisher API access for the verification service, configure its application-default credentials and PLAY_PACKAGE, and serve the WSGI application server.play_entitlement:verify behind HTTPS. Install google-auth, requests and a WSGI server in the service environment. Provide its URL with -PproVerifierUrl=https://your-host/verify. The verifier receives only the purchase token. Configure workbench_pro, auto-renewing base plan india-monthly at ₹50/month in India, and first-month as an eligible one-month free trial in Play Console. The app displays the Play offer price before launching checkout. Use Settings → Workbench Pro to restore or manage a subscription. Entitlements cache for at most 24 hours and are capped at verified expiry. Use license testers to verify checkout, pending payment, cancellation, renewal, expiry, and reinstall before production.
 
-# SMS Workbench
+## About SMS Workbench
 
 SMS Workbench is an Android app for organizing SMS, tracking spending from Indian bank and UPI alerts, and splitting trip expenses. Inbox search, categorization, charts, and trip calculations run on the phone.
 [Google Play release notes](docs/google-play.md)
 
 ## Downloads
 
-**Earlier signed preview · 0.26.6 (build 54) · Android 8.0+ · 25 November 2026**
-
-| File | Download |
-| --- | --- |
-| Android installer | [SMS-Workbench-0.26.6.apk](https://chatgpt.com/library?file_id=libfile_6017872ef94c8191ae4fd15b08cae745&account_id=personal) |
-| Matching release source | [SMS-Workbench-0.26.6-Source.zip](https://chatgpt.com/library?file_id=libfile_03ec7321f44c8191a57c06a312ff9a65&account_id=personal) |
-| Previous release security review | [SMS-Workbench-0.24.7-Security-Report.md](https://chatgpt.com/library?file_id=libfile_31a5f3e2783c81918af855e459ae83cb&account_id=personal) |
-
-Open each file in ChatGPT Library and select **Download**. The links follow the files’ Library permissions.
-
-Build the 0.26.6 preview from its matching source archive or the `release/0.26.6` branch.
+[GitHub Releases](https://github.com/jerinstephen/sms-workbench/releases) contains published builds and source tags. Check each release's version/code, exact source SHA, signing status and SHA256SUMS. A current signed installer is named `SMS-Workbench-0.29.36-sideload.apk`. Unsigned candidates remain drafts and are explicitly suffixed UNSIGNED; they are not upgrade installers. Historical 0.26.6/0.28.0 previews are superseded and their former Library download links are removed here.
 
 ## Get started
 
-1. Install the sideload APK. On a developer-managed device, use `adb install -r SMS-Workbench-0.29.4-sideload.apk`.
+1. Install the sideload APK. On a developer-managed device, use `adb install -r SMS-Workbench-0.29.36-sideload.apk`.
 2. In **Inbox**, select **Connect phone SMS** and grant access if your Android device and installer allow it. Workbench imports received and sent SMS into its private archive and can refresh recently received messages.
 3. Explore with **Try sample data** or use **Settings → Backup and restore → Import SMS XML**. The XML importer accepts SMS Backup & Restore-style files with an `smses` root and `sms` entries containing `address`, `body`, `type` (1 for received or 2 for sent), and `date` (epoch milliseconds). Import is limited to 32 MiB and the archive to 100,000 messages. Microsoft SMS Organizer backups are compatible if exported in the supported XML format.
 
@@ -55,7 +61,16 @@ Workbench runs alongside your default SMS app. **New SMS** and **Reply in SMS ap
 
 ## Home-screen widgets
 
-Open **Settings → Add monthly spending widget**, or choose **Monthly spending** under SMS Workbench in your launcher’s widget picker. Turn on **Show amounts on home-screen widget** to display current-month detected spending and identified income from saved data. An enabled Workbench PIN hides the amounts. Tap the monthly widget to open this month’s Analytics.
+The launcher lists 19 widgets under SMS Workbench.
+
+| Use | Launcher labels |
+| --- | --- |
+| Review spending and credit | This Month, Daily Spending, Credit Cards, Label Spending, Category Limit |
+| Track a plan | Daily Pace, Pace Ring, Quick Pace, Payday Countdown, UPI · Safe to Spend, Credit Card · Safe to Spend, Balance After Commitments |
+| Review upcoming expenses and record activity | Coming Up, Needs You, Log Cash, Week Streak |
+| Review purchases on hold | Pause Before You Buy, Waiting List, Saved by Waiting |
+
+Open **Settings → Add monthly spending widget**, or choose **This Month** under SMS Workbench in your launcher’s widget picker. Turn on **Show amounts on home-screen widget** to display current-month detected spending and identified income from saved data. An enabled Workbench PIN hides the amounts. Tap the monthly widget to open this month’s Analytics.
 
 Choose **Add daily spending widget** to pin a separate card for today’s detected credit-card and UPI spending. It follows the date grouping in Transactions. Tap it to open today’s transactions. Both spending widgets share their amount visibility setting. Resize any widget to two columns and four rows for a stacked layout.
 
@@ -129,23 +144,32 @@ Enable **Settings → Privacy → Allow screenshots** to capture or share visibl
 
 - **Settings → Backup and restore** exports and restores passphrase-encrypted `.swb` archives containing messages, category edits, splits, and trips. Use Google Drive through Android’s file picker when available, or upload an exported backup through Drive.
 - Scheduled encrypted backups write to a chosen document-provider folder. Android controls the run time. Workbench verifies the written archive and shows the last successful backup. Keep the passphrase for restore.
-- Workbench stores its inbox and saved server token encrypted on the phone. **Settings → Workbench PIN lock** adds a six-digit app lock. **Settings → About** shows the installed version and build.
+- Workbench stores its inbox in Android app-private Room storage; saved device secrets use Android Keystore protection. **Settings → Workbench PIN lock** adds a six-digit app lock. **Settings → About** shows the installed version and build.
 
 ## Build and checks
 
-Use the matching release source with JDK 17, Gradle 8.11.1, and Android SDK 36. From the source root:
+Use JDK 17, the Gradle **9.6.0** wrapper, AGP **9.5.3**, SDK platform 36 and build-tools 36.0.0. Run from the repository root (`gradlew.bat` on Windows):
 
 ```sh
-gradle :app:assembleDebug
-mkdir -p /tmp/sms-workbench-check
-javac -d /tmp/sms-workbench-check -sourcepath app/src/main/java checks/CoreCheck.java
-java -ea -cp /tmp/sms-workbench-check app.smsworkbench.CoreCheck
-PYTHONPATH=. python3 -m unittest discover -s checks -p check_server.py
+./gradlew test
+python -m unittest discover -s checks -p "check_*.py" -v
+python checks/run_all.py --gradle
+# Original standalone fixtures remain runnable for parity checks:
+python checks/run_all.py
+./gradlew :app:assembleSideloadDebug :app:assembleSideloadRelease :app:bundlePlayRelease :app:bundlePlayManualRelease
+python checks/check_play_manifests.py
+adb install -r app/build/outputs/apk/sideload/debug/app-sideload-debug.apk
+# Real Room migration tests on a connected emulator:
+./gradlew :app:connectedSideloadDebugAndroidTest
+# DESTRUCTIVE TO THE EMULATOR SMS INBOX: only use an isolated synthetic emulator.
+./gradlew :app:connectedSideloadDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.syntheticInbox=true
 ```
+
+JUnit adapters execute all fourteen original golden suites plus PIN throttling and legacy backup compatibility with assertions enabled. The standalone runners use the same fixtures. The opt-in instrumented test stages 30,000 synthetic messages from ignored `app/build/` into the emulator’s SMS provider. Room migration tests cover each starting version 1–9 through version 10. CI tests narrow-screen behavior on API 35 and 36. Release signing requires repository secrets. [Security Notes](docs/security-notes.md)
 
 CSV import supports UTF-8 with the header date,merchant,debit,credit,reference. Dates use YYYY-MM-DD, with a positive INR value in exactly one amount column and a unique reference per row. Review possible matches and amount mismatches before selecting missing records.
 
-### Savings plan and offline forecast (0.29.7)
+### Savings Plan and Offline Forecast
 
 Open Analytics → More → Budgets. Select the month, choose **Create savings plan**, and enter take-home income and a savings target. The difference is the spending limit. The balance uses all detected personal spending, including categories without individual budgets.
 
