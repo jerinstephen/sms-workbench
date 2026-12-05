@@ -45,6 +45,10 @@ record HomeSnapshot(String accountLabel, String balanceText, boolean estimated,
             .apply();
     }
 
+    static void clear(Context context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply();
+    }
+
     String formattedTime(ZoneId zone) {
         return Instant.ofEpochMilli(updatedAt).atZone(zone).format(TIME).toLowerCase(Locale.ENGLISH);
     }

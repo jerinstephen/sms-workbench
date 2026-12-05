@@ -57,7 +57,12 @@ abstract class GateActivity extends Activity {
     private static boolean unlocked;
     private static int visible;
     private static final Handler clock = new Handler(Looper.getMainLooper());
-    private static final Runnable lock = () -> { if (visible == 0) unlocked = false; };
+    private static final Runnable lock = () -> {
+        if (visible == 0) {
+            unlocked = false;
+            PreparedCache.clearAll();
+        }
+    };
     private PinUnlockView gate;
     private boolean resumed;
     private final java.util.ArrayDeque<Runnable> afterUnlock = new java.util.ArrayDeque<>();
@@ -102,9 +107,19 @@ abstract class GateActivity extends Activity {
 
     @Override protected void onStop() {
         visible = Math.max(0, visible - 1);
-        if (visible == 0) clock.postDelayed(lock, 400);
+        if (visible == 0) {
+            if (enabled()) {
+                PreparedCache.clearAll();
+                onLockCleared();
+            }
+            clock.postDelayed(lock, 400);
+        }
         super.onStop();
     }
+
+    protected void onLockCleared() {}
+
+    protected void onPinUnlocked() {}
 
     @Override protected void onResume() {
         super.onResume();
@@ -144,6 +159,8 @@ abstract class GateActivity extends Activity {
 
     private void protect() {
         if (!enabled() || unlocked || isFinishing()) return;
+        PreparedCache.clearAll();
+        onLockCleared();
         var content = findViewById(android.R.id.content);
         content.setVisibility(View.INVISIBLE);
         if (gate != null && gate.isShowing()) return;
@@ -169,6 +186,7 @@ abstract class GateActivity extends Activity {
                     unlocked = true;
                     screen.dismiss();
                     content.setVisibility(View.VISIBLE);
+                    onPinUnlocked();
                     while (!afterUnlock.isEmpty()) afterUnlock.removeFirst().run();
                 } else screen.rejected(PinSecurity.message(result), true);
             });
@@ -231,6 +249,7 @@ abstract class GateActivity extends Activity {
                     runOnUiThread(() -> {
                         if (isDestroyed() || isFinishing()) return;
                         unlocked = true;
+                        HomeSnapshot.clear(this);
                         getSystemService(NotificationManager.class).cancelAll();
                         WidgetUpdater.updateAll(this);
                         dialog.dismiss();

@@ -74,9 +74,12 @@ class MainThreadSafetyCheck(unittest.TestCase):
         self.assertIn("tabWorker", main)
         self.assertIn("maintenanceWorker", main)
         self.assertIn("renderedThemeHash", main)
-        self.assertIn("planCache", main)
-        self.assertIn("insightsCache", main)
+        self.assertIn("PreparedCache", main)
         self.assertIn("idleArchiveMaintenanceScheduled", main)
+
+        gate = read("app/src/main/java/app/smsworkbench/GateActivity.java")
+        self.assertIn("PreparedCache.clearAll()", gate)
+        self.assertIn("onLockCleared()", gate)
 
         needs_block = main.split("private boolean hasUnresolvedNeedsYou()", 1)[1].split("private void todayShellScreen()", 1)[0]
         self.assertIn("AlertHistory.hasUnreadCached(", needs_block)
