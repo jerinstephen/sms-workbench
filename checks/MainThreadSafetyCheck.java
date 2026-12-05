@@ -1,5 +1,7 @@
 package app.smsworkbench;
 
+import java.time.YearMonth;
+import java.time.ZoneId;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -12,6 +14,7 @@ public final class MainThreadSafetyCheck {
     public static void main(String[] args) throws Exception {
         testColdFallbackAndCopyIsolation();
         testConcurrentReadersDuringWritesNeverFail();
+        testPreparedCacheBoundsThreadSafetyAndClear();
         System.out.println("MainThreadSafetyCheck: ALL PASSED");
     }
 
@@ -128,5 +131,72 @@ public final class MainThreadSafetyCheck {
         assert finalMap != null && finalMap.size() == 2
             && finalMap.containsKey("final-a") && finalMap.containsKey("final-b")
             : "Final snapshot state mismatched after concurrent workload";
+    }
+
+    private static void testPreparedCacheBoundsThreadSafetyAndClear() throws Exception {
+        var cache = new PreparedCache<PreparedCache.Key, String>(3);
+        ZoneId ist = ZoneId.of("Asia/Kolkata");
+        ZoneId utc = ZoneId.of("UTC");
+        YearMonth jan = YearMonth.of(2026, 1);
+        YearMonth feb = YearMonth.of(2026, 2);
+        YearMonth mar = YearMonth.of(2026, 3);
+        YearMonth apr = YearMonth.of(2026, 4);
+
+        // Same screen/demo/zone bounds to 3 months; accessing jan keeps it hot.
+        cache.put(new PreparedCache.Key("Insights", jan, false, 1L, ist), "jan");
+        cache.put(new PreparedCache.Key("Insights", feb, false, 1L, ist), "feb");
+        cache.put(new PreparedCache.Key("Insights", mar, false, 1L, ist), "mar");
+        assert "jan".equals(cache.get(new PreparedCache.Key("Insights", jan, false, 1L, ist)));
+        cache.put(new PreparedCache.Key("Insights", apr, false, 1L, ist), "apr");
+        assert cache.get(new PreparedCache.Key("Insights", feb, false, 1L, ist)) == null : "LRU month should evict";
+        assert "jan".equals(cache.get(new PreparedCache.Key("Insights", jan, false, 1L, ist)));
+
+        // Revision update replaces same scope; zone/demo isolate entries; other screen unaffected.
+        cache.put(new PreparedCache.Key("Insights", apr, false, 2L, ist), "apr-v2");
+        assert cache.get(new PreparedCache.Key("Insights", apr, false, 1L, ist)) == null;
+        assert "apr-v2".equals(cache.get(new PreparedCache.Key("Insights", apr, false, 2L, ist)));
+        cache.put(new PreparedCache.Key("Insights", apr, true, 2L, ist), "apr-demo");
+        cache.put(new PreparedCache.Key("Insights", apr, false, 2L, utc), "apr-utc");
+        cache.put(new PreparedCache.Key("Plan", jan, false, 1L, ist), "plan-jan");
+        assert "apr-demo".equals(cache.get(new PreparedCache.Key("Insights", apr, true, 2L, ist)));
+        assert "apr-utc".equals(cache.get(new PreparedCache.Key("Insights", apr, false, 2L, utc)));
+        assert "plan-jan".equals(cache.get(new PreparedCache.Key("Plan", jan, false, 1L, ist)));
+
+        // Concurrent readers & writers must never throw ConcurrentModificationException or lose visibility.
+        var barrier = new CountDownLatch(1);
+        var done = new AtomicBoolean(false);
+        var err = new AtomicReference<Throwable>();
+        var threads = new ArrayList<Thread>();
+        for (int i = 0; i < 4; i++) {
+            final int id = i;
+            Thread t = new Thread(() -> {
+                try {
+                    barrier.await();
+                    for (int step = 0; step < 500; step++) {
+                        YearMonth ym = YearMonth.of(2026, (step % 6) + 1);
+                        var key = new PreparedCache.Key("Activity", ym, false, step / 6, ist);
+                        if (id == 0) cache.put(key, "v" + step);
+                        else {
+                            cache.get(key);
+                            cache.latestMatching(k -> "Activity".equals(k.screen()));
+                        }
+                    }
+                } catch (Throwable t1) {
+                    err.compareAndSet(null, t1);
+                } finally {
+                    done.set(true);
+                }
+            });
+            threads.add(t);
+            t.start();
+        }
+        barrier.countDown();
+        for (Thread t : threads) t.join(10_000);
+        if (err.get() != null) throw new AssertionError("PreparedCache concurrent failure", err.get());
+
+        // clearAll clears live instances (used when PIN lock engages or backgrounding with PIN on).
+        assert cache.size() > 0;
+        PreparedCache.clearAll();
+        assert cache.size() == 0 : "PreparedCache.clearAll() must empty all registered caches";
     }
 }

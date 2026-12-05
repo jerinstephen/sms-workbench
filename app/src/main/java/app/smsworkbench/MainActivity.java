@@ -337,23 +337,18 @@ public final class MainActivity extends GateActivity {
             var result = bundle.inbox();
             setInbox(result);
             if (bundle.revision() == WorkbenchStore.revision() && bundle.demoMode() == demo) {
+                long ver = tabDataVersion;
                 if (bundle.today() != null) {
-                    todayPrepared = bundle.today();
-                    todayPreparedRevision = bundle.revision();
-                    todayPreparedDemo = bundle.demoMode();
+                    putPrepared(CACHE_TODAY, null, bundle.revision(), ver, bundle.demoMode(), zone, bundle.today().computedAt(), bundle.today());
                 }
                 if (bundle.plan() != null) {
-                    planCache.put(bundle.targetMonth(),
-                        new TabSnapshot<>(bundle.plan(), bundle.revision(), tabDataVersion, bundle.demoMode()));
+                    putPrepared(CACHE_PLAN, bundle.targetMonth(), bundle.revision(), ver, bundle.demoMode(), zone, bundle.plan().computedAt(), bundle.plan());
                 }
                 if (bundle.activity() != null) {
-                    activityPrepared = bundle.activity();
-                    activityPreparedRevision = bundle.revision();
-                    activityPreparedDemo = bundle.demoMode();
+                    putPrepared(CACHE_ACTIVITY, null, bundle.revision(), ver, bundle.demoMode(), zone, bundle.activity().computedAt(), bundle.activity());
                 }
                 if (bundle.insights() != null) {
-                    insightsCache.put(bundle.targetMonth(),
-                        new TabSnapshot<>(bundle.insights(), bundle.revision(), tabDataVersion, bundle.demoMode()));
+                    putPrepared(CACHE_INSIGHTS, bundle.targetMonth(), bundle.revision(), ver, bundle.demoMode(), zone, bundle.insights().computedAt(), bundle.insights());
                 }
             }
             archiveReady = true;
@@ -732,7 +727,7 @@ public final class MainActivity extends GateActivity {
         if (android.os.Build.VERSION.SDK_INT >= 28) screenTitle.setAccessibilityHeading(true);
         if ("Plan".equals(page)) {
             preparePlanInBackground();
-            var plan = visibleTabData(planCache, month);
+            var plan = cachedPreparedValue(CACHE_PLAN, month, PlanScreenBinder.Prepared.class);
             String planSubtitle = plan != null ? plan.subtitle() : PlanScreenBinder.quickSubtitle(daily, zone);
             text(title, planSubtitle, 14, MUTED, false)
                 .setPadding(0, dp(2), 0, 0);
@@ -863,21 +858,23 @@ public final class MainActivity extends GateActivity {
     }
 
     private boolean hasUnresolvedNeedsYou() {
-        if (todayPrepared != null && todayPrepared.needs() != null) return true;
+        var todayPrep = cachedPreparedValue(CACHE_TODAY, null, TodayScreenBinder.Prepared.class);
+        if (todayPrep != null && todayPrep.needs() != null) return true;
         return AlertHistory.hasUnreadCached(this);
     }
 
     private void todayShellScreen() {
         prepareTodayInBackground();
+        var todayPrep = cachedPreparedValue(CACHE_TODAY, null, TodayScreenBinder.Prepared.class);
         if (importingSms || migratingStorage) importProgressCard();
         var snapshot = GateActivity.pinEnabled(this) ? null : HomeSnapshot.read(this);
         freshnessBanner(snapshot);
         weeklyAllowanceCard();
         View todayView = TodayScreenBinder.inflateAndBind(
-            this, content, theme, todayPrepared != null, summaryReady, demo, showBalance, importingSms,
-            selectedHistory(), todayPrepared == null ? Collections.emptyList() : todayPrepared.messages(), cardAccounts,
-            todayPrepared == null ? daily : todayPrepared.daily(), todayPrepared == null ? adjustments : todayPrepared.adjustments(),
-            homeActions, snapshot, zone, todayPrepared,
+            this, content, theme, todayPrep != null, summaryReady, demo, showBalance, importingSms,
+            selectedHistory(), todayPrep == null ? Collections.emptyList() : todayPrep.messages(), cardAccounts,
+            todayPrep == null ? daily : todayPrep.daily(), todayPrep == null ? adjustments : todayPrep.adjustments(),
+            homeActions, snapshot, zone, todayPrep,
             new TodayScreenBinder.Callbacks() {
                 @Override public void openAccounts() { navigate("Accounts"); }
                 @Override public void openPaydaySetup() { paydayPlan(); }
@@ -924,12 +921,71 @@ public final class MainActivity extends GateActivity {
         SupportReminderBinder.bind(this, content, theme, this::render);
     }
 
+    private static final String CACHE_TODAY = "Today";
+    private static final String CACHE_PLAN = "Plan";
+    private static final String CACHE_INSIGHTS = "Insights";
+    private static final String CACHE_ACTIVITY = "Activity";
+    private static final String CACHE_DEDUCTIONS = "Deductions";
+
+    private record PreparedEntry<T>(T value, long revision, long version, boolean demoMode, ZoneId zone, long computedAt) {
+        boolean isCurrent(long rev, long ver, boolean preview, ZoneId z) {
+            return revision == rev && version == ver && demoMode == preview && Objects.equals(zone, z);
+        }
+    }
+
+    private final PreparedCache<PreparedCache.Key, PreparedEntry<?>> preparedCache = new PreparedCache<>(3);
+    private long tabDataVersion;
+
+    @SuppressWarnings("unchecked")
+    private <T> PreparedEntry<T> cachedEntry(String screen, YearMonth targetMonth, Class<T> type) {
+        long rev = WorkbenchStore.revision();
+        var exactKey = new PreparedCache.Key(screen, targetMonth, demo, rev, zone);
+        PreparedEntry<?> exact = preparedCache.get(exactKey);
+        if (exact != null && type.isInstance(exact.value())
+                && exact.version() == tabDataVersion && exact.demoMode() == demo && Objects.equals(exact.zone(), zone)) {
+            return (PreparedEntry<T>) exact;
+        }
+        PreparedEntry<?> latest = preparedCache.latestMatching(k ->
+            Objects.equals(screen, k.screen()) && Objects.equals(targetMonth, k.month())
+                && k.demo() == demo && Objects.equals(zone, k.zone()));
+        if (latest != null && type.isInstance(latest.value())
+                && latest.demoMode() == demo && Objects.equals(latest.zone(), zone)) {
+            return (PreparedEntry<T>) latest;
+        }
+        return null;
+    }
+
+    private <T> T cachedPreparedValue(String screen, YearMonth targetMonth, Class<T> type) {
+        PreparedEntry<T> entry = cachedEntry(screen, targetMonth, type);
+        return entry == null ? null : entry.value();
+    }
+
+    private <T> void putPrepared(String screen, YearMonth targetMonth, long rev, long ver,
+                                 boolean preview, ZoneId z, long computedAt, T value) {
+        if (value == null) return;
+        preparedCache.put(
+            new PreparedCache.Key(screen, targetMonth, preview, rev, z),
+            new PreparedEntry<>(value, rev, ver, preview, z, computedAt)
+        );
+    }
+
+    private boolean isFreshTabData(long computedAt, long now) {
+        return now - computedAt < 60_000
+            && Instant.ofEpochMilli(computedAt).atZone(zone).toLocalDate().equals(LocalDate.now(zone));
+    }
+
+    @Override protected void onLockCleared() {
+        renderedDestination = null;
+        if (content != null) content.removeAllViews();
+    }
+
+    @Override protected void onPinUnlocked() {
+        if (root != null && !isDestroyed()) render();
+    }
+
     private WorkbenchStore.WeeklyAllowanceState weeklyAllowanceState;
-    private TodayScreenBinder.Prepared todayPrepared;
-    private long todayPreparedRevision = -1;
     private boolean preparingToday;
     private long todayPrepareFailedAt;
-    private boolean todayPreparedDemo;
 
     private List<Ledger.Message> financialInput(List<Ledger.Message> fallback) {
         return !financialMessagesCache.isEmpty() || fallback.isEmpty() ? financialMessagesCache : fallback;
@@ -938,10 +994,10 @@ public final class MainActivity extends GateActivity {
     private void prepareTodayInBackground() {
         long now = System.currentTimeMillis();
         long revision = WorkbenchStore.revision();
-        if (todayPrepared != null && todayPreparedDemo != demo) todayPrepared = null;
+        long version = tabDataVersion;
         if (preparingToday || (!archiveReady && !summaryReady && !demo) || now - todayPrepareFailedAt < 10_000) return;
-        if (todayPrepared != null && todayPreparedRevision == revision && now - todayPrepared.computedAt() < 60_000
-                && Instant.ofEpochMilli(todayPrepared.computedAt()).atZone(zone).toLocalDate().equals(LocalDate.now(zone))) return;
+        var hit = cachedEntry(CACHE_TODAY, null, TodayScreenBinder.Prepared.class);
+        if (hit != null && hit.isCurrent(revision, version, demo, zone) && isFreshTabData(hit.computedAt(), now)) return;
         var rows = financialInput(messages);
         var journal = daily;
         var adjusted = adjustments;
@@ -971,43 +1027,14 @@ public final class MainActivity extends GateActivity {
                 if (isDestroyed()) return;
                 preparingToday = false;
                 if (out == null) todayPrepareFailedAt = System.currentTimeMillis();
-                else if (revision == WorkbenchStore.revision() && preview == demo) {
-                    todayPrepared = out;
-                    todayPreparedRevision = revision;
-                    todayPreparedDemo = preview;
+                else if (revision == WorkbenchStore.revision() && version == tabDataVersion && preview == demo) {
+                    putPrepared(CACHE_TODAY, null, revision, version, preview, z, out.computedAt(), out);
                 }
                 if ("Today".equals(page) || "Home".equals(page)) render();
             });
         });
     }
 
-    private record TabSnapshot<T>(T data, long revision, long version, boolean demoMode) {
-        boolean isCurrent(long storeRevision, long dataVersion, boolean preview) {
-            return revision == storeRevision && version == dataVersion && demoMode == preview;
-        }
-    }
-
-    private long tabDataVersion;
-
-    private static <T> Map<YearMonth, TabSnapshot<T>> tabMonthCache() {
-        return new LinkedHashMap<>(8, 0.75f, true) {
-            @Override protected boolean removeEldestEntry(Map.Entry<YearMonth, TabSnapshot<T>> eldest) {
-                return size() > 6;
-            }
-        };
-    }
-
-    private <T> T visibleTabData(Map<YearMonth, TabSnapshot<T>> cache, YearMonth targetMonth) {
-        var snapshot = cache.get(targetMonth);
-        return snapshot != null && snapshot.demoMode() == demo ? snapshot.data() : null;
-    }
-
-    private boolean isFreshTabData(long computedAt, long now) {
-        return now - computedAt < 60_000
-            && Instant.ofEpochMilli(computedAt).atZone(zone).toLocalDate().equals(LocalDate.now(zone));
-    }
-
-    private final Map<YearMonth, TabSnapshot<PlanScreenBinder.Prepared>> planCache = tabMonthCache();
     private boolean preparingPlan;
     private long planPrepareFailedAt;
 
@@ -1017,8 +1044,8 @@ public final class MainActivity extends GateActivity {
         YearMonth targetMonth = month;
         long version = tabDataVersion;
         if (preparingPlan || (!archiveReady && !demo) || now - planPrepareFailedAt < 10_000) return;
-        var hit = planCache.get(targetMonth);
-        if (hit != null && hit.isCurrent(revision, version, demo) && isFreshTabData(hit.data().computedAt(), now)) return;
+        var hit = cachedEntry(CACHE_PLAN, targetMonth, PlanScreenBinder.Prepared.class);
+        if (hit != null && hit.isCurrent(revision, version, demo, zone) && isFreshTabData(hit.computedAt(), now)) return;
         var rows = financialInput(messages);
         var journal = daily;
         var adjusted = adjustments;
@@ -1042,14 +1069,13 @@ public final class MainActivity extends GateActivity {
                 preparingPlan = false;
                 if (out == null) planPrepareFailedAt = System.currentTimeMillis();
                 else if (revision == WorkbenchStore.revision() && version == tabDataVersion && preview == demo) {
-                    planCache.put(targetMonth, new TabSnapshot<>(out, revision, version, preview));
+                    putPrepared(CACHE_PLAN, targetMonth, revision, version, preview, z, out.computedAt(), out);
                 }
                 if ("Plan".equals(page)) render();
             });
         });
     }
 
-    private final Map<YearMonth, TabSnapshot<InsightsScreenBinder.Prepared>> insightsCache = tabMonthCache();
     private boolean preparingInsights;
     private long insightsPrepareFailedAt;
 
@@ -1059,8 +1085,8 @@ public final class MainActivity extends GateActivity {
         YearMonth targetMonth = month;
         long version = tabDataVersion;
         if (preparingInsights || (!archiveReady && !demo) || now - insightsPrepareFailedAt < 10_000) return;
-        var hit = insightsCache.get(targetMonth);
-        if (hit != null && hit.isCurrent(revision, version, demo) && isFreshTabData(hit.data().computedAt(), now)) return;
+        var hit = cachedEntry(CACHE_INSIGHTS, targetMonth, InsightsScreenBinder.Prepared.class);
+        if (hit != null && hit.isCurrent(revision, version, demo, zone) && isFreshTabData(hit.computedAt(), now)) return;
         var totalsSnapshot = spendingByMonth;
         var cachedLedger = cachedSpendingLedger;
         var rows = financialInput(messages);
@@ -1085,16 +1111,13 @@ public final class MainActivity extends GateActivity {
                 preparingInsights = false;
                 if (out == null) insightsPrepareFailedAt = System.currentTimeMillis();
                 else if (revision == WorkbenchStore.revision() && version == tabDataVersion && preview == demo) {
-                    insightsCache.put(targetMonth, new TabSnapshot<>(out, revision, version, preview));
+                    putPrepared(CACHE_INSIGHTS, targetMonth, revision, version, preview, z, out.computedAt(), out);
                 }
                 if ("Insights".equals(page) || "Analytics".equals(page) || "Spending".equals(page)) render();
             });
         });
     }
 
-    private ActivityScreenBinder.Prepared activityPrepared;
-    private long activityPreparedRevision = -1;
-    private boolean activityPreparedDemo;
     private boolean preparingActivity;
     private long activityPrepareFailedAt;
 
@@ -1102,12 +1125,9 @@ public final class MainActivity extends GateActivity {
         long now = System.currentTimeMillis();
         long revision = WorkbenchStore.revision();
         long version = tabDataVersion;
-        if (activityPrepared != null && activityPreparedDemo != demo) activityPrepared = null;
         if (preparingActivity || (!archiveReady && !demo) || now - activityPrepareFailedAt < 10_000) return;
-        if (activityPrepared != null && activityPreparedRevision == revision && now - activityPrepared.computedAt() < 60_000
-                && Instant.ofEpochMilli(activityPrepared.computedAt()).atZone(zone).toLocalDate().equals(LocalDate.now(zone))) {
-            return;
-        }
+        var hit = cachedEntry(CACHE_ACTIVITY, null, ActivityScreenBinder.Prepared.class);
+        if (hit != null && hit.isCurrent(revision, version, demo, zone) && isFreshTabData(hit.computedAt(), now)) return;
         var rows = financialInput(messages);
         var journal = daily;
         var adjusted = adjustments;
@@ -1130,18 +1150,13 @@ public final class MainActivity extends GateActivity {
                 preparingActivity = false;
                 if (out == null) activityPrepareFailedAt = System.currentTimeMillis();
                 else if (revision == WorkbenchStore.revision() && version == tabDataVersion && preview == demo) {
-                    activityPrepared = out;
-                    activityPreparedRevision = revision;
-                    activityPreparedDemo = preview;
+                    putPrepared(CACHE_ACTIVITY, null, revision, version, preview, z, out.computedAt(), out);
                 }
                 if ("Activity".equals(page) || "Daily".equals(page) || "Transactions".equals(page)) render();
             });
         });
     }
 
-    private CommitmentModels.CommitmentsSnapshot deductionsPrepared;
-    private long deductionsPreparedRevision = -1;
-    private boolean deductionsPreparedDemo;
     private boolean preparingDeductions;
     private boolean deductionsRefreshing;
     private long deductionsPrepareFailedAt;
@@ -1149,14 +1164,11 @@ public final class MainActivity extends GateActivity {
     private void prepareDeductionsInBackground(boolean forceRefresh) {
         long now = System.currentTimeMillis();
         long revision = WorkbenchStore.revision();
-        if (deductionsPrepared != null && deductionsPreparedDemo != demo) {
-            deductionsPrepared = null;
-        }
+        long version = tabDataVersion;
         if (preparingDeductions) return;
         if (!forceRefresh && now - deductionsPrepareFailedAt < 10_000) return;
-        if (!forceRefresh && deductionsPrepared != null && deductionsPreparedRevision == revision
-                && now - deductionsPrepared.updatedAtMs() < 60_000
-                && Instant.ofEpochMilli(deductionsPrepared.updatedAtMs()).atZone(zone).toLocalDate().equals(LocalDate.now(zone))) {
+        var hit = cachedEntry(CACHE_DEDUCTIONS, null, CommitmentModels.CommitmentsSnapshot.class);
+        if (!forceRefresh && hit != null && hit.isCurrent(revision, version, demo, zone) && isFreshTabData(hit.computedAt(), now)) {
             return;
         }
         var rows = financialInput(messages);
@@ -1201,10 +1213,8 @@ public final class MainActivity extends GateActivity {
                 if (out == null) {
                     deductionsPrepareFailedAt = System.currentTimeMillis();
                     if (forceRefresh) toast("Couldn't Refresh; Keeping Last Saved Data");
-                } else if (revision == WorkbenchStore.revision() && preview == demo) {
-                    deductionsPrepared = out;
-                    deductionsPreparedRevision = revision;
-                    deductionsPreparedDemo = preview;
+                } else if (revision == WorkbenchStore.revision() && version == tabDataVersion && preview == demo) {
+                    putPrepared(CACHE_DEDUCTIONS, null, revision, version, preview, z, out.updatedAtMs(), out);
                     if (forceRefresh) {
                         toast("Updated Balance After Commitments");
                         if (!preview) WidgetUpdater.update(this, WidgetType.PLAN_4X2);
@@ -1348,7 +1358,7 @@ public final class MainActivity extends GateActivity {
 
     private void planShellScreen() {
         preparePlanInBackground();
-        var activePlan = visibleTabData(planCache, month);
+        var activePlan = cachedPreparedValue(CACHE_PLAN, month, PlanScreenBinder.Prepared.class);
         var rules = store != null && !demo ? store.payeeRulesForUi(daily) : PayeeRule.fromDaily(daily);
         PlanScreenBinder.Prepared prepared;
         boolean effectiveArchiveReady;
@@ -1398,6 +1408,7 @@ public final class MainActivity extends GateActivity {
             loadFullInboxAsync(android.os.SystemClock.elapsedRealtime(), summaryReady);
         }
         prepareDeductionsInBackground(false);
+        var deductionsPrepared = cachedPreparedValue(CACHE_DEDUCTIONS, null, CommitmentModels.CommitmentsSnapshot.class);
         View view = DeductionsScreenBinder.buildView(
             this, theme, deductionsPrepared, preparingDeductions || !archiveReady,
             CommitmentsRepository.lastRefreshFailed(), messages, zone,
@@ -1476,7 +1487,7 @@ public final class MainActivity extends GateActivity {
 
     private void insightsScreen() {
         prepareInsightsInBackground();
-        var activeInsights = visibleTabData(insightsCache, month);
+        var activeInsights = cachedPreparedValue(CACHE_INSIGHTS, month, InsightsScreenBinder.Prepared.class);
         InsightsScreenBinder.Prepared prepared;
         boolean effectiveArchiveReady;
         if (activeInsights != null && month.equals(activeInsights.month())) {
@@ -2411,7 +2422,8 @@ public final class MainActivity extends GateActivity {
 
     private void activityScreen() {
         prepareActivityInBackground();
-        boolean readyActivity = activityPrepared != null && activityPreparedDemo == demo;
+        var activityPrepared = cachedPreparedValue(CACHE_ACTIVITY, null, ActivityScreenBinder.Prepared.class);
+        boolean readyActivity = activityPrepared != null;
         var rules = store != null && !demo ? store.payeeRulesForUi(daily) : PayeeRule.fromDaily(daily);
         ActivityScreenBinder.Prepared prepared;
         boolean effectiveArchiveReady;
@@ -5925,10 +5937,7 @@ public final class MainActivity extends GateActivity {
                 archiveReady = true;
                 setInbox(result.inbox());
             } else if (result.summary() != null) {
-                todayPreparedRevision = -1;
                 tabDataVersion++;
-                activityPreparedRevision = -1;
-                deductionsPreparedRevision = -1;
                 applyHomeSummary(result.summary());
             } else {
                 daily = result.journal();
@@ -5937,20 +5946,24 @@ public final class MainActivity extends GateActivity {
                 boolean onlyLimits = changedKeys.stream().allMatch(key -> key.startsWith("plan:weekly:")
                     || key.startsWith("budget:") || previousJournal.get(key).equals(daily.get(key)));
                 tabDataVersion++;
-                if (!onlyLimits) activityPreparedRevision = -1;
-                if (result.commitments() != null) {
-                    deductionsPrepared = result.commitments();
-                    deductionsPreparedRevision = WorkbenchStore.revision();
-                    deductionsPreparedDemo = demo;
-                } else {
-                    deductionsPreparedRevision = -1;
+                if (!onlyLimits) {
+                    preparedCache.removeIf(k -> CACHE_ACTIVITY.equals(k.screen()));
                 }
-                if (onlyLimits && todayPrepared != null) {
-                    todayPrepared = new TodayScreenBinder.Prepared(todayPrepared.messages(), daily, todayPrepared.adjustments(),
-                        todayPrepared.spending(), todayPrepared.pace(), todayPrepared.needs(),
-                        todayPrepared.nextBill(), todayPrepared.nextBillReady(), todayPrepared.computedAt());
-                    todayPreparedRevision = WorkbenchStore.revision();
-                } else todayPreparedRevision = -1;
+                long revNow = WorkbenchStore.revision();
+                if (result.commitments() != null) {
+                    putPrepared(CACHE_DEDUCTIONS, null, revNow, tabDataVersion, demo, zone, result.commitments().updatedAtMs(), result.commitments());
+                } else {
+                    preparedCache.removeIf(k -> CACHE_DEDUCTIONS.equals(k.screen()));
+                }
+                var prevToday = cachedPreparedValue(CACHE_TODAY, null, TodayScreenBinder.Prepared.class);
+                if (onlyLimits && prevToday != null) {
+                    var updatedToday = new TodayScreenBinder.Prepared(prevToday.messages(), daily, prevToday.adjustments(),
+                        prevToday.spending(), prevToday.pace(), prevToday.needs(),
+                        prevToday.nextBill(), prevToday.nextBillReady(), prevToday.computedAt());
+                    putPrepared(CACHE_TODAY, null, revNow, tabDataVersion, demo, zone, updatedToday.computedAt(), updatedToday);
+                } else {
+                    preparedCache.removeIf(k -> CACHE_TODAY.equals(k.screen()));
+                }
             }
             done.run();
             if (deferRender) {
@@ -6059,15 +6072,9 @@ public final class MainActivity extends GateActivity {
     }
 
     private void setInbox(InboxData data) {
-        todayPreparedRevision = -1;
         tabDataVersion++;
-        activityPreparedRevision = -1;
-        deductionsPreparedRevision = -1;
         if (data.items.isEmpty() || demo) {
-            todayPrepared = null;
-            activityPrepared = null;
-            planCache.clear();
-            insightsCache.clear();
+            preparedCache.clear();
         }
         appliedInboxRevision = WorkbenchStore.inboxRevision();
         messages = data.items;
