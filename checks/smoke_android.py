@@ -5,8 +5,14 @@ def adb(*args):
     return subprocess.check_output(["adb", *args], text=True)
 
 def tree():
-    adb("shell","uiautomator","dump","/sdcard/workbench-ui.xml")
-    return ET.fromstring(adb("exec-out","cat","/sdcard/workbench-ui.xml"))
+    for attempt in range(3):
+        try:
+            adb("shell","uiautomator","dump","/sdcard/workbench-ui.xml")
+            return ET.fromstring(adb("exec-out","cat","/sdcard/workbench-ui.xml"))
+        except (subprocess.CalledProcessError, ET.ParseError):
+            if attempt == 2:
+                raise
+            time.sleep(1)
 
 def wait_for(label):
     for _ in range(15):
@@ -23,6 +29,18 @@ def wait_for(label):
     print(ET.tostring(view, encoding="unicode")[:12000],flush=True)
     raise AssertionError("Screen did not display " + label)
 
+def scroll_to(label):
+    for _ in range(20):
+        view = tree()
+        if any(n.get("text") == label for n in view.iter("node")):
+            return view
+        scroller = next(n for n in view.iter("node") if n.get("scrollable") == "true")
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", scroller.get("bounds")))
+        x = str((x1 + x2) // 2)
+        height = y2 - y1
+        adb("shell", "input", "swipe", x, str(y2 - height // 8), x, str(y1 + height // 8), "450")
+    return wait_for(label)
+
 adb("shell","wm","size","640x1280")
 adb("shell","wm","density","320")
 adb("shell","settings","put","system","font_scale","1.50")
@@ -30,27 +48,39 @@ pkg = "app.smsworkbench.reports"
 adb("shell","input","keyevent","KEYCODE_WAKEUP")
 adb("shell","wm","dismiss-keyguard")
 time.sleep(3)
-for dest in ("Analytics","Accounts","Trips"):
-    adb("shell","am","start","-W","-n",pkg+"/app.smsworkbench.MainActivity","--es","app.smsworkbench.tab",dest)
-    view=wait_for(dest)
+for dest, heading in (("Analytics", "Insights"), ("Accounts", "Accounts"), ("Trips", "Trips"),
+                      ("Activity", "Activity"), ("Plan", "Plan")):
+    # Independent cold starts avoid a previous screen's guarded save/import blocking Trips.
+    adb("shell","am","start","-S","-W","-n",pkg+"/app.smsworkbench.MainActivity","--es","app.smsworkbench.tab",dest)
+    view=wait_for(heading)
     assert "FATAL EXCEPTION" not in adb("logcat","-d","-b","crash"),dest
     print("Opened",dest,"at 320dp, 150% text")
 
 adb("shell", "am", "force-stop", pkg)
 adb("shell","am","start","-W","-n",pkg+"/app.smsworkbench.MainActivity","--es","app.smsworkbench.tab","Settings")
-support = wait_for("Buy me a coffee")
-assert any(n.get("text")=="Buy me a coffee" and n.get("enabled")=="true" for n in support.iter("node"))
+support = scroll_to("Buy Me a Coffee")
+assert any(n.get("text")=="Buy Me a Coffee" and n.get("enabled")=="true" for n in support.iter("node"))
 print("Optional support is available in Settings with PIN disabled")
-upi = next(n for n in support.iter("node") if n.get("text") == "UPI")
+support = scroll_to("UPI Support")
+upi = next(n for n in support.iter("node") if n.get("text") == "UPI Support")
 x1, y1, x2, y2 = map(int, re.findall(r"\d+", upi.get("bounds")))
 adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
-dialog = wait_for("Support via UPI")
+dialog = wait_for("Support Via UPI")
 assert any("stephen.bj@ybl" in n.get("text", "") for n in dialog.iter("node"))
 
 def open_home():
     adb("shell", "am", "force-stop", pkg)
     adb("shell", "am", "start", "-W", "-n", pkg+"/app.smsworkbench.MainActivity")
-    wait_for("Available balance")
+    wait_for("Today")
+    # Home may show account setup instead of a balance before the first bank alert.
+    for _ in range(15):
+        balance = tree()
+        if any(n.get("text") and (n.get("resource-id") == pkg + ":id/today_balance_text"
+               or n.get("text") == "No Balance SMS Yet · Tap to View Accounts") for n in balance.iter("node")):
+            break
+        time.sleep(1)
+    else:
+        raise AssertionError("Today did not render its balance")
     adb("shell", "input", "swipe", "320", "900", "320", "380", "450")
     return tree()
 
@@ -65,8 +95,8 @@ subprocess.run(
     input='<map><long name="eligible_at" value="1" /></map>', text=True, check=True,
 )
 open_home()
-reminder = wait_for("Maybe later")
-later = next(n for n in reminder.iter("node") if n.get("text") == "Maybe later")
+reminder = scroll_to("Maybe Later")
+later = next(n for n in reminder.iter("node") if n.get("text") == "Maybe Later")
 x1, y1, x2, y2 = map(int, re.findall(r"\d+", later.get("bounds")))
 adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
 assert not has_support_card(tree()), "Dismissing should hide the support card"

@@ -852,6 +852,7 @@ public final class MainActivity extends GateActivity {
             }
         );
         content.addView(todayView);
+        SupportReminderBinder.bind(this, content, theme, this::render);
     }
 
     private WorkbenchStore.WeeklyAllowanceState weeklyAllowanceState;

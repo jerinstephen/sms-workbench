@@ -333,4 +333,9 @@
     <string name="ui_title_weekly_budget_pledge_ed271b" formatted="false">"Weekly Budget Pledge"</string>
     <string name="payday_upi_safe_to_spend">UPI · Safe to Spend</string>
     <string name="payday_card_safe_to_spend">Credit Card · Safe to Spend</string>
+    <string name="support_reminder_title">Support SMS Workbench</string>
+    <string name="support_reminder_detail">Optional support helps fund independent development. You can turn these reminders off in Settings.</string>
+    <string name="support_reminder_coffee">Buy Me a Coffee</string>
+    <string name="support_reminder_later">Maybe Later</string>
+    <string name="support_reminder_save_failed">Could not save the reminder choice. Please try again.</string>
 </resources>
