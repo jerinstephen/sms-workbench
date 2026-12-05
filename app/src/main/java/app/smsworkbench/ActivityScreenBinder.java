@@ -31,6 +31,7 @@ final class ActivityScreenBinder {
         void resolveTransferPair(TransferDetector.Suggestion hold);
         void openPayment(Ledger.Message message, BigDecimal displayedAmount);
         void openConnectSms();
+        void showMorePayments();
         void openSearchAll();
         void openOriginalMessages();
     }
@@ -39,7 +40,21 @@ final class ActivityScreenBinder {
     private static final DateTimeFormatter DAY_HEADER = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH);
     private static final DateTimeFormatter TIME_HM = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH);
 
-    record Prepared(SpendingLedger spending, ReviewBatch reviewBatch, Set<YearMonth> recordedMonths, long computedAt) {}
+    private record DayRows(
+        List<SpendingLedger.ResolvedRow> spends,
+        List<SpendingLedger.ResolvedRow> others,
+        List<TransferDetector.Suggestion> holds,
+        BigDecimal spent
+    ) {
+        static final DayRows EMPTY = new DayRows(List.of(), List.of(), List.of(), BigDecimal.ZERO);
+    }
+
+    private record MonthRows(Map<LocalDate, DayRows> days, BigDecimal spent, int paymentCount) {
+        static final MonthRows EMPTY = new MonthRows(Map.of(), BigDecimal.ZERO, 0);
+    }
+
+    record Prepared(Map<YearMonth, MonthRows> months, ReviewBatch reviewBatch, long computedAt) {}
+
 
     private ActivityScreenBinder() {}
 
@@ -70,11 +85,57 @@ final class ActivityScreenBinder {
             ? prebuiltSpending
             : SpendingLedger.build(financial, daily, adjustments, effectiveRules, null, null, true, zone, nowMs);
         var batch = new ReviewBatch(financial, daily, adjustments);
-        var recordedMonths = new HashSet<YearMonth>();
-        for (var row : spending.allRows()) {
-            recordedMonths.add(YearMonth.from(Instant.ofEpochMilli(row.message().date).atZone(zone)));
+        var holds = new HashMap<LocalDate, List<TransferDetector.Suggestion>>();
+        var heldDebits = new HashSet<String>();
+        var heldCredits = new HashMap<YearMonth, Set<String>>();
+        for (var hold : spending.activeSuggestions()) {
+            var date = dayOf(hold.debit(), zone);
+            holds.computeIfAbsent(date, key -> new ArrayList<>()).add(hold);
+            heldDebits.add(hold.debit().fingerprint());
+            if (hold.credit() != null) heldCredits.computeIfAbsent(YearMonth.from(date), key -> new HashSet<>())
+                .add(hold.credit().fingerprint());
         }
-        return new Prepared(spending, batch, Set.copyOf(recordedMonths), nowMs);
+
+        var spends = new HashMap<LocalDate, List<SpendingLedger.ResolvedRow>>();
+        var others = new HashMap<LocalDate, List<SpendingLedger.ResolvedRow>>();
+        var dates = new HashMap<YearMonth, Set<LocalDate>>();
+        holds.keySet().forEach(day -> dates.computeIfAbsent(YearMonth.from(day), key -> new HashSet<>()).add(day));
+        for (var row : spending.allRows()) {
+            var message = row.message();
+            var day = dayOf(message, zone);
+            var month = YearMonth.from(day);
+            dates.computeIfAbsent(month, key -> new HashSet<>()).add(day);
+            if (message.transaction() == null || message.transaction().kind == FinanceSms.Kind.BILL
+                    || (adjustments != null && adjustments.duplicates().contains(message.fingerprint()))) continue;
+            if (row.countsAsSpend(nowMs)) {
+                spends.computeIfAbsent(day, key -> new ArrayList<>()).add(row);
+            } else if (!heldDebits.contains(message.fingerprint())
+                    && !heldCredits.getOrDefault(month, Set.of()).contains(message.fingerprint())) {
+                others.computeIfAbsent(day, key -> new ArrayList<>()).add(row);
+            }
+        }
+
+        var months = new HashMap<YearMonth, MonthRows>();
+        for (var entry : dates.entrySet()) {
+            var days = new HashMap<LocalDate, DayRows>();
+            BigDecimal total = BigDecimal.ZERO;
+            int count = 0;
+            for (var day : entry.getValue()) {
+                var daySpends = List.copyOf(spends.getOrDefault(day, List.of()));
+                BigDecimal spent = daySpends.stream()
+                    .map(row -> CategorySplit.rupees(row.effectiveSpendPaise())).reduce(BigDecimal.ZERO, BigDecimal::add);
+                days.put(day, new DayRows(daySpends, List.copyOf(others.getOrDefault(day, List.of())),
+                    List.copyOf(holds.getOrDefault(day, List.of())), spent));
+                total = total.add(spent);
+                count += daySpends.size();
+            }
+            months.put(entry.getKey(), new MonthRows(Map.copyOf(days), total, count));
+        }
+        return new Prepared(Map.copyOf(months), batch, nowMs);
+    }
+
+    private static LocalDate dayOf(Ledger.Message message, ZoneId zone) {
+        return Instant.ofEpochMilli(message.date).atZone(zone).toLocalDate();
     }
 
     static View inflateAndBind(
@@ -98,7 +159,7 @@ final class ActivityScreenBinder {
     ) {
         return inflateAndBind(
             activity, container, theme, month, zone, archiveReady, messages, daily, adjustments, rules,
-            dailySearch, dailyMethod, dailyFlowFilter, oldestFirst, selecting, selectedFingerprints, null, null, cb
+            dailySearch, dailyMethod, dailyFlowFilter, oldestFirst, selecting, selectedFingerprints, null, null, 25, cb
         );
     }
 
@@ -121,6 +182,7 @@ final class ActivityScreenBinder {
             Set<String> selectedFingerprints,
             Prepared prepared,
             LocalDate selectedDay,
+            int rowLimit,
             Callbacks cb
     ) {
         View root = LayoutInflater.from(activity).inflate(R.layout.screen_activity, container, false);
@@ -163,56 +225,17 @@ final class ActivityScreenBinder {
         }
 
         long nowMs = System.currentTimeMillis();
-        long monthStart = month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
-        long monthEnd = month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
         Prepared active = prepared != null ? prepared : prepare(messages, daily, adjustments, rules, zone, nowMs);
-        var spending = active.spending();
+        var monthRows = active.months().getOrDefault(month, MonthRows.EMPTY);
         monthText.setText(month.format(MONTH_LABEL));
-        monthBtn.setOnClickListener(v -> showMonthPicker(activity, month, zone, active.recordedMonths(), cb));
+        monthBtn.setOnClickListener(v -> showMonthPicker(activity, month, zone, active.months().keySet(), cb));
         dateButton.setVisibility(View.VISIBLE);
         dateButton.setText(selectedDay == null ? activity.getString(R.string.activity_choose_date)
             : selectedDay.format(DateTimeFormatter.ofPattern("d MMM yyyy")));
         dateButton.setChipState(selectedDay == null ? WorkbenchChipView.State.NORMAL : WorkbenchChipView.State.ACTIVE, theme);
         dateButton.setOnClickListener(v -> showDatePicker(activity, month, zone, selectedDay, cb));
-
-        BigDecimal monthOut = BigDecimal.ZERO;
-        int monthSpendCount = 0;
-        var spendByDay = new HashMap<LocalDate, BigDecimal>();
-        var spendRowsByDay = new HashMap<LocalDate, List<SpendingLedger.ResolvedRow>>();
-        var otherRowsByDay = new HashMap<LocalDate, List<SpendingLedger.ResolvedRow>>();
-        var holdsByDay = new HashMap<LocalDate, List<TransferDetector.Suggestion>>();
-        var holdCreditFingerprints = new HashSet<String>();
-
-        for (var hold : spending.activeSuggestions()) {
-            var dDate = Instant.ofEpochMilli(hold.debit().date).atZone(zone).toLocalDate();
-            if (YearMonth.from(dDate).equals(month)) {
-                holdsByDay.computeIfAbsent(dDate, k -> new ArrayList<>()).add(hold);
-                if (hold.credit() != null) holdCreditFingerprints.add(hold.credit().fingerprint());
-            }
-        }
-
-        for (var r : spending.allRows()) {
-            var m = r.message();
-            if (m.date < monthStart || m.date >= monthEnd || m.transaction() == null) continue;
-            if (m.transaction().kind == FinanceSms.Kind.BILL) continue;
-            if (adjustments != null && adjustments.duplicates().contains(m.fingerprint())) continue;
-
-            LocalDate day = Instant.ofEpochMilli(m.date).atZone(zone).toLocalDate();
-            if (r.countsAsSpend(nowMs)) {
-                BigDecimal amt = CategorySplit.rupees(r.effectiveSpendPaise());
-                monthOut = monthOut.add(amt);
-                monthSpendCount++;
-                spendByDay.merge(day, amt, BigDecimal::add);
-                spendRowsByDay.computeIfAbsent(day, k -> new ArrayList<>()).add(r);
-            } else if (!holdsByDay.getOrDefault(day, Collections.emptyList()).stream()
-                    .anyMatch(h -> h.debit().fingerprint().equals(m.fingerprint()))
-                    && !holdCreditFingerprints.contains(m.fingerprint())) {
-                otherRowsByDay.computeIfAbsent(day, k -> new ArrayList<>()).add(r);
-            }
-        }
-
-        monthSummary.setText(MoneyFormat.whole(monthOut) + " out · " + monthSpendCount
-            + (monthSpendCount == 1 ? " payment" : " payments"));
+        monthSummary.setText(MoneyFormat.whole(monthRows.spent()) + " out · " + monthRows.paymentCount()
+            + (monthRows.paymentCount() == 1 ? " payment" : " payments"));
 
         // Filter chips: All | Spending | Money In | Transfers
         int chipGap = ThemeAttrs.dp(activity, 8);
@@ -266,22 +289,29 @@ final class ActivityScreenBinder {
         int maxDay = month.equals(YearMonth.from(today)) ? today.getDayOfMonth() : month.lengthOfMonth();
         String query = dailySearch.toLowerCase(Locale.ROOT);
         boolean anyShown = false;
+        int rowsShown = 0;
+        boolean hasMore = false;
 
         int dayCount = selectedDay == null ? maxDay : 1;
-        for (int off = 0; off < dayCount; off++) {
+        for (int off = 0; off < dayCount && !hasMore; off++) {
             int dayNum = selectedDay != null ? selectedDay.getDayOfMonth() : oldestFirst ? off + 1 : maxDay - off;
             LocalDate day = month.atDay(dayNum);
 
-            var daySpends = filterRows(spendRowsByDay.getOrDefault(day, Collections.emptyList()), activity, query, dailyMethod, dailyFlowFilter, true);
-            var dayOthers = filterRows(otherRowsByDay.getOrDefault(day, Collections.emptyList()), activity, query, dailyMethod, dailyFlowFilter, false);
+            var dayRows = monthRows.days().getOrDefault(day, DayRows.EMPTY);
+            var daySpends = filterRows(dayRows.spends(), activity, query, dailyMethod, dailyFlowFilter, true);
+            var dayOthers = filterRows(dayRows.others(), activity, query, dailyMethod, dailyFlowFilter, false);
             var dayHolds = ("All".equals(dailyFlowFilter) || "Transfers".equals(dailyFlowFilter)) && dailySearch.isEmpty() && "All methods".equals(dailyMethod)
-                ? holdsByDay.getOrDefault(day, Collections.emptyList())
+                ? dayRows.holds()
                 : Collections.<TransferDetector.Suggestion>emptyList();
 
             boolean hasContent = !daySpends.isEmpty() || !dayOthers.isEmpty() || !dayHolds.isEmpty();
             boolean showQuietDay = !hasContent && dailySearch.isEmpty() && "All methods".equals(dailyMethod)
-                && "All".equals(dailyFlowFilter) && (!spendRowsByDay.isEmpty() || day.equals(today));
+                && "All".equals(dailyFlowFilter) && (monthRows.paymentCount() > 0 || day.equals(today));
             if (!hasContent && !showQuietDay) continue;
+            if (hasContent && rowsShown == rowLimit) {
+                hasMore = true;
+                break;
+            }
 
             anyShown = true;
             // Day Header Row
@@ -293,7 +323,7 @@ final class ActivityScreenBinder {
             dayLbl.setText(DAY_HEADER.format(day));
             headerRow.addView(dayLbl, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-            BigDecimal spentForDay = spendByDay.getOrDefault(day, BigDecimal.ZERO);
+            BigDecimal spentForDay = dayRows.spent();
             var dayRight = new MoneyTextView(activity);
             if (spentForDay.signum() == 0) {
                 dayRight.setText("✓ No spending");
@@ -308,22 +338,37 @@ final class ActivityScreenBinder {
             headerRow.addView(dayRight);
             daysContainer.addView(headerRow);
 
-            // Amber transfer suggestion cards for this day
             for (var hold : dayHolds) {
+                if (rowsShown == rowLimit) {
+                    hasMore = true;
+                    break;
+                }
                 addTransferCard(activity, daysContainer, hold, zone, theme, cb);
+                rowsShown++;
             }
 
-            // Rows for this day (spends first, then non-spend / credits matching filter)
-            var combined = new ArrayList<SpendingLedger.ResolvedRow>(daySpends.size() + dayOthers.size());
-            combined.addAll(daySpends);
-            combined.addAll(dayOthers);
-            combined.sort((a, b) -> Long.compare(b.message().date, a.message().date));
-
-            if (!combined.isEmpty()) {
-                for (var r : combined) {
-                    addTransactionRow(activity, daysContainer, r, zone, theme, selecting, selectedFingerprints, cb);
+            if (!hasMore) {
+                var combined = new ArrayList<SpendingLedger.ResolvedRow>(daySpends.size() + dayOthers.size());
+                combined.addAll(daySpends);
+                combined.addAll(dayOthers);
+                combined.sort((a, b) -> Long.compare(b.message().date, a.message().date));
+                for (var row : combined) {
+                    if (rowsShown == rowLimit) {
+                        hasMore = true;
+                        break;
+                    }
+                    addTransactionRow(activity, daysContainer, row, zone, theme, selecting, selectedFingerprints, cb);
+                    rowsShown++;
                 }
             }
+        }
+
+        if (hasMore) {
+            var more = new WorkbenchChipView(activity);
+            more.setText(R.string.activity_show_more_payments);
+            more.setChipState(WorkbenchChipView.State.NORMAL, theme);
+            more.setOnClickListener(v -> cb.showMorePayments());
+            daysContainer.addView(more);
         }
 
         if (!anyShown) {

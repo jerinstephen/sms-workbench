@@ -341,4 +341,5 @@
     <string name="activity_choose_date">Choose Date</string>
     <string name="activity_show_whole_month">Show Whole Month</string>
     <string name="activity_no_payments_on_date">No Matching Payments on This Date</string>
+    <string name="activity_show_more_payments">Show More Payments</string>
 </resources>
