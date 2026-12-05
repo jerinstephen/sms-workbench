@@ -1338,6 +1338,7 @@ public final class MainActivity extends GateActivity {
     private void chooseInsightsMonth() {
         var monthsSet = new TreeSet<YearMonth>(Comparator.reverseOrder());
         monthsSet.addAll(spendingByMonth.keySet());
+        monthsSet.addAll(analytics.keySet());
         var now = YearMonth.now(zone);
         for (int i = 0; i < 6; i++) monthsSet.add(now.minusMonths(i));
         monthsSet.add(month);
@@ -2170,6 +2171,7 @@ public final class MainActivity extends GateActivity {
     private String selectedBalanceAccount;
 
     private String dailySearch = "";
+    private LocalDate activityDate;
     private String dailyMethod = "All methods";
     private String dailyFlowFilter = "All";
     private boolean oldestFirst;
@@ -2242,8 +2244,21 @@ public final class MainActivity extends GateActivity {
         View view = ActivityScreenBinder.inflateAndBind(
             this, content, theme, month, zone, effectiveArchiveReady, messages, daily, adjustments, rules,
             dailySearch, dailyMethod, dailyFlowFilter, oldestFirst, dailySelecting, dailySelected, prepared,
+            activityDate != null && YearMonth.from(activityDate).equals(month) ? activityDate : null,
             new ActivityScreenBinder.Callbacks() {
-                @Override public void onMonthSelected(YearMonth selected) { month = selected; dailyRows = 25; render(); }
+                @Override public void onMonthSelected(YearMonth selected) {
+                    activityDate = null;
+                    month = selected;
+                    dailyRows = 25;
+                    renderedDestination = null;
+                    render();
+                }
+                @Override public void onDateSelected(LocalDate selected) {
+                    activityDate = selected;
+                    if (selected != null) month = YearMonth.from(selected);
+                    renderedDestination = null;
+                    render();
+                }
                 @Override public void onFlowFilterChanged(String f) { dailyFlowFilter = f; dailyRows = 25; render(); }
                 @Override public void openBatchLabeling() { bulkReview(); }
                 @Override public void clearSearchAndMethod() {

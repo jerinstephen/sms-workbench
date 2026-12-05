@@ -338,4 +338,7 @@
     <string name="support_reminder_coffee">Buy Me a Coffee</string>
     <string name="support_reminder_later">Maybe Later</string>
     <string name="support_reminder_save_failed">Could not save the reminder choice. Please try again.</string>
+    <string name="activity_choose_date">Choose Date</string>
+    <string name="activity_show_whole_month">Show Whole Month</string>
+    <string name="activity_no_payments_on_date">No Matching Payments on This Date</string>
 </resources>

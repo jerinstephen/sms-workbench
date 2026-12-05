@@ -1,6 +1,7 @@
 package app.smsworkbench;
 
 import android.app.AlertDialog;
+import android.app.DatePickerDialog;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -19,6 +20,7 @@ import java.util.*;
 final class ActivityScreenBinder {
     interface Callbacks {
         void onMonthSelected(YearMonth month);
+        void onDateSelected(LocalDate day);
         void onFlowFilterChanged(String filter);
         void openBatchLabeling();
         void clearSearchAndMethod();
@@ -35,7 +37,7 @@ final class ActivityScreenBinder {
     private static final DateTimeFormatter DAY_HEADER = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH);
     private static final DateTimeFormatter TIME_HM = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH);
 
-    record Prepared(SpendingLedger spending, ReviewBatch reviewBatch, long computedAt) {}
+    record Prepared(SpendingLedger spending, ReviewBatch reviewBatch, Set<YearMonth> recordedMonths, long computedAt) {}
 
     private ActivityScreenBinder() {}
 
@@ -51,7 +53,11 @@ final class ActivityScreenBinder {
         var effectiveRules = rules != null ? rules : PayeeRule.fromDaily(daily);
         var spending = SpendingLedger.build(messages, daily, adjustments, effectiveRules, null, null, true, zone, nowMs);
         var batch = new ReviewBatch(ParsedSmsIndex.filterFinancial(messages), daily, adjustments);
-        return new Prepared(spending, batch, nowMs);
+        var recordedMonths = new HashSet<YearMonth>();
+        for (var row : spending.allRows()) {
+            recordedMonths.add(YearMonth.from(Instant.ofEpochMilli(row.message().date).atZone(zone)));
+        }
+        return new Prepared(spending, batch, Set.copyOf(recordedMonths), nowMs);
     }
 
     static View inflateAndBind(
@@ -75,7 +81,7 @@ final class ActivityScreenBinder {
     ) {
         return inflateAndBind(
             activity, container, theme, month, zone, archiveReady, messages, daily, adjustments, rules,
-            dailySearch, dailyMethod, dailyFlowFilter, oldestFirst, selecting, selectedFingerprints, null, cb
+            dailySearch, dailyMethod, dailyFlowFilter, oldestFirst, selecting, selectedFingerprints, null, null, cb
         );
     }
 
@@ -97,6 +103,7 @@ final class ActivityScreenBinder {
             boolean selecting,
             Set<String> selectedFingerprints,
             Prepared prepared,
+            LocalDate selectedDay,
             Callbacks cb
     ) {
         View root = LayoutInflater.from(activity).inflate(R.layout.screen_activity, container, false);
@@ -114,6 +121,7 @@ final class ActivityScreenBinder {
         LinearLayout selActions = root.findViewById(R.id.activity_selection_actions);
         LinearLayout daysContainer = root.findViewById(R.id.activity_days_container);
         TextView monthText = root.findViewById(R.id.activity_month_text);
+        WorkbenchChipView dateButton = root.findViewById(R.id.activity_date_button);
 
         monthChev.setColorFilter(theme.muted());
         monthText.setTextColor(theme.ink());
@@ -133,14 +141,18 @@ final class ActivityScreenBinder {
             return root;
         }
 
-        monthText.setText(month.format(MONTH_LABEL));
-        monthBtn.setOnClickListener(v -> showMonthPicker(activity, month, zone, cb));
-
         long nowMs = System.currentTimeMillis();
         long monthStart = month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
         long monthEnd = month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
         Prepared active = prepared != null ? prepared : prepare(messages, daily, adjustments, rules, zone, nowMs);
         var spending = active.spending();
+        monthText.setText(month.format(MONTH_LABEL));
+        monthBtn.setOnClickListener(v -> showMonthPicker(activity, month, zone, active.recordedMonths(), cb));
+        dateButton.setVisibility(View.VISIBLE);
+        dateButton.setText(selectedDay == null ? activity.getString(R.string.activity_choose_date)
+            : selectedDay.format(DateTimeFormatter.ofPattern("d MMM yyyy")));
+        dateButton.setChipState(selectedDay == null ? WorkbenchChipView.State.NORMAL : WorkbenchChipView.State.ACTIVE, theme);
+        dateButton.setOnClickListener(v -> showDatePicker(activity, month, zone, selectedDay, cb));
 
         BigDecimal monthOut = BigDecimal.ZERO;
         int monthSpendCount = 0;
@@ -234,8 +246,9 @@ final class ActivityScreenBinder {
         String query = dailySearch.toLowerCase(Locale.ROOT);
         boolean anyShown = false;
 
-        for (int off = 0; off < maxDay; off++) {
-            int dayNum = oldestFirst ? off + 1 : maxDay - off;
+        int dayCount = selectedDay == null ? maxDay : 1;
+        for (int off = 0; off < dayCount; off++) {
+            int dayNum = selectedDay != null ? selectedDay.getDayOfMonth() : oldestFirst ? off + 1 : maxDay - off;
             LocalDate day = month.atDay(dayNum);
 
             var daySpends = filterRows(spendRowsByDay.getOrDefault(day, Collections.emptyList()), activity, query, dailyMethod, dailyFlowFilter, true);
@@ -296,7 +309,8 @@ final class ActivityScreenBinder {
             var empty = new WorkbenchCardView(activity);
             empty.setVariant(WorkbenchCardView.VARIANT_SURFACE, theme);
             var t = new TextView(activity);
-            t.setText(messages.isEmpty() ? "No Bank SMS Connected Yet" : "No Matching Payments This Month");
+            if (selectedDay != null && !messages.isEmpty()) t.setText(R.string.activity_no_payments_on_date);
+            else t.setText(messages.isEmpty() ? "No Bank SMS Connected Yet" : "No Matching Payments This Month");
             t.setTextSize(16);
             t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
             t.setTextColor(theme.ink());
@@ -560,19 +574,34 @@ final class ActivityScreenBinder {
         row.addView(chip, lp);
     }
 
-    private static void showMonthPicker(MainActivity activity, YearMonth current, ZoneId zone, Callbacks cb) {
+    private static void showMonthPicker(MainActivity activity, YearMonth current, ZoneId zone,
+                                        Set<YearMonth> recordedMonths, Callbacks cb) {
         YearMonth now = YearMonth.now(zone);
-        var months = new ArrayList<YearMonth>();
-        var labels = new ArrayList<String>();
-        for (int i = 0; i < 18; i++) {
-            YearMonth ym = now.minusMonths(i);
-            months.add(ym);
-            labels.add(ym.format(MONTH_LABEL));
-        }
+        var choices = new TreeSet<YearMonth>(Comparator.reverseOrder());
+        choices.addAll(recordedMonths);
+        choices.add(current);
+        for (int i = 0; i < 18; i++) choices.add(now.minusMonths(i));
+        var months = new ArrayList<>(choices);
+        String[] labels = months.stream().map(MONTH_LABEL::format).toArray(String[]::new);
         new AlertDialog.Builder(activity.dialogContext())
-            .setTitle("Choose Month")
-            .setItems(labels.toArray(new String[0]), (d, which) -> cb.onMonthSelected(months.get(which)))
-            .setNegativeButton("Cancel", null)
+            .setTitle(R.string.ui_title_choose_month_b0e111)
+            .setItems(labels, (d, which) -> cb.onMonthSelected(months.get(which)))
+            .setNegativeButton(R.string.ui_button_cancel_19766e, null)
             .show();
+    }
+
+    private static void showDatePicker(MainActivity activity, YearMonth month, ZoneId zone, LocalDate selectedDay,
+                                       Callbacks cb) {
+        LocalDate today = LocalDate.now(zone);
+        LocalDate initial = selectedDay != null ? selectedDay : YearMonth.from(today).equals(month) ? today : month.atDay(1);
+        var dialog = new DatePickerDialog(activity.dialogContext(),
+            (view, year, monthIndex, day) -> cb.onDateSelected(LocalDate.of(year, monthIndex + 1, day)),
+            initial.getYear(), initial.getMonthValue() - 1, initial.getDayOfMonth());
+        dialog.getDatePicker().setMaxDate(today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli());
+        if (selectedDay != null) {
+            dialog.setButton(AlertDialog.BUTTON_NEUTRAL, activity.getString(R.string.activity_show_whole_month),
+                (ignored, which) -> cb.onDateSelected(null));
+        }
+        dialog.show();
     }
 }
