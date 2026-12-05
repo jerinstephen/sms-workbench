@@ -10,6 +10,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Pure-JVM view-model preparation for the Insights screen.
@@ -35,7 +36,22 @@ final class InsightsModel {
         List<CategoryRow> categories,
         CalloutData callout,
         long computedAt
-    ) {}
+    ) {
+        long contentSignature() {
+            return Objects.hash(
+                month,
+                report == null ? BigDecimal.ZERO : report.total,
+                report == null ? null : report.previousTotal,
+                report == null ? 0 : report.counts,
+                report != null && report.personalShares,
+                expenseCount,
+                hasAnyHistory,
+                clarity,
+                categories,
+                callout
+            );
+        }
+    }
 
     private InsightsModel() {}
 

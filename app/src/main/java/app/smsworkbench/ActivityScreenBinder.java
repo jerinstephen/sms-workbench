@@ -53,7 +53,15 @@ final class ActivityScreenBinder {
         static final MonthRows EMPTY = new MonthRows(Map.of(), BigDecimal.ZERO, 0);
     }
 
-    record Prepared(Map<YearMonth, MonthRows> months, ReviewBatch reviewBatch, long computedAt) {}
+    record Prepared(Map<YearMonth, MonthRows> months, Set<YearMonth> knownMonths, ReviewBatch reviewBatch, long computedAt) {
+        Prepared(Map<YearMonth, MonthRows> months, ReviewBatch reviewBatch, long computedAt) {
+            this(months, months == null ? Set.of() : months.keySet(), reviewBatch, computedAt);
+        }
+
+        long contentSignature() {
+            return Objects.hash(months, knownMonths, reviewBatch == null ? 0 : reviewBatch.pending.size());
+        }
+    }
 
 
     private ActivityScreenBinder() {}
@@ -79,12 +87,45 @@ final class ActivityScreenBinder {
             ZoneId zone,
             long nowMs
     ) {
+        return prepareScoped(messages, null, null, daily, adjustments, rules, prebuiltSpending, zone, nowMs);
+    }
+
+    static Prepared prepareForMonth(
+            List<Ledger.Message> rangeMessages,
+            YearMonth targetMonth,
+            Set<YearMonth> knownMonths,
+            DailyLedger daily,
+            FinanceAdjustments adjustments,
+            Map<String, PayeeRule> rules,
+            ZoneId zone,
+            long nowMs
+    ) {
+        return prepareScoped(rangeMessages, targetMonth, knownMonths, daily, adjustments, rules, null, zone, nowMs);
+    }
+
+    private static Prepared prepareScoped(
+            List<Ledger.Message> messages,
+            YearMonth targetMonth,
+            Set<YearMonth> knownMonths,
+            DailyLedger daily,
+            FinanceAdjustments adjustments,
+            Map<String, PayeeRule> rules,
+            SpendingLedger prebuiltSpending,
+            ZoneId zone,
+            long nowMs
+    ) {
         var financial = ParsedSmsIndex.filterFinancial(messages);
         var effectiveRules = rules != null ? rules : PayeeRule.fromDaily(daily);
         var spending = prebuiltSpending != null
             ? prebuiltSpending
             : SpendingLedger.build(financial, daily, adjustments, effectiveRules, null, null, true, zone, nowMs);
-        var batch = new ReviewBatch(financial, daily, adjustments);
+        var reviewRows = targetMonth == null ? financial : new ArrayList<Ledger.Message>();
+        if (targetMonth != null) {
+            for (var m : financial) {
+                if (YearMonth.from(dayOf(m, zone)).equals(targetMonth)) reviewRows.add(m);
+            }
+        }
+        var batch = new ReviewBatch(reviewRows, daily, adjustments);
         var holds = new HashMap<LocalDate, List<TransferDetector.Suggestion>>();
         var heldDebits = new HashSet<String>();
         var heldCredits = new HashMap<YearMonth, Set<String>>();
@@ -99,11 +140,17 @@ final class ActivityScreenBinder {
         var spends = new HashMap<LocalDate, List<SpendingLedger.ResolvedRow>>();
         var others = new HashMap<LocalDate, List<SpendingLedger.ResolvedRow>>();
         var dates = new HashMap<YearMonth, Set<LocalDate>>();
-        holds.keySet().forEach(day -> dates.computeIfAbsent(YearMonth.from(day), key -> new HashSet<>()).add(day));
+        holds.keySet().forEach(day -> {
+            var ym = YearMonth.from(day);
+            if (targetMonth == null || targetMonth.equals(ym)) {
+                dates.computeIfAbsent(ym, key -> new HashSet<>()).add(day);
+            }
+        });
         for (var row : spending.allRows()) {
             var message = row.message();
             var day = dayOf(message, zone);
             var month = YearMonth.from(day);
+            if (targetMonth != null && !targetMonth.equals(month)) continue;
             dates.computeIfAbsent(month, key -> new HashSet<>()).add(day);
             if (message.transaction() == null || message.transaction().kind == FinanceSms.Kind.BILL
                     || (adjustments != null && adjustments.duplicates().contains(message.fingerprint()))) continue;
@@ -131,7 +178,8 @@ final class ActivityScreenBinder {
             }
             months.put(entry.getKey(), new MonthRows(Map.copyOf(days), total, count));
         }
-        return new Prepared(Map.copyOf(months), batch, nowMs);
+        Set<YearMonth> safeKnown = knownMonths == null ? Set.copyOf(months.keySet()) : Set.copyOf(knownMonths);
+        return new Prepared(Map.copyOf(months), safeKnown, batch, nowMs);
     }
 
     private static LocalDate dayOf(Ledger.Message message, ZoneId zone) {
@@ -212,14 +260,15 @@ final class ActivityScreenBinder {
         batchDot.setBackground(ThemeAttrs.rounded(activity, theme.accent(), 99, 0));
         batchChev.setColorFilter(theme.muted());
 
-        if (!archiveReady || (!messages.isEmpty() && prepared == null)) {
+        if (prepared == null && (!archiveReady || !messages.isEmpty())) {
             toolsScroll.setVisibility(View.GONE);
             var load = new WorkbenchCardView(activity);
             load.setVariant(WorkbenchCardView.VARIANT_SURFACE, theme);
-            var tv = new TextView(activity);
-            tv.setText("Loading Activity…");
-            tv.setTextColor(theme.muted());
-            load.addView(tv);
+            load.setContentDescription("Loading Activity");
+            ThemeAttrs.addSkeletonBar(activity, load, theme, 130, 14, 14);
+            ThemeAttrs.addSkeletonBar(activity, load, theme, -1, 44, 10);
+            ThemeAttrs.addSkeletonBar(activity, load, theme, -1, 44, 10);
+            ThemeAttrs.addSkeletonBar(activity, load, theme, 200, 44, 0);
             daysContainer.addView(load);
             return root;
         }
@@ -228,7 +277,9 @@ final class ActivityScreenBinder {
         Prepared active = prepared != null ? prepared : prepare(messages, daily, adjustments, rules, zone, nowMs);
         var monthRows = active.months().getOrDefault(month, MonthRows.EMPTY);
         monthText.setText(month.format(MONTH_LABEL));
-        monthBtn.setOnClickListener(v -> showMonthPicker(activity, month, zone, active.months().keySet(), cb));
+        var pickerMonths = new HashSet<YearMonth>(active.months().keySet());
+        pickerMonths.addAll(active.knownMonths());
+        monthBtn.setOnClickListener(v -> showMonthPicker(activity, month, zone, pickerMonths, cb));
         dateButton.setVisibility(View.VISIBLE);
         dateButton.setText(selectedDay == null ? activity.getString(R.string.activity_choose_date)
             : selectedDay.format(DateTimeFormatter.ofPattern("d MMM yyyy")));

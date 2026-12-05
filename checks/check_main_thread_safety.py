@@ -99,6 +99,21 @@ class MainThreadSafetyCheck(unittest.TestCase):
         show_block = main.split("private void showPage(String targetPage)", 1)[1].split("private void updateUndoSlot()", 1)[0]
         self.assertNotIn("inflate(R.layout.shell_main", show_block)
         self.assertIn("updateNavigationTabs();", show_block)
+        self.assertNotIn("loadFullInboxAsync(", nav_block)
+        ensure_block = main.split("private void ensureDestinationData()", 1)[1].split("private record LoadedInboxBundle(", 1)[0]
+        self.assertNotIn("loadFullInboxAsync(", ensure_block)
+        ded_block = main.split("private void deductionsScreen()", 1)[1].split("private void insightsScreen()", 1)[0]
+        self.assertNotIn("loadFullInboxAsync(", ded_block)
+        self.assertIn("warmCurrentMonthTabsInBackground()", main)
+        self.assertIn("commitPreparedResult(", main)
+        self.assertIn("THREAD_PRIORITY_BACKGROUND", main)
+        self.assertIn("prepareForMonth(", main)
+        self.assertIn("long contentSignature()", read("app/src/main/java/app/smsworkbench/PlanScreenBinder.java"))
+        self.assertIn("long contentSignature()", read("app/src/main/java/app/smsworkbench/ActivityScreenBinder.java"))
+        self.assertNotIn("Loading Plan…", read("app/src/main/java/app/smsworkbench/PlanScreenBinder.java"))
+        self.assertNotIn("Loading Activity…", read("app/src/main/java/app/smsworkbench/ActivityScreenBinder.java"))
+        self.assertNotIn("Loading Balance After Commitments…", read("app/src/main/java/app/smsworkbench/DeductionsScreenBinder.java"))
+        self.assertNotIn("Loading Your Local Ledger", read("app/src/main/java/app/smsworkbench/TodayScreenBinder.java"))
 
         store = read("app/src/main/java/app/smsworkbench/WorkbenchStore.java")
         self.assertIn("dirtyDeltaSince(", store)

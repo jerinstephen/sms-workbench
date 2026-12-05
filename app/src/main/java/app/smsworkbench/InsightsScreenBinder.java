@@ -43,6 +43,7 @@ final class InsightsScreenBinder {
 
     record Prepared(YearMonth month, InsightsModel.Prepared model, long computedAt) {
         SpendingReport report() { return model.report(); }
+        long contentSignature() { return model == null ? 0L : model.contentSignature(); }
     }
 
     private InsightsScreenBinder() {}

@@ -13,6 +13,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 
@@ -86,7 +87,18 @@ final class AccountsModel {
         List<CardEntry> recentCharges,
         String closingText,
         boolean closingPositive
-    ) {}
+    ) {
+        long contentSignature() {
+            return Objects.hash(
+                id, title, typeSubtitle, detectedPeriodText, detectedSpendText,
+                hasAllowance, allowanceValueText, noReportedBalances,
+                outstanding, statement, statementLabel, paidSinceText, estRemainingText,
+                configuredDue, billDueText, hasEstCredit, estCreditAmountText, estCreditFromSnapshot,
+                available, openingAmountText, hasOpening,
+                repaymentsPreview, allPayments, recentCharges, closingText, closingPositive
+            );
+        }
+    }
 
     record HiddenCard(CardAccounts.Id id, String label) {}
 
@@ -96,7 +108,15 @@ final class AccountsModel {
         List<HiddenCard> hiddenCards,
         boolean empty,
         long computedAt
-    ) {}
+    ) {
+        long contentSignature() {
+            long cardsSig = 1L;
+            if (visibleCards != null) {
+                for (var c : visibleCards) cardsSig = 31L * cardsSig + c.contentSignature();
+            }
+            return Objects.hash(bankCards, cardsSig, hiddenCards, empty);
+        }
+    }
 
     record TrendPointRow(String dateText, String detailText, String amountText) {}
 
@@ -114,7 +134,11 @@ final class AccountsModel {
         YearMonth month,
         List<AccountTrend> accounts,
         long computedAt
-    ) {}
+    ) {
+        long contentSignature() {
+            return Objects.hash(month, accounts);
+        }
+    }
 
     private AccountsModel() {}
 

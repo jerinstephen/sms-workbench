@@ -51,4 +51,23 @@ final class ThemeAttrs {
         if (strokeColor != 0) d.setStroke(dp(context, 1), strokeColor);
         return d;
     }
+
+    static android.view.View addSkeletonBar(
+            Context context,
+            android.widget.LinearLayout host,
+            ThemeTokens theme,
+            int widthDp,
+            int heightDp,
+            int bottomMarginDp
+    ) {
+        var bar = new android.view.View(context);
+        bar.setBackground(rounded(context, theme.surfaceRaised(), 8, 0));
+        var lp = new android.widget.LinearLayout.LayoutParams(
+            widthDp < 0 ? android.view.ViewGroup.LayoutParams.MATCH_PARENT : dp(context, widthDp),
+            dp(context, heightDp)
+        );
+        if (bottomMarginDp > 0) lp.setMargins(0, 0, 0, dp(context, bottomMarginDp));
+        host.addView(bar, lp);
+        return bar;
+    }
 }

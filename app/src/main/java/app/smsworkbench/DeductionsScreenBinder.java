@@ -85,7 +85,11 @@ final class DeductionsScreenBinder {
         if (loading && snapshot == null) {
             var loadCard = new WorkbenchCardView(activity);
             loadCard.setVariant(WorkbenchCardView.VARIANT_SURFACE, theme);
-            addBodyText(activity, loadCard, "Loading Balance After Commitments…", 15, theme.muted(), false);
+            loadCard.setContentDescription("Loading Balance After Commitments");
+            ThemeAttrs.addSkeletonBar(activity, loadCard, theme, 180, 14, 12);
+            ThemeAttrs.addSkeletonBar(activity, loadCard, theme, 160, 32, 12);
+            ThemeAttrs.addSkeletonBar(activity, loadCard, theme, -1, 14, 10);
+            ThemeAttrs.addSkeletonBar(activity, loadCard, theme, -1, 40, 0);
             root.addView(loadCard);
             return root;
         }
