@@ -23,7 +23,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Set Your Payday Plan"
+                android:text="@string/ui_text_set_your_payday_plan_6b65bc"
                 android:textSize="18sp"
                 android:textStyle="bold"
                 android:textColor="?attr/wbText" />
@@ -33,7 +33,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:layout_marginBottom="14dp"
-                android:text="See how your balance splits across upcoming bills, savings, and daily spending."
+                android:text="@string/ui_text_see_how_your_balance_splits_across_upcom_5fbfc0"
                 android:textSize="14sp"
                 android:textColor="?attr/wbTextMuted" />
 
@@ -41,7 +41,7 @@
                 android:id="@+id/plan_setup_btn"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Set Your Pace" />
+                android:text="@string/ui_text_set_your_pace_ae1e87" />
         </LinearLayout>
 
         <!-- Active Plan Breakdown -->
@@ -100,7 +100,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="Bills and EMIs"
+                    android:text="@string/ui_text_bills_and_emis_84ae60"
                     android:textSize="15sp"
                     android:textColor="?attr/wbTextMuted" />
 
@@ -131,7 +131,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="Savings to Protect"
+                    android:text="@string/ui_text_savings_to_protect_58c903"
                     android:textSize="15sp"
                     android:textColor="?attr/wbTextMuted" />
 
@@ -161,7 +161,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="Free to Spend"
+                    android:text="@string/ui_text_free_to_spend_e9f2cd"
                     android:textSize="15sp"
                     android:textColor="?attr/wbTextMuted" />
 
@@ -200,7 +200,7 @@
                     android:layout_height="wrap_content"
                     android:minWidth="48dp"
                     android:minHeight="48dp"
-                    android:text="Edit Plan"
+                    android:text="@string/ui_text_edit_plan_3a727c"
                     android:textAllCaps="false"
                     android:textSize="14sp"
                     android:textStyle="bold"
@@ -223,7 +223,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Coming Up" />
+            android:text="@string/ui_text_coming_up_562b8e" />
 
         <Button
             android:id="@+id/plan_add_reminder_btn"
@@ -231,7 +231,7 @@
             android:layout_height="wrap_content"
             android:minWidth="48dp"
             android:minHeight="48dp"
-            android:text="+ Add Reminder"
+            android:text="@string/ui_text_add_reminder_1d8d08"
             android:textAllCaps="false"
             android:textSize="14sp"
             android:textStyle="bold"
@@ -272,7 +272,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Savings What-If"
+                android:text="@string/ui_text_savings_what_if_580b61"
                 android:textSize="14sp"
                 android:textStyle="bold"
                 android:textColor="?attr/wbText" />
@@ -281,7 +281,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="Test monthly changes"
+                android:text="@string/ui_text_test_monthly_changes_0ad333"
                 android:textSize="12sp"
                 android:textColor="?attr/wbTextMuted" />
         </app.smsworkbench.WorkbenchCardView>
@@ -298,7 +298,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Trips"
+                android:text="@string/ui_text_trips_86bbcd"
                 android:textSize="14sp"
                 android:textStyle="bold"
                 android:textColor="?attr/wbText" />

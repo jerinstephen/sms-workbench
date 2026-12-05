@@ -14,7 +14,7 @@
         android:ellipsize="end"
         android:includeFontPadding="false"
         android:maxLines="1"
-        android:text="Set payday"
+        android:text="@string/ui_text_set_payday_050af4"
         android:textColor="@color/widget_text"
         android:textSize="22sp"
         android:textStyle="bold" />
@@ -27,7 +27,7 @@
         android:ellipsize="end"
         android:includeFontPadding="false"
         android:maxLines="1"
-        android:text="Tap to set date"
+        android:text="@string/ui_text_tap_to_set_date_04ea8a"
         android:textColor="@color/widget_secondary"
         android:textSize="12sp" />
 </LinearLayout>

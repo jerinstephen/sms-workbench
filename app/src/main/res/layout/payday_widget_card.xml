@@ -16,7 +16,7 @@
             android:id="@+id/payday_icon"
             android:layout_width="18dp"
             android:layout_height="18dp"
-            android:contentDescription="Credit card"
+            android:contentDescription="@string/ui_text_credit_card_4ddae6"
             android:src="@drawable/trip_card"
             android:tint="#B589F5" />
 
@@ -29,7 +29,7 @@
             android:maxLines="1"
             android:paddingStart="6dp"
             android:paddingEnd="6dp"
-            android:text="Card · Safe to spend"
+            android:text="@string/ui_text_card_safe_to_spend_f7d42c"
             android:textColor="#D0D5DF"
             android:textSize="13sp" />
 
@@ -39,7 +39,7 @@
             android:layout_height="34dp"
             android:layout_marginEnd="6dp"
             android:background="@drawable/widget_pill"
-            android:contentDescription="Check Before You Buy"
+            android:contentDescription="@string/check_buy_long"
             android:padding="7dp"
             android:src="@drawable/nav_spending"
             android:tint="#D0D5DF" />
@@ -53,7 +53,7 @@
             android:paddingTop="3dp"
             android:paddingEnd="10dp"
             android:paddingBottom="3dp"
-            android:text="Due in 8d"
+            android:text="@string/ui_text_due_in_8d_b86b6d"
             android:textColor="#F5C451"
             android:textSize="11sp"
             android:textStyle="bold" />
@@ -76,7 +76,7 @@
             android:id="@+id/payday_value"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="₹200"
+            android:text="@string/ui_text_200_471a60"
             android:textColor="#FFFFFF"
             android:textSize="28sp"
             android:textStyle="bold" />
@@ -88,7 +88,7 @@
             android:layout_weight="1"
             android:paddingStart="6dp"
             android:paddingEnd="6dp"
-            android:text="left today"
+            android:text="@string/ui_text_left_today_264c15"
             android:textColor="#9DA4B2"
             android:textSize="13sp" />
 
@@ -96,7 +96,7 @@
             android:id="@+id/payday_of_total"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="of ₹200"
+            android:text="@string/ui_text_of_200_19de32"
             android:textColor="#9DA4B2"
             android:textSize="13sp" />
     </LinearLayout>
@@ -105,7 +105,7 @@
         android:id="@+id/payday_bar"
         android:layout_width="match_parent"
         android:layout_height="7dp"
-        android:contentDescription="Card daily spending progress"
+        android:contentDescription="@string/ui_text_card_daily_spending_progress_482f11"
         android:scaleType="fitXY" />
 
     <LinearLayout
@@ -126,7 +126,7 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="Spent ₹0 today"
+            android:text="@string/ui_text_spent_0_today_0b3b99"
             android:textColor="#9DA4B2"
             android:textSize="11sp" />
 
@@ -134,7 +134,7 @@
             android:id="@+id/payday_footer_right_1"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="₹2,000 to payday"
+            android:text="@string/ui_text_2_000_to_payday_9537da"
             android:textColor="#9DA4B2"
             android:textSize="11sp" />
     </LinearLayout>
@@ -152,7 +152,7 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="Cycle spend ₹6,250 · Estimated"
+            android:text="@string/ui_text_cycle_spend_6_250_estimated_adc9e7"
             android:textColor="#9DA4B2"
             android:textSize="11sp" />
 
@@ -160,7 +160,7 @@
             android:id="@+id/payday_footer_right_2"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Estimated bill ₹12,400"
+            android:text="@string/ui_text_estimated_bill_12_400_70e547"
             android:textColor="#9DA4B2"
             android:textSize="11sp" />
     </LinearLayout>

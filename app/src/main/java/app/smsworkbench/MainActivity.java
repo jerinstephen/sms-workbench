@@ -392,7 +392,7 @@ public final class MainActivity extends GateActivity {
                     boolean paid = "paid".equals(path.get(0));
                     String label = paid ? (bill.paise() > 0 ? "Mark paid" : "Mark done") : "Snooze one day";
                     new AlertDialog.Builder(dialogContext()).setTitle(label + "?").setMessage(bill.label())
-                        .setNegativeButton("Cancel",null).setPositiveButton(label,(dialog,which) ->
+                        .setNegativeButton(R.string.ui_button_cancel_19766e,null).setPositiveButton(label,(dialog,which) ->
                             saveDaily(state -> paid ? state.with("paid:"+bill.id(),"1") :
                                 state.with("snooze:"+bill.id(),Long.toString(java.time.ZonedDateTime.now(zone).plusDays(1).toInstant().toEpochMilli()))
                                     .with("notified:"+bill.id(),""), () -> getSystemService(android.app.NotificationManager.class).cancel("bill:"+bill.id(),717))).show();
@@ -852,6 +852,7 @@ public final class MainActivity extends GateActivity {
             }
         );
         content.addView(todayView);
+        SupportReminderBinder.bind(this, content, theme, this::render);
     }
 
     private WorkbenchStore.WeeklyAllowanceState weeklyAllowanceState;
@@ -1126,9 +1127,9 @@ public final class MainActivity extends GateActivity {
             String[] labels = ids.stream().map(daily::displayName).toArray(String[]::new);
             boolean[] checked = new boolean[ids.size()];
             for (int i = 0; i < ids.size(); i++) checked[i] = chosen.isEmpty() || chosen.contains(ids.get(i));
-            var picker = new AlertDialog.Builder(dialogContext()).setTitle("Categories that count")
+            var picker = new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_categories_that_count_1d14b3)
                 .setMultiChoiceItems(labels, checked, (d, which, on) -> checked[which] = on)
-                .setNegativeButton("Cancel", null).setPositiveButton("Use categories", null).show();
+                .setNegativeButton(R.string.ui_button_cancel_19766e, null).setPositiveButton(R.string.ui_button_use_categories_31b671, null).show();
             picker.getButton(-1).setOnClickListener(w -> {
                 var selected = new LinkedHashSet<String>();
                 for (int i = 0; i < ids.size(); i++) if (checked[i]) selected.add(ids.get(i));
@@ -1143,15 +1144,15 @@ public final class MainActivity extends GateActivity {
             + " Only recorded expenses are included; missing SMS or cash expenses can make the remaining amount too high.", 13, MUTED, false);
         var scroll = new ScrollView(dialogContext());
         scroll.addView(panel);
-        var dialog = new AlertDialog.Builder(dialogContext()).setTitle("Weekly allowance").setView(scroll)
-            .setNegativeButton("Cancel", null).setNeutralButton("Turn off", (d, w) -> {
+        var dialog = new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_weekly_allowance_606996).setView(scroll)
+            .setNegativeButton(R.string.ui_button_cancel_19766e, null).setNeutralButton(R.string.ui_button_turn_off_09b179, (d, w) -> {
                 weeklyAllowanceState = null;
                 weeklyAllowanceAttemptAt = 0;
                 saveDaily(journal -> journal.with(WeeklyAllowance.AMOUNT, ""), () -> {
                     WeeklyAllowanceNotifications.clear(this);
                     toast("Weekly allowance turned off");
                 });
-            }).setPositiveButton("Save allowance", null).show();
+            }).setPositiveButton(R.string.ui_button_save_allowance_5fcdf6, null).show();
         dialog.getButton(-1).setOnClickListener(v -> {
             try {
                 var amount = planAmount(allowance);
@@ -1162,7 +1163,7 @@ public final class MainActivity extends GateActivity {
                     return;
                 }
                 dialog.getButton(-1).setEnabled(false);
-                dialog.getButton(-1).setText("Saving…");
+                dialog.getButton(-1).setText(R.string.ui_text_saving_23e392);
                 saveDaily(journal -> journal.with(WeeklyAllowance.AMOUNT, amount.toPlainString())
                     .with(WeeklyAllowance.CATEGORIES, categories), () -> {
                         weeklyAllowanceState = null;
@@ -1349,13 +1350,13 @@ public final class MainActivity extends GateActivity {
             if (m.equals(month)) checked = i;
         }
         new AlertDialog.Builder(dialogContext())
-            .setTitle("Choose Month")
+            .setTitle(R.string.ui_title_choose_month_b0e111)
             .setSingleChoiceItems(labels, checked, (dialog, which) -> {
                 month = list.get(which);
                 dialog.dismiss();
                 render();
             })
-            .setNegativeButton("Cancel", null)
+            .setNegativeButton(R.string.ui_button_cancel_19766e, null)
             .show();
     }
 
@@ -1448,7 +1449,7 @@ public final class MainActivity extends GateActivity {
                     if (inboxRows != null) showRows(inboxRows);
                     else if ("Inbox".equals(page) || "Offers".equals(page)) render();
                 });
-            } catch (Exception ignored) {
+            } catch (Exception failure) { SafeLog.failure("MainActivity-site-1451", failure);
                 runOnUiThread(() -> loadingPage = false);
             }
         });
@@ -1797,7 +1798,7 @@ public final class MainActivity extends GateActivity {
         direction.setSelection(inboxFilter.direction().ordinal());
 
         var contact = new EditText(this);
-        contact.setHint("Sender name or number");
+        contact.setHint(R.string.ui_text_sender_name_or_number_755e67);
         contact.setSingleLine();
         contact.setInputType(InputType.TYPE_CLASS_TEXT);
         contact.setText(inboxFilter.sender());
@@ -1822,8 +1823,8 @@ public final class MainActivity extends GateActivity {
         control(fields, "Clear dates", false, "chip", () -> {
             date.from = null;
             date.through = null;
-            from.setText("Start date");
-            through.setText("End date");
+            from.setText(R.string.ui_text_start_date_816969);
+            through.setText(R.string.ui_text_end_date_14303a);
             styleControl(from, false, "chip");
             styleControl(through, false, "chip");
         });
@@ -1832,15 +1833,15 @@ public final class MainActivity extends GateActivity {
         dateError.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
 
         var numbers = new CheckBox(this);
-        numbers.setText("Contains a copyable number");
+        numbers.setText(R.string.ui_text_contains_a_copyable_number_33e7c6);
         numbers.setChecked(inboxFilter.hasNumber());
         numbers.setMinimumHeight(dp(48));
         fields.addView(numbers);
         fields.setFocusableInTouchMode(true);
 
-        var dialog = new AlertDialog.Builder(dialogContext()).setTitle("Advanced filters").setView(scroll)
-            .setNeutralButton("Reset", (view, choice) -> applyInboxFilters(InboxFilter.DEFAULT))
-            .setNegativeButton("Cancel", null).setPositiveButton("Apply", null).create();
+        var dialog = new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_advanced_filters_0ac0c7).setView(scroll)
+            .setNeutralButton(R.string.ui_button_reset_daee76, (view, choice) -> applyInboxFilters(InboxFilter.DEFAULT))
+            .setNegativeButton(R.string.ui_button_cancel_19766e, null).setPositiveButton(R.string.ui_button_apply_31e392, null).create();
         dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             if (date.from != null && date.through != null && date.through.isBefore(date.from)) {
                 dateError.setVisibility(View.VISIBLE);
@@ -2005,8 +2006,8 @@ public final class MainActivity extends GateActivity {
             + " recorded repayments on the selected expenses. Any linked credits that remain in Workbench return to their original classification.";
         new AlertDialog.Builder(dialogContext()).setTitle("Delete " + quantity + "?")
             .setMessage("Workbench will remove these messages from its inbox and reports. Original texts stay in your phone’s SMS app." + consequences)
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Delete", (dialog, choice) -> deleteMessages(keys, quantity)).show();
+            .setNegativeButton(R.string.ui_button_cancel_19766e, null)
+            .setPositiveButton(R.string.ui_button_delete_e2d0a5, (dialog, choice) -> deleteMessages(keys, quantity)).show();
     }
 
     private void deleteMessages(Set<String> keys, String quantity) {
@@ -2070,7 +2071,7 @@ public final class MainActivity extends GateActivity {
             String property = props[which];
             rules.set(property, id, !rules.on(property, id));
             render();
-        }).setMessage(null).setNegativeButton("Workbench only", null).show();
+        }).setMessage(null).setNegativeButton(R.string.ui_button_workbench_only_7cadd6, null).show();
     }
 
     private void closeConversation() {
@@ -2118,10 +2119,10 @@ public final class MainActivity extends GateActivity {
             refreshContacts();
             return;
         }
-        new AlertDialog.Builder(dialogContext()).setTitle("Show saved contact names")
-            .setMessage("Workbench matches SMS numbers to phone contacts on this device. Contact names stay out of spending reports and backups.")
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Continue", (dialog, choice) ->
+        new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_show_saved_contact_names_40cfa9)
+            .setMessage(R.string.ui_text_workbench_matches_sms_numbers_to_phone_c_8683cb)
+            .setNegativeButton(R.string.ui_button_cancel_19766e, null)
+            .setPositiveButton(R.string.ui_button_continue_31fbef, (dialog, choice) ->
                 requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, PHONE_CONTACTS)).show();
     }
 
@@ -2194,7 +2195,7 @@ public final class MainActivity extends GateActivity {
         fields.setPadding(dp(16), 0, dp(16), 0);
         var search = new EditText(dialogContext());
         search.setSingleLine(true);
-        search.setHint("Merchant, category or SMS");
+        search.setHint(R.string.ui_text_merchant_category_or_sms_11f478);
         search.setText(dailySearch);
         fields.addView(search);
         var options = new String[]{"All methods", "UPI", "Debit card", "Credit card", "Card", "Bank transfer", "Cash", "FASTag", "Unknown"};
@@ -2207,12 +2208,12 @@ public final class MainActivity extends GateActivity {
         fields.addView(picker);
         var order = new CheckBox(dialogContext());
         order.setChecked(oldestFirst);
-        order.setText("Oldest dates first");
+        order.setText(R.string.ui_text_oldest_dates_first_d550ab);
         fields.addView(order);
-        new AlertDialog.Builder(dialogContext()).setTitle("Search and filter transactions").setView(fields)
-            .setNegativeButton("Cancel", null).setNeutralButton("Clear", (dialog, which) -> {
+        new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_search_and_filter_transactions_1f9c65).setView(fields)
+            .setNegativeButton(R.string.ui_button_cancel_19766e, null).setNeutralButton(R.string.ui_button_clear_83b12c, (dialog, which) -> {
                 dailySearch = ""; dailyMethod = options[0]; oldestFirst = false; dailyRows = 25; render();
-            }).setPositiveButton("Apply", (dialog, which) -> {
+            }).setPositiveButton(R.string.ui_button_apply_31e392, (dialog, which) -> {
                 dailySearch = search.getText().toString().trim();
                 dailyMethod = options[picker.getSelectedItemPosition()];
                 oldestFirst = order.isChecked();
@@ -2512,7 +2513,7 @@ public final class MainActivity extends GateActivity {
                     }
                     @Override public boolean isPaused() { return importPaused; }
                 });
-            } catch (Exception ignored) {
+            } catch (Exception failure) { SafeLog.failure("MainActivity-site-2515", failure);
                 // Legacy decode fallback remains active; migration resumes next launch.
             } finally {
                 runOnUiThread(() -> {
@@ -2708,7 +2709,7 @@ public final class MainActivity extends GateActivity {
             }
             if (!hidden.isEmpty()) button(content, "Restore Hidden Cards (" + hidden.size() + ")", () -> {
                 String[] names = hidden.stream().map(id -> id.issuer() + " •••• " + id.lastFour()).toArray(String[]::new);
-                new AlertDialog.Builder(dialogContext()).setTitle("Choose a Card to Restore").setItems(names, (d, i) -> {
+                new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_choose_a_card_to_restore_dcee1a).setItems(names, (d, i) -> {
                     cardPrefs().edit().remove("hidden:" + hidden.get(i)).apply();
                     SpendingWidget.refresh(this);
                     render();
@@ -2768,8 +2769,8 @@ public final class MainActivity extends GateActivity {
         form.addView(payAccountPicker);
         var scroll = new ScrollView(dialogContext());
         scroll.addView(form);
-        var dialog = new AlertDialog.Builder(dialogContext()).setTitle("Billing Cycle & Limit").setView(scroll)
-            .setNegativeButton("Cancel", null).setPositiveButton("Save", null).show();
+        var dialog = new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_billing_cycle_limit_548f5b).setView(scroll)
+            .setNegativeButton(R.string.ui_button_cancel_19766e, null).setPositiveButton(R.string.ui_button_save_1509f5, null).show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             form.clearFocus();
             String value = limit.getText().toString().trim();
@@ -2830,9 +2831,9 @@ public final class MainActivity extends GateActivity {
                 billing.daysLeftInCycle() + " days left in cycle · Max limit " + money(billing.limit()));
         }
         button(account, "Billing Cycle", () -> configureCard(id));
-        button(account, "Hide Card", () -> new AlertDialog.Builder(dialogContext()).setTitle("Hide Card from Accounts?")
-            .setMessage("Payment history stays available. You can restore this card any time.")
-            .setNegativeButton("Cancel", null).setPositiveButton("Hide", (dialog, which) -> {
+        button(account, "Hide Card", () -> new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_hide_card_from_accounts_c15cc9)
+            .setMessage(R.string.ui_text_payment_history_stays_available_you_can__b164fb)
+            .setNegativeButton(R.string.ui_button_cancel_19766e, null).setPositiveButton(R.string.ui_button_hide_ac20a5, (dialog, which) -> {
                 cardPrefs().edit().putBoolean("hidden:" + id, true).apply();
                 SpendingWidget.refresh(this);
                 render();
@@ -2960,11 +2961,11 @@ public final class MainActivity extends GateActivity {
         for (int i = 0; i < labels.length; i++) labels[i] = balanceAccountLabel(bankBalances.get(i));
         int index = Math.max(0, Arrays.asList(labels).indexOf(selectedBalanceAccount));
         if (labels.length > 1) button(panel, labels[index] + "  ▾", () ->
-            new AlertDialog.Builder(dialogContext()).setTitle("Choose Bank Account").setSingleChoiceItems(labels, index, (dialog, which) -> {
+            new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_choose_bank_account_8073f0).setSingleChoiceItems(labels, index, (dialog, which) -> {
                 selectedBalanceAccount = labels[which];
                 dialog.dismiss();
                 render();
-            }).setNegativeButton("Cancel", null).show());
+            }).setNegativeButton(R.string.ui_button_cancel_19766e, null).show());
         else text(panel, labels[index], 14, MUTED, false);
 
         var points = new ArrayList<BankBalances.Point>();
@@ -3173,10 +3174,10 @@ public final class MainActivity extends GateActivity {
         text(panel, name + " is nearing its monthly budget.", 14, MUTED, false);
         text(panel, "Hold the rest of this week to " + money(weekCap), 18, INK, true);
         new AlertDialog.Builder(dialogContext())
-            .setTitle("Weekly budget pledge")
+            .setTitle(R.string.ui_title_weekly_budget_pledge_ed271b)
             .setView(panel)
-            .setNegativeButton("Not now", null)
-            .setPositiveButton("Accept", (d, w) -> {
+            .setNegativeButton(R.string.ui_button_not_now_ccb4c3, null)
+            .setPositiveButton(R.string.ui_button_accept_89713b, (d, w) -> {
                 saveDaily(state -> state.with("pledge:" + category + ":" + period, weekCap.toPlainString()),
                     () -> toast("Pledge saved for " + name + "."));
             })
@@ -3187,7 +3188,7 @@ public final class MainActivity extends GateActivity {
         var panel = column();
         var scroll = new ScrollView(dialogContext()); scroll.addView(panel);
         var period = month;
-        var dialog = new AlertDialog.Builder(dialogContext()).setTitle("Expected EMIs · " + period).setView(scroll).setNegativeButton("Close",null).create();
+        var dialog = new AlertDialog.Builder(dialogContext()).setTitle("Expected EMIs · " + period).setView(scroll).setNegativeButton(R.string.ui_button_close_7d9eb7,null).create();
         for (String key : new TreeSet<>(daily.keys())) {
             if (!key.startsWith("expectedemi:")) continue;
             String[] fields = daily.get(key).split("\\|",-1);
@@ -3215,7 +3216,7 @@ public final class MainActivity extends GateActivity {
         var name = planInput(panel,"Lender or loan keyword in SMS","",InputType.TYPE_CLASS_TEXT);
         var amount = planInput(panel,"Monthly EMI ₹","",InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
         var day = planInput(panel,"Due day (1–31)","",InputType.TYPE_CLASS_NUMBER);
-        var dlg = new AlertDialog.Builder(dialogContext()).setTitle("Add monthly EMI").setView(panel).setPositiveButton("Save",null).setNegativeButton("Cancel",null).show();
+        var dlg = new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_add_monthly_emi_376cd0).setView(panel).setPositiveButton(R.string.ui_button_save_1509f5,null).setNegativeButton(R.string.ui_button_cancel_19766e,null).show();
         dlg.getButton(-1).setOnClickListener(v -> {
             try {
                 String lender = name.getText().toString().trim();
@@ -3258,7 +3259,7 @@ public final class MainActivity extends GateActivity {
         }
         update.run();
         text(panel,"Assumes "+month+" category cuts repeat next month.",13,MUTED,false);
-        new AlertDialog.Builder(dialogContext()).setTitle("Savings what-if").setView(panel).setPositiveButton("Close",null).show();
+        new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_savings_what_if_75b4d9).setView(panel).setPositiveButton(R.string.ui_button_close_7d9eb7,null).show();
     }
 
     void showMessage(Ledger.Message message) {
@@ -3289,12 +3290,12 @@ public final class MainActivity extends GateActivity {
         var reminderAction = reminder ? button(messagePanel, "Reminder details", () -> {}) : null;
         var readAction = message.type == 1 ? button(messagePanel, "Mark unread in Workbench", () -> {}) : null;
         var dialog = new AlertDialog.Builder(dialogContext()).setTitle(name).setView(scroll)
-            .setNegativeButton("Close", null)
+            .setNegativeButton(R.string.ui_button_close_7d9eb7, null)
             .setPositiveButton(message.starred ? "Unstar" : "Star", (view, choice) -> star(message));
         if (message.type == 1 && OtpCode.isOtp(message.body)) {
-            dialog.setNeutralButton("Copy OTP", (view, choice) -> copyOtpFromMessage(message.body));
+            dialog.setNeutralButton(R.string.ui_button_copy_otp_5bf373, (view, choice) -> copyOtpFromMessage(message.body));
         } else if (!message.sender.isEmpty() && threadSender == null) {
-            dialog.setNeutralButton("Conversation", (view, choice) -> openConversation(message.sender));
+            dialog.setNeutralButton(R.string.ui_button_conversation_ccca18, (view, choice) -> openConversation(message.sender));
         }
         var opened = dialog.show();
         if (reminderAction != null) reminderAction.setOnClickListener(view -> {
@@ -3311,11 +3312,11 @@ public final class MainActivity extends GateActivity {
     private void editMapPin(FinancePanel screen, Ledger.Message message, BigDecimal amount) {
         var coordinates = new EditText(dialogContext());
         coordinates.setSingleLine(true);
-        coordinates.setHint("Latitude, longitude");
+        coordinates.setHint(R.string.ui_text_latitude_longitude_9a1c11);
         coordinates.setText(ExpenseLocation.manualPin(this, message));
-        var dialog = new AlertDialog.Builder(dialogContext()).setTitle("Expense map pin")
-            .setMessage("Enter coordinates to save a pin. Leave blank to remove it.")
-            .setView(coordinates).setNegativeButton("Cancel", null).setPositiveButton("Save", null).show();
+        var dialog = new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_expense_map_pin_54e902)
+            .setMessage(R.string.ui_text_enter_coordinates_to_save_a_pin_leave_bl_2b516e)
+            .setView(coordinates).setNegativeButton(R.string.ui_button_cancel_19766e, null).setPositiveButton(R.string.ui_button_save_1509f5, null).show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             try {
                 ExpenseLocation.saveManualPin(this, message, coordinates.getText().toString().trim());
@@ -3515,14 +3516,14 @@ public final class MainActivity extends GateActivity {
         var cats = daily.categories();
         String[] labels = new String[cats.size()];
         for (int i = 0; i < cats.size(); i++) labels[i] = daily.displayName(cats.get(i));
-        new AlertDialog.Builder(dialogContext()).setTitle("Choose Category")
+        new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_choose_category_97390f)
             .setItems(labels, (d, which) -> {
                 String catId = cats.get(which);
                 dailySelecting = false;
                 dailySelected.clear();
                 applyFlowBatchWithUndo(chosen, FlowType.SPEND, null, null, catId,
                     "Updated Category for " + chosen.size() + (chosen.size() == 1 ? " Payment" : " Payments"));
-            }).setNegativeButton("Cancel", null).show();
+            }).setNegativeButton(R.string.ui_button_cancel_19766e, null).show();
     }
 
     private void applyFlowBatchWithUndo(List<Ledger.Message> targets, FlowType nextFlow, String pairedFp,
@@ -3656,9 +3657,9 @@ public final class MainActivity extends GateActivity {
         if (!numbers.isEmpty()) {
             inboxIcon(actions, R.drawable.finance_numbers, "Copy numbers from SMS", false, () -> {
                 if (numbers.size() == 1) { copyNumber(numbers.get(0)); return; }
-                new AlertDialog.Builder(dialogContext()).setTitle("Choose a number to copy")
+                new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_choose_a_number_to_copy_b83286)
                     .setItems(numbers.toArray(new String[0]), (dialog, index) -> copyNumber(numbers.get(index)))
-                    .setNegativeButton("Cancel", null).show();
+                    .setNegativeButton(R.string.ui_button_cancel_19766e, null).show();
             });
         }
         var links = SmsLinks.find(message.body);
@@ -3666,9 +3667,9 @@ public final class MainActivity extends GateActivity {
             inboxIcon(actions, R.drawable.finance_link, "Copy or open SMS links", false, () -> {
                 if (links.size() == 1) { showLink(links.get(0)); return; }
                 String[] labels = links.stream().map(java.net.URI::toString).toArray(String[]::new);
-                new AlertDialog.Builder(dialogContext()).setTitle("Choose a link")
+                new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_choose_a_link_ffc5d7)
                     .setItems(labels, (dialog, index) -> showLink(links.get(index)))
-                    .setNegativeButton("Cancel", null).show();
+                    .setNegativeButton(R.string.ui_button_cancel_19766e, null).show();
             });
         }
     }
@@ -3676,12 +3677,12 @@ public final class MainActivity extends GateActivity {
     private void showLink(java.net.URI link) {
         String url = link.toASCIIString();
         new AlertDialog.Builder(dialogContext()).setTitle(link.getHost())
-            .setMessage(url).setNegativeButton("Cancel", null)
-            .setNeutralButton("Copy link", (dialog, which) -> {
+            .setMessage(url).setNegativeButton(R.string.ui_button_cancel_19766e, null)
+            .setNeutralButton(R.string.ui_button_copy_link_724e78, (dialog, which) -> {
                 SensitiveClipboard.copy(this, "Link from SMS", url);
                 if (android.os.Build.VERSION.SDK_INT < 33) toast("Link copied");
             })
-            .setPositiveButton("Open link", (dialog, which) -> {
+            .setPositiveButton(R.string.ui_button_open_link_61fb67, (dialog, which) -> {
                 try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)); }
                 catch (android.content.ActivityNotFoundException missing) { toast("No browser is available."); }
             }).show();
@@ -3707,9 +3708,9 @@ public final class MainActivity extends GateActivity {
         }
         if (numbers.size() > compactLimit) {
             control(chips, "More numbers", false, "chip", () ->
-                new AlertDialog.Builder(dialogContext()).setTitle("Choose a number to copy")
+                new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_choose_a_number_to_copy_b83286)
                     .setItems(numbers.toArray(new String[0]), (dialog, index) -> copyNumber(numbers.get(index)))
-                    .setNegativeButton("Cancel", null).show());
+                    .setNegativeButton(R.string.ui_button_cancel_19766e, null).show());
         }
     }
 
@@ -3725,10 +3726,10 @@ public final class MainActivity extends GateActivity {
         } else if (codes.isEmpty()) {
             selectOtpText(body);
         } else {
-            new AlertDialog.Builder(dialogContext()).setTitle("Choose the OTP to copy")
+            new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_choose_the_otp_to_copy_c70ba1)
                 .setItems(codes.toArray(new String[0]), (dialog, choice) -> copyOtp(codes.get(choice)))
-                .setNeutralButton("Select text", (dialog, choice) -> selectOtpText(body))
-                .setNegativeButton("Cancel", null).show();
+                .setNeutralButton(R.string.ui_button_select_text_21944e, (dialog, choice) -> selectOtpText(body))
+                .setNegativeButton(R.string.ui_button_cancel_19766e, null).show();
         }
     }
 
@@ -3749,8 +3750,8 @@ public final class MainActivity extends GateActivity {
             @Override public boolean onActionItemClicked(android.view.ActionMode mode, android.view.MenuItem item) { return false; }
             @Override public void onDestroyActionMode(android.view.ActionMode mode) {}
         });
-        var dialog = new AlertDialog.Builder(dialogContext()).setTitle("Select the OTP").setView(scroll)
-            .setNegativeButton("Cancel", null).setPositiveButton("Copy selected", null).show();
+        var dialog = new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_select_the_otp_0f5467).setView(scroll)
+            .setNegativeButton(R.string.ui_button_cancel_19766e, null).setPositiveButton(R.string.ui_button_copy_selected_906b48, null).show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             int start = message.getSelectionStart();
             int end = message.getSelectionEnd();
@@ -3804,10 +3805,10 @@ public final class MainActivity extends GateActivity {
             case "amoled" -> "AMOLED"; default -> "System"; };
         button(display, modeLabel + "  ▾", () -> {
             String[] keys = {"system", "light", "dark", "amoled"};
-            new AlertDialog.Builder(dialogContext()).setTitle("Display Mode")
+            new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_display_mode_8ce318)
                 .setSingleChoiceItems(new String[]{"System", "Light", "Dark", "AMOLED"}, Arrays.asList(keys).indexOf(mode),
                     (dialog, which) -> { dialog.dismiss(); updateAppearance(() -> prefs.setMode(keys[which])); })
-                .setNegativeButton("Cancel", null).show();
+                .setNegativeButton(R.string.ui_button_cancel_19766e, null).show();
         });
         rowsHeading(content, "Color Themes");
         var palettes = ThemePalette.values();
@@ -3848,7 +3849,7 @@ public final class MainActivity extends GateActivity {
         }
         var extra = card(content, SURFACE);
         var wallpaper = new Switch(dialogContext());
-        wallpaper.setText("Material You Wallpaper Colors");
+        wallpaper.setText(R.string.ui_text_material_you_wallpaper_colors_d0525d);
         wallpaper.setTextColor(INK);
         wallpaper.setMinHeight(dp(ThemeTokens.TOUCH));
         wallpaper.setEnabled(android.os.Build.VERSION.SDK_INT >= 31);
@@ -3868,7 +3869,7 @@ public final class MainActivity extends GateActivity {
         form.setPadding(dp(18), 0, dp(18), 0);
         var input = new EditText(dialogContext());
         input.setSingleLine(true);
-        input.setHint("#RRGGBB");
+        input.setHint(R.string.ui_text_rrggbb_7c13bc);
         input.setText(String.format(Locale.ROOT, "#%06X", prefs.custom() & 0xFFFFFF));
         form.addView(input);
         var swatches = new LinearLayout(this);
@@ -3882,8 +3883,8 @@ public final class MainActivity extends GateActivity {
             swatches.addView(swatch, params);
             swatch.setOnClickListener(view -> input.setText(String.format(Locale.ROOT, "#%06X", palette.primary & 0xFFFFFF)));
         }
-        var dialog = new AlertDialog.Builder(dialogContext()).setTitle("Custom accent").setView(form)
-            .setNegativeButton("Cancel", null).setPositiveButton("Apply", null).show();
+        var dialog = new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_custom_accent_15b676).setView(form)
+            .setNegativeButton(R.string.ui_button_cancel_19766e, null).setPositiveButton(R.string.ui_button_apply_31e392, null).show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             String hex = input.getText().toString().trim();
             if (!hex.matches("#[0-9a-fA-F]{6}")) { input.setError("Enter a color like #2563EB"); return; }
@@ -3921,10 +3922,10 @@ public final class MainActivity extends GateActivity {
             inputs[i] = field;
         }
         var dialog = new AlertDialog.Builder(dialogContext())
-            .setTitle("Cash Quick-Tap Amounts")
+            .setTitle(R.string.ui_title_cash_quick_tap_amounts_1a980b)
             .setView(panel)
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Save", null)
+            .setNegativeButton(R.string.ui_button_cancel_19766e, null)
+            .setPositiveButton(R.string.ui_button_save_1509f5, null)
             .show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             try {
@@ -4049,28 +4050,28 @@ public final class MainActivity extends GateActivity {
         String[] levels = {"Gentle", "Balanced", "Strict"};
         settingsRow(mindfulGroup, R.drawable.nav_home, "Mindful Spending Level · " + levels[mindfulness.level()],
             "Gentle allows 1 smart prompt/day; Balanced and Strict allow up to 3.", () ->
-                new AlertDialog.Builder(dialogContext()).setTitle("Mindful Spending Level")
+                new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_mindful_spending_level_daabd5)
                     .setSingleChoiceItems(levels, mindfulness.level(), (dialog, which) -> {
                         mindfulness.level(which); dialog.dismiss(); render();
-                    }).setNegativeButton("Close", null).show());
+                    }).setNegativeButton(R.string.ui_button_close_7d9eb7, null).show());
         int[] thresholds = {75, 80, 85, 90};
         String[] thresholdLabels = {"75%", "80%", "85%", "90%"};
         settingsRow(mindfulGroup, R.drawable.nav_spending, "Budget Alert Threshold · " + mindfulness.budgetThreshold() + "%",
             "Notify and offer a weekly pledge when category spending hits this mark.", () ->
-                new AlertDialog.Builder(dialogContext()).setTitle("Budget Alert Threshold")
+                new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_budget_alert_threshold_bb56ff)
                     .setItems(thresholdLabels, (dialog, which) -> {
                         mindfulness.budgetThreshold(thresholds[which]); render();
-                    }).setNegativeButton("Close", null).show());
+                    }).setNegativeButton(R.string.ui_button_close_7d9eb7, null).show());
         long pausePaise = mindfulness.bigSpendPausePaise();
         settingsRow(mindfulGroup, R.drawable.nav_trips, "Big-Spend Pause · " + (pausePaise > 0 ? Trip.money(pausePaise) : "Off"),
             "Show a brief pause before large purchases in Check Before You Buy.", () -> {
                 var input = new EditText(dialogContext());
                 input.setInputType(InputType.TYPE_CLASS_NUMBER);
                 if (pausePaise > 0) input.setText(Long.toString(pausePaise / 100));
-                new AlertDialog.Builder(dialogContext()).setTitle("Pause Before a Big Spend (₹)")
-                    .setMessage("Show a brief pause inside Check Before You Buy and Add Expense for amounts at or above this limit. Leave blank or 0 to turn off.")
-                    .setView(input).setNegativeButton("Cancel", null)
-                    .setPositiveButton("Save", (d, w) -> {
+                new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_pause_before_a_big_spend_03b301)
+                    .setMessage(R.string.ui_text_show_a_brief_pause_inside_check_before_y_c7c74b)
+                    .setView(input).setNegativeButton(R.string.ui_button_cancel_19766e, null)
+                    .setPositiveButton(R.string.ui_button_save_1509f5, (d, w) -> {
                         BigDecimal val = PaydayPlan.amount(input.getText().toString().trim());
                         mindfulness.bigSpendPausePaise(val.signum() > 0 ? CategorySplit.paise(val) : 0L);
                         render();
@@ -4288,7 +4289,7 @@ public final class MainActivity extends GateActivity {
         var fields = column();
         fields.setPadding(dp(20), dp(8), dp(20), 0);
         var input = new EditText(this);
-        input.setHint("Comma or line-separated names and UPI IDs");
+        input.setHint(R.string.ui_text_comma_or_line_separated_names_and_upi_id_379cbc);
         input.setText(daily.get("self_ids"));
         input.setMinLines(3);
         input.setMaxLines(6);
@@ -4297,10 +4298,10 @@ public final class MainActivity extends GateActivity {
         text(fields, "Transfers matching your own names or UPI IDs are treated as own transfers and excluded from spending.",
             13, MUTED, false);
         new AlertDialog.Builder(dialogContext())
-            .setTitle("My Names and UPI IDs")
+            .setTitle(R.string.ui_title_my_names_and_upi_ids_f999af)
             .setView(fields)
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Save", (d, w) -> {
+            .setNegativeButton(R.string.ui_button_cancel_19766e, null)
+            .setPositiveButton(R.string.ui_button_save_1509f5, (d, w) -> {
                 String cleaned = input.getText().toString().trim();
                 saveDaily(s -> s.with("self_ids", cleaned), () -> {
                     toast(cleaned.isEmpty() ? "Cleared own names and UPI IDs." : "Saved own names and UPI IDs.");
@@ -4350,8 +4351,8 @@ public final class MainActivity extends GateActivity {
             .setMessage(BuildConfig.FINANCE_ONLY
                 ? "Allow Workbench to examine incoming SMS on this device and show notifications for supported bank alerts. Personal messages, offers and OTPs are skipped."
                 : "Allow Workbench to recognize these alerts in new texts. SMS analysis stays on this device.")
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Continue", (dialog, choice) -> {
+            .setNegativeButton(R.string.ui_button_cancel_19766e, null)
+            .setPositiveButton(R.string.ui_button_continue_31fbef, (dialog, choice) -> {
                 if (FinanceAlerts.canReceive(this)) { enableNotificationDelivery(otp); return; }
                 requestPermissions(new String[]{Manifest.permission.RECEIVE_SMS}, otp ? OTP_SMS : ALERT_SMS);
             }).show();
@@ -4376,10 +4377,10 @@ public final class MainActivity extends GateActivity {
     private void finishEnablingAlerts(boolean otp) {
         render();
         if (FinanceAlerts.canNotify(this, otp)) return;
-        new AlertDialog.Builder(dialogContext()).setTitle("Notification permission unavailable")
-            .setMessage("Enable notifications in Android settings. Workbench will keep your alert preference.")
-            .setNegativeButton("Close", null)
-            .setPositiveButton("Settings", (dialog, choice) -> openNotificationSettings(otp))
+        new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_notification_permission_unavailable_c9f061)
+            .setMessage(R.string.ui_text_enable_notifications_in_android_settings_465ef0)
+            .setNegativeButton(R.string.ui_button_close_7d9eb7, null)
+            .setPositiveButton(R.string.ui_button_settings_74a883, (dialog, choice) -> openNotificationSettings(otp))
             .show();
     }
 
@@ -4402,118 +4403,14 @@ public final class MainActivity extends GateActivity {
         return button;
     }
 
-    void expenseForecast() {
-        LocalDate today = LocalDate.now(zone);
-        var rows = messages;
-        var journal = daily;
-        var adjusted = adjustments;
-        var settings = getSharedPreferences("expense_forecast", MODE_PRIVATE);
-        String installed = settings.getString("model", "");
-        run(() -> ExpenseForecast.from(rows, journal, adjusted, today, zone, installed), estimate -> {
-            var panel = new FinancePanel(this, "Upcoming expenses");
-            var body = panel.body();
-            panel.scroll().addView(body);
-            var summary = panel.card(body, panel.theme.hero());
-            YearMonth next = YearMonth.from(today).plusMonths(1);
-            panel.text(summary, next.format(MONTH_TITLE), 16, panel.theme.onHero(), true);
-            if (estimate.sufficient()) {
-                panel.text(summary, money(BigDecimal.valueOf(Math.round(estimate.monthly(next)))), 26, panel.theme.onHero(), true);
-                String income = journal.get("plan:" + next + ":income");
-                String goal = journal.get("plan:" + next + ":goal");
-                if (!income.isEmpty() && !goal.isEmpty()) {
-                    BigDecimal gap = new BigDecimal(income).subtract(new BigDecimal(goal))
-                        .subtract(BigDecimal.valueOf(Math.round(estimate.monthly(next))));
-                    panel.text(summary, money(gap.abs()) + (gap.signum() < 0 ? " over your planned limit" : " below your planned limit"),
-                        15, panel.theme.onHero(), true);
-                }
-                var week = panel.card(body, panel.theme.surface());
-                panel.text(week, "Next 7 days", 18, panel.theme.ink(), true);
-                for (int i = 1; i <= 7; i++) {
-                    LocalDate day = today.plusDays(i);
-                    panel.text(week, day.format(DateTimeFormatter.ofPattern("EEE, d MMM")) + "   "
-                        + money(BigDecimal.valueOf(Math.round(estimate.daily(day)))), 16, panel.theme.ink(), false);
-                }
-            } else {
-                panel.text(summary, "More history needed", 22, panel.theme.onHero(), true);
-                panel.text(summary, "Requires 14 completed calendar days with spending on at least 3 days.", 14, panel.theme.onHero(), false);
-            }
-            var details = panel.card(body, panel.theme.surface());
-            panel.text(details, installed.isEmpty() ? "Daily average · on device" : "Seasonal model · on device", 16, panel.theme.ink(), true);
-            panel.text(details, estimate.active + " spending days across " + estimate.days
-                + " calendar days. Missing days count as zero. Cash, missing SMS and one-off bills can change the estimate.",
-                14, panel.theme.muted(), false);
-            panel.action(details, installed.isEmpty() ? "Download model" : "Reinstall model", () -> {
-                if (busy) return;
-                panel.dismiss();
-                downloadForecastModel();
-            });
-            panel.action(details, "Import model file", () -> { panel.dismiss(); choose(FORECAST_MODEL, false); });
-            if (!installed.isEmpty()) panel.action(details, "Use daily average", () -> {
-                settings.edit().remove("model").apply();
-                SpendingWidget.refresh(this);
-                panel.dismiss();
-                expenseForecast();
-            });
-            panel.show();
-        });
+    private ForecastScreenBinder forecastScreen() {
+        return new ForecastScreenBinder(this, zone, messages, daily, adjustments, this::run,
+            () -> busy, () -> choose(FORECAST_MODEL, false), this::expenseForecast, this::money);
     }
 
-    private void downloadForecastModel() {
-        String server = "";
-        Toast.makeText(this, "Installing included model…", Toast.LENGTH_SHORT).show();
-        run(() -> {
-            if (!server.isEmpty()) {
-                var endpoint = new URL(server + "/models/weekday-spending.swbm");
-                var connection = (HttpsURLConnection) endpoint.openConnection();
-                connection.setInstanceFollowRedirects(false);
-                connection.setConnectTimeout(8000);
-                connection.setReadTimeout(8000);
-                ExpenseForecast.Model downloaded = null;
-                try {
-                    if (connection.getResponseCode() == 200) {
-                        try (var input = connection.getInputStream()) {
-                            downloaded = ExpenseForecast.Model.read(input);
-                        }
-                    }
-                } catch (IOException unavailable) {
-                    // The bundled model also works on first install without connectivity.
-                } finally {
-                    connection.disconnect();
-                }
-                if (downloaded != null) {
-                    saveForecastModel(downloaded);
-                    return "Downloaded model is active";
-                }
-                if (getSharedPreferences("expense_forecast", MODE_PRIVATE).contains("model"))
-                    return "Download unavailable. Your installed model is still active.";
-            }
-            try (var input = getResources().openRawResource(R.raw.weekday_spending)) {
-                saveForecastModel(ExpenseForecast.Model.read(input));
-            }
-            return server.isEmpty() ? "Included model is active" : "Download unavailable. Included model is active.";
-        }, this::forecastModelReady);
-    }
+    void expenseForecast() { forecastScreen().show(); }
 
-    private void saveForecastModel(ExpenseForecast.Model model) throws IOException {
-        String encoded = "SWB-SEASONAL-1 " + model.weekday() + " " + model.recent();
-        if (!getSharedPreferences("expense_forecast", MODE_PRIVATE).edit().putString("model", encoded).commit())
-            throw new IOException("Could not save the model.");
-    }
-
-    private void forecastModelReady(String status) {
-        SpendingWidget.refresh(this);
-        Toast.makeText(this, status, Toast.LENGTH_LONG).show();
-        expenseForecast();
-    }
-
-    private void installForecastModel(Task<InputStream> source) {
-        run(() -> {
-            try (var stream = source.run()) {
-                saveForecastModel(ExpenseForecast.Model.read(stream));
-            }
-            return "Imported model is active";
-        }, this::forecastModelReady);
-    }
+    private void installForecastModel(Task<InputStream> source) { forecastScreen().installForecastModel(source); }
 
     private void moneyInsights(boolean weekly) {
         if (!ProBilling.enabled(this)) { ProBilling.show(this); return; }
@@ -4522,16 +4419,16 @@ public final class MainActivity extends GateActivity {
         var adjusted = adjustments;
         run(() -> weekly ? MoneyInsights.weekly(rows,adjusted,journal,LocalDate.now(zone),zone) : MoneyInsights.recurring(rows,adjusted,zone), figures -> {
             var panel = new AlertDialog.Builder(dialogContext()).setTitle(weekly ? "Weekly money recap" : "Likely recurring charges");
-            if (figures.isEmpty()) panel.setMessage("No merchant has three qualifying monthly charges.");
+            if (figures.isEmpty()) panel.setMessage(R.string.ui_text_no_merchant_has_three_qualifying_monthly_47630d);
             else panel.setItems(figures.stream().map(f -> f.title()+" · "+money(f.amount())).toArray(String[]::new), (v,i) -> {
                 var evidence = figures.get(i).evidence();
                 var details = new AlertDialog.Builder(dialogContext()).setTitle(figures.get(i).title());
-                if (evidence.isEmpty()) details.setMessage("No matching transactions detected.");
+                if (evidence.isEmpty()) details.setMessage(R.string.ui_text_no_matching_transactions_detected_6f53e3);
                 else details.setItems(evidence.stream().map(m -> transactionWhen(m)+" · "+DailyLedger.vendor(m)).toArray(String[]::new),
                     (dialog,index) -> showMessage(evidence.get(index)));
-                details.setNegativeButton("Close",null).show();
+                details.setNegativeButton(R.string.ui_button_close_7d9eb7,null).show();
             });
-            panel.setNegativeButton("Close",null).show();
+            panel.setNegativeButton(R.string.ui_button_close_7d9eb7,null).show();
         });
     }
 
@@ -4570,7 +4467,7 @@ public final class MainActivity extends GateActivity {
                 showSms.setText(shown ? "Show Original SMS" : "Hide Original SMS");
             });
             new AlertDialog.Builder(dialogContext())
-                .setTitle("Card Bill Payment")
+                .setTitle(R.string.ui_title_card_bill_payment_52238a)
                 .setView(scroll)
                 .setNegativeButton(returnToList == null ? "Close" : "Back", (dialog, choice) -> {
                     if (returnToList != null) returnToList.run();
@@ -4580,13 +4477,13 @@ public final class MainActivity extends GateActivity {
         }
         if (message.hasSplit()) {
             Runnable splitDone = onPanelEdited != null ? () -> onPanelEdited.accept(true) : returnToList;
-            new AlertDialog.Builder(dialogContext()).setTitle("Edit split expense")
+            new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_edit_split_expense_b76a9f)
                 .setItems(new String[]{"Category split", "People split and repayments", "View spend location on map"}, (view, which) -> {
                     if (which == 0) editCategorySplit(message, splitDone);
                     else if (which == 1) openPeopleExpense(message, splitDone);
                     else ExpenseLocation.openMap(this, message);
                 })
-                .setNegativeButton("Back", (view, choice) -> { if (returnToList != null) returnToList.run(); }).show();
+                .setNegativeButton(R.string.ui_button_back_76900f, (view, choice) -> { if (returnToList != null) returnToList.run(); }).show();
             return;
         }
         var scroll = new ScrollView(this);
@@ -4650,23 +4547,23 @@ public final class MainActivity extends GateActivity {
                     .with("merchantdate:" + vendor, Long.toString(System.currentTimeMillis()))
                     .with("category:" + message.fingerprint(), category), afterChange, onPanelEdited != null, null);
                 new AlertDialog.Builder(dialogContext()).setTitle("Apply to " + rows.length + " Similar Transactions?")
-                    .setItems(rows, null).setNegativeButton("Cancel", null).setNeutralButton("Future Only", (v, w) -> future.run())
-                    .setPositiveButton("Apply to All", (v, w) -> saveDailyInternal(d -> d.with("merchant:" + vendor, category)
+                    .setItems(rows, null).setNegativeButton(R.string.ui_button_cancel_19766e, null).setNeutralButton(R.string.ui_button_future_only_8e9b32, (v, w) -> future.run())
+                    .setPositiveButton(R.string.ui_button_apply_to_all_4e511c, (v, w) -> saveDailyInternal(d -> d.with("merchant:" + vendor, category)
                         .with("merchantdate:" + vendor, "0").with("category:" + message.fingerprint(), category), () -> {
                             afterChange.run();
                             new AlertDialog.Builder(dialogContext())
                                 .setTitle("Applied to " + rows.length + " Similar Transactions")
                                 .setMessage("Saved " + hint + " → " + category + ".")
-                                .setPositiveButton("OK", null)
-                                .setNeutralButton("Undo", (ud, uw) -> saveDailyInternal(d -> previousDaily, afterChange, onPanelEdited != null, null))
+                                .setPositiveButton(R.string.ui_button_ok_565339, null)
+                                .setNeutralButton(R.string.ui_button_undo_a8283a, (ud, uw) -> saveDailyInternal(d -> previousDaily, afterChange, onPanelEdited != null, null))
                                 .show();
                         }, onPanelEdited != null, null)).show();
             });
         });
-        var builder = new AlertDialog.Builder(dialogContext()).setTitle("Change spending category").setView(scroll)
+        var builder = new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_change_spending_category_1535dd).setView(scroll)
             .setNegativeButton(returnToList == null ? "Cancel" : "Back", (dialog, choice) -> {
                 if (returnToList != null) returnToList.run();
-            }).setPositiveButton("Save category", null);
+            }).setPositiveButton(R.string.ui_button_save_category_6fc49b, null);
         if (returnToList != null) builder.setOnCancelListener(dialog -> returnToList.run());
         var dialog = builder.show();
         Runnable subEditDone = onPanelEdited != null ? () -> onPanelEdited.accept(true) : returnToList;
@@ -4740,9 +4637,9 @@ public final class MainActivity extends GateActivity {
         var rows = column();
         panel.addView(rows);
         var items = new ArrayList<SplitRow>();
-        var dialog = new AlertDialog.Builder(dialogContext()).setTitle("Split expense by category").setView(scroll)
-            .setNegativeButton("Cancel", (view, choice) -> { if (returnToList != null) returnToList.run(); })
-            .setPositiveButton("Save split", null).create();
+        var dialog = new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_split_expense_by_category_db9e45).setView(scroll)
+            .setNegativeButton(R.string.ui_button_cancel_19766e, (view, choice) -> { if (returnToList != null) returnToList.run(); })
+            .setPositiveButton(R.string.ui_button_save_split_3c2a6a, null).create();
         var add = button(panel, "Add category", () -> {});
         if (message.hasSplit()) button(panel, "Remove category split", () -> confirmRemoveCategorySplit(message, dialog, returnToList));
         if (returnToList != null) dialog.setOnCancelListener(view -> returnToList.run());
@@ -4783,7 +4680,7 @@ public final class MainActivity extends GateActivity {
                 CategorySplit.validate(parts, Ledger.expense(message));
                 updateCategorySplit(message, parts, dialog, returnToList);
             } catch (ArithmeticException | IllegalArgumentException error) {
-                status.setText("Check the split amounts.");
+                status.setText(R.string.ui_text_check_the_split_amounts_3ff195);
             }
         });
         refresh.run();
@@ -4861,10 +4758,10 @@ public final class MainActivity extends GateActivity {
     }
 
     private void confirmRemoveCategorySplit(Ledger.Message item, AlertDialog editor, Runnable after) {
-        new AlertDialog.Builder(dialogContext()).setTitle("Remove category split?")
+        new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_remove_category_split_587619)
             .setMessage("The full expense will return to " + Ledger.category(item) + ".")
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Remove", (dialog, choice) -> updateCategorySplit(
+            .setNegativeButton(R.string.ui_button_cancel_19766e, null)
+            .setPositiveButton(R.string.ui_button_remove_c3812f, (dialog, choice) -> updateCategorySplit(
                 item, Collections.emptyList(), editor, after)).show();
     }
 
@@ -4907,7 +4804,7 @@ public final class MainActivity extends GateActivity {
         text(panel, expenseTitle(item), 17, INK, true);
         text(panel, "You paid " + money(Ledger.expense(item)) + " · Your share "
             + money(CategorySplit.rupees(item.people.personal())), 14, MUTED, false);
-        var dialog = new AlertDialog.Builder(dialogContext()).setTitle("People split").setView(scroll)
+        var dialog = new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_people_split_10b886).setView(scroll)
             .setNegativeButton(back == null ? "Close" : "Back", (view, choice) -> { if (back != null) back.run(); })
             .create();
         for (var share : item.people.shares().subList(1, item.people.shares().size())) {
@@ -4921,10 +4818,10 @@ public final class MainActivity extends GateActivity {
             });
         }
         button(panel, "Edit shares", () -> { dialog.dismiss(); editPeople(item, back); });
-        button(panel, "Remove people split", () -> new AlertDialog.Builder(dialogContext()).setTitle("Remove people split?")
+        button(panel, "Remove people split", () -> new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_remove_people_split_d4f409)
             .setMessage("The full debit will count as your spending. This clears the balances and "
                 + item.people.repayments().size() + " recorded repayments. Any linked SMS credits return to their original classification.")
-            .setNegativeButton("Cancel", null).setPositiveButton("Remove", (view, choice) ->
+            .setNegativeButton(R.string.ui_button_cancel_19766e, null).setPositiveButton(R.string.ui_button_remove_c3812f, (view, choice) ->
                 savePeople(item, PeopleSplit.REMOVED, dialog, back, "People split removed.")).show());
         if (back != null) dialog.setOnCancelListener(view -> back.run());
         dialog.show();
@@ -4977,11 +4874,11 @@ public final class MainActivity extends GateActivity {
         var rows = new ArrayList<PersonRow>();
         var add = button(panel, "Add person", () -> {});
         var payments = item.hasPeople() ? item.people.repayments() : Collections.<PeopleSplit.Repayment>emptyList();
-        var dialog = new AlertDialog.Builder(dialogContext()).setTitle("Split with people").setView(scroll)
-            .setNegativeButton("Cancel", (view, choice) -> {
+        var dialog = new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_split_with_people_5513de).setView(scroll)
+            .setNegativeButton(R.string.ui_button_cancel_19766e, (view, choice) -> {
                 if (item.hasPeople()) reopenPeople(item, back);
                 else if (back != null) back.run();
-            }).setPositiveButton("Save split", null).create();
+            }).setPositiveButton(R.string.ui_button_save_split_3c2a6a, null).create();
         dialog.setOnCancelListener(view -> {
             if (item.hasPeople()) reopenPeople(item, back);
             else if (back != null) back.run();
@@ -5112,7 +5009,7 @@ public final class MainActivity extends GateActivity {
         panel.setPadding(dp(20), 0, dp(20), dp(12));
         var scroll = new ScrollView(this);
         scroll.addView(panel);
-        var dialog = new AlertDialog.Builder(dialogContext()).setTitle("Owed to me").setView(scroll).setPositiveButton("Close", null).create();
+        var dialog = new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_owed_to_me_6af3b6).setView(scroll).setPositiveButton(R.string.ui_button_close_7d9eb7, null).create();
         if (people.isEmpty()) {
             text(panel, "Open an expense and tap Split with people to track what others owe.", 15, MUTED, false);
         } else {
@@ -5144,7 +5041,7 @@ public final class MainActivity extends GateActivity {
         new AlertDialog.Builder(dialogContext()).setTitle(person).setItems(labels, (view, choice) -> {
             var line = lines.get(choice);
             showRepayments(line.expense(), line.share(), this::showOwed);
-        }).setNegativeButton("Back", (view, choice) -> showOwed()).setOnCancelListener(view -> showOwed()).show();
+        }).setNegativeButton(R.string.ui_button_back_76900f, (view, choice) -> showOwed()).setOnCancelListener(view -> showOwed()).show();
     }
 
     private void showRepayments(Ledger.Message item, PeopleSplit.Share share, Runnable back) {
@@ -5156,7 +5053,7 @@ public final class MainActivity extends GateActivity {
         long due = item.people.due(share);
         text(panel, money(CategorySplit.rupees(due)) + " outstanding", 17, PINE, true);
         var editor = new AlertDialog.Builder(dialogContext()).setTitle(share.name() + " · Repayments").setView(scroll)
-            .setNegativeButton("Back", (view, choice) -> back.run()).setOnCancelListener(view -> back.run()).create();
+            .setNegativeButton(R.string.ui_button_back_76900f, (view, choice) -> back.run()).setOnCancelListener(view -> back.run()).create();
         if (due > 0 && item.people.repayments().size() < PeopleSplit.MAX_PAYMENTS) {
             button(panel, "Record manual repayment", () -> manualRepayment(item, share, due, editor, back));
             var matches = PeopleSplit.suggestions(messages, item, share, usedRepaymentSms(), 5);
@@ -5174,10 +5071,10 @@ public final class MainActivity extends GateActivity {
             text(row, money(CategorySplit.rupees(saved.paise())) + " · " + (saved.smsKey() == null ? "Manual" : "Matched SMS")
                 + " · " + MESSAGE_DATE.format(Instant.ofEpochMilli(saved.date()).atZone(zone)), 14, INK, true);
             control(row, "Remove repayment", false, "chip", () ->
-                new AlertDialog.Builder(dialogContext()).setTitle("Remove repayment?")
+                new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_remove_repayment_bd0353)
                     .setMessage("The amount will be owed again." + (saved.smsKey() == null ? ""
                         : " The linked credit returns to its original classification."))
-                    .setNegativeButton("Cancel", null).setPositiveButton("Remove", (view, choice) -> {
+                    .setNegativeButton(R.string.ui_button_cancel_19766e, null).setPositiveButton(R.string.ui_button_remove_c3812f, (view, choice) -> {
                         var next = new ArrayList<>(item.people.repayments());
                         next.remove(saved);
                         savePeople(item, new PeopleSplit.Plan(item.people.shares(), next), editor, back, "Repayment removed.");
@@ -5192,7 +5089,7 @@ public final class MainActivity extends GateActivity {
         var amount = splitInput("Amount in ₹", "", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL, 20);
         fields.addView(amount);
         var dialog = new AlertDialog.Builder(dialogContext()).setTitle("Record repayment from " + share.name()).setView(fields)
-            .setNegativeButton("Cancel", null).setPositiveButton("Record", null).show();
+            .setNegativeButton(R.string.ui_button_cancel_19766e, null).setPositiveButton(R.string.ui_button_record_bfdd51, null).show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             try {
                 long paise = enteredPaise(amount.getText().toString().trim());
@@ -5214,7 +5111,7 @@ public final class MainActivity extends GateActivity {
         new AlertDialog.Builder(dialogContext()).setTitle("Confirm repayment from " + share.name() + "?")
             .setMessage(money(credit.transaction().amount) + " will reduce the amount owed and be classified as a repayment.\n\n"
                 + credit.body)
-            .setNegativeButton("Cancel", null).setPositiveButton("Confirm", (view, choice) -> {
+            .setNegativeButton(R.string.ui_button_cancel_19766e, null).setPositiveButton(R.string.ui_button_confirm_eebdd2, (view, choice) -> {
                 String smsKey = CategoryReview.fingerprint(credit);
                 if (!messages.contains(credit) || usedRepaymentSms().contains(smsKey)) {
                     toast("This SMS is already linked or unavailable.");
@@ -5304,9 +5201,9 @@ public final class MainActivity extends GateActivity {
 
     private void clearBankSms() {
         if (busy || !archiveReady || demo) return;
-        new AlertDialog.Builder(dialogContext()).setTitle("Clear imported bank SMS?")
-            .setMessage("This removes imported SMS from Workbench and stops phone sync and bank SMS alerts. Manual trip expenses, budgets, and external backup files are kept.")
-            .setNegativeButton("Cancel", null).setPositiveButton("Clear", (dialog, choice) -> {
+        new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_clear_imported_bank_sms_bdae0d)
+            .setMessage(R.string.ui_text_this_removes_imported_sms_from_workbench_b12e32)
+            .setNegativeButton(R.string.ui_button_cancel_19766e, null).setPositiveButton(R.string.ui_button_clear_83b12c, (dialog, choice) -> {
                 PhoneSmsConsent.setConnected(this, false);
                 if (BuildConfig.PHONE_SMS) FinanceAlerts.setOptIn(this, false, false);
                 run(() -> new InboxData(store.clearImportedSms()), result -> {
@@ -5356,8 +5253,8 @@ public final class MainActivity extends GateActivity {
             .setMessage(BuildConfig.FINANCE_ONLY
                 ? "Android lets Workbench read received SMS so it can find supported bank alerts. Only those alerts are saved. Personal messages, offers and OTPs are skipped. You can decline and import a file or add trip expenses manually."
                 : "Allow access to copy received and sent texts into Workbench. Copies stay on this device unless you export a backup. Expense reports use aggregated amounts and counts.")
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Continue", (dialog, choice) -> {
+            .setNegativeButton(R.string.ui_button_cancel_19766e, null)
+            .setPositiveButton(R.string.ui_button_continue_31fbef, (dialog, choice) -> {
                 if (checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED) {
                     PhoneSmsConsent.setConnected(this, true);
                     watchRecentSms();
@@ -5389,7 +5286,7 @@ public final class MainActivity extends GateActivity {
         try {
             getContentResolver().registerContentObserver(android.provider.Telephony.Sms.CONTENT_URI, true, smsChanges);
             watchingSms = true;
-        } catch (SecurityException ignored) {
+        } catch (SecurityException ignored) { /* Permission or component access may be revoked; preserve the existing fallback. */
             // Manual refresh remains available if Android denies provider observation.
         }
         scheduleRecentSms();
@@ -5501,10 +5398,10 @@ public final class MainActivity extends GateActivity {
         if (request == 901) { render(); return; }
         if (request == PHONE_CONTACTS) {
             if (canReadContacts()) refreshContacts();
-            else new AlertDialog.Builder(dialogContext()).setTitle("Contact access unavailable")
-                .setMessage("You can allow Contacts in Workbench’s Android app permissions.")
-                .setNegativeButton("Close", null)
-                .setPositiveButton("App info", (dialog, choice) -> startActivity(new Intent(
+            else new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_contact_access_unavailable_5f891c)
+                .setMessage(R.string.ui_text_you_can_allow_contacts_in_workbench_s_an_934820)
+                .setNegativeButton(R.string.ui_button_close_7d9eb7, null)
+                .setPositiveButton(R.string.ui_button_app_info_dde0d3, (dialog, choice) -> startActivity(new Intent(
                     Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null)))).show();
             if (canReadContacts()) render();
             return;
@@ -5537,12 +5434,12 @@ public final class MainActivity extends GateActivity {
     }
 
     private void showSmsPermissionUnavailable(boolean forAlerts) {
-        new AlertDialog.Builder(dialogContext()).setTitle("SMS access unavailable")
+        new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_sms_access_unavailable_ddc1bd)
             .setMessage(forAlerts
                 ? "Check SMS permission in App info. Some installers restrict incoming SMS access, which is required for live alerts."
                 : "Check SMS permission in App info. Some installers restrict access to SMS. If the permission switch is unavailable, use SMS XML import.")
-            .setNegativeButton("Close", null)
-            .setPositiveButton("App info", (dialog, choice) ->
+            .setNegativeButton(R.string.ui_button_close_7d9eb7, null)
+            .setPositiveButton(R.string.ui_button_app_info_dde0d3, (dialog, choice) ->
                 startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                     Uri.fromParts("package", getPackageName(), null)))).show();
     }
@@ -5630,10 +5527,10 @@ public final class MainActivity extends GateActivity {
                         ? error.getMessage()
                         : "Check SMS Permission in App Info or Retry Reading Your Inbox.";
                     new AlertDialog.Builder(dialogContext())
-                        .setTitle("Could Not Read Phone SMS")
+                        .setTitle(R.string.ui_title_could_not_read_phone_sms_9b3e31)
                         .setMessage(detail)
-                        .setNegativeButton("Close", null)
-                        .setPositiveButton("Retry", (d, w) -> syncSms())
+                        .setNegativeButton(R.string.ui_button_close_7d9eb7, null)
+                        .setPositiveButton(R.string.ui_button_retry_942087, (d, w) -> syncSms())
                         .show();
                 });
             } finally {
@@ -5911,7 +5808,7 @@ public final class MainActivity extends GateActivity {
                 runOnUiThread(() -> {
                     if (!isDestroyed() && capturedRevision == WorkbenchStore.revision()) homeActions = actions;
                 });
-            } catch (Exception ignored) { }
+            } catch (Exception failure) { SafeLog.failure("MainActivity-site-5914", failure); }
             store.saveHomeSummary(summary);
         });
     }
@@ -5980,12 +5877,12 @@ public final class MainActivity extends GateActivity {
                 var r=rows.get(i); var m=r.entry();
                 labels[i]=r.status()+" · "+DailyLedger.vendor(m)+" · "+money(m.transaction().amount)+" · "+Instant.ofEpochMilli(m.date).atZone(zone).toLocalDate();
             }
-            new AlertDialog.Builder(dialogContext()).setTitle("Statement preview · select missing entries")
+            new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_statement_preview_select_missing_entries_33edfe)
                 .setMultiChoiceItems(labels,chosen,(dialog,index,checked)->{
                     if(checked && !rows.get(index).status().equals("Missing")) {
                         ((AlertDialog)dialog).getListView().setItemChecked(index,false); chosen[index]=false;
                     }
-                }).setNegativeButton("Cancel",null).setPositiveButton("Import selected",(dialog,w)->{
+                }).setNegativeButton(R.string.ui_button_cancel_19766e,null).setPositiveButton(R.string.ui_button_import_selected_c1a5a5,(dialog,w)->{
                     var entries=new ArrayList<Ledger.Message>();
                     for(int i=0;i<chosen.length;i++) if(chosen[i] && rows.get(i).status().equals("Missing")) entries.add(rows.get(i).entry());
                     if(!entries.isEmpty()) run(()->new InboxData(store.appendStatement(entries)), result->{setInbox(result);render();toast("Statement imported.");});
@@ -6000,8 +5897,8 @@ public final class MainActivity extends GateActivity {
         fields.addView(key);
         fields.addView(again);
         text(fields, "Workbench uses this passphrase to create and verify a new encrypted file in the chosen folder.", 14, MUTED, false);
-        var dialog = new AlertDialog.Builder(dialogContext()).setTitle("Enable scheduled backups").setView(fields)
-            .setNegativeButton("Cancel", null).setPositiveButton("Enable", null).show();
+        var dialog = new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_enable_scheduled_backups_adcf06).setView(fields)
+            .setNegativeButton(R.string.ui_button_cancel_19766e, null).setPositiveButton(R.string.ui_button_enable_5342e0, null).show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             String passphrase = key.getText().toString();
             if (passphrase.length() < 12 || !passphrase.contentEquals(again.getText())) {
@@ -6031,7 +5928,7 @@ public final class MainActivity extends GateActivity {
         EditText confirm = secret("Repeat passphrase");
         if (exporting) fields.addView(confirm);
         var dialog = new AlertDialog.Builder(dialogContext()).setTitle(exporting ? "Encrypt backup" : "Unlock backup")
-            .setView(fields).setNegativeButton("Cancel", null).setPositiveButton("Continue", null).create();
+            .setView(fields).setNegativeButton(R.string.ui_button_cancel_19766e, null).setPositiveButton(R.string.ui_button_continue_31fbef, null).create();
         dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             String password = first.getText().toString();
             if (password.isEmpty() || (exporting && password.length() < 12)) {
@@ -6252,8 +6149,8 @@ public final class MainActivity extends GateActivity {
                                 String detail = error instanceof javax.crypto.AEADBadTagException
                                     ? "Wrong passphrase or damaged backup."
                                     : error instanceof IOException ? error.getMessage() : "Check the file format or connection and retry.";
-                                new AlertDialog.Builder(dialogContext()).setTitle("Could not complete the operation")
-                                    .setMessage(detail).setPositiveButton("Close", null).show();
+                                new AlertDialog.Builder(dialogContext()).setTitle(R.string.ui_title_could_not_complete_the_operation_3673c7)
+                                    .setMessage(detail).setPositiveButton(R.string.ui_button_close_7d9eb7, null).show();
                             }
                         }
                         drainTaskQueue();

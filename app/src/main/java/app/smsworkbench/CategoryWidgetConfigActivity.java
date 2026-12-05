@@ -93,7 +93,7 @@ public final class CategoryWidgetConfigActivity extends Activity {
                         : "No Limit Yet";
                     entries.add(new Entry(catId, daily.displayName(catId), detail));
                 }
-            } catch (Exception ignored) {
+            } catch (Exception failure) { SafeLog.failure("CategoryWidgetConfigActivity-site-96", failure);
                 for (String catId : Ledger.CATEGORIES) {
                     entries.add(new Entry(catId, catId, "No Limit Yet"));
                 }

@@ -1,6 +1,7 @@
 name: Release merged pull requests
 on:
   pull_request_target:
+    branches: [main]
     types: [closed]
   schedule:
     - cron: '17,47 * * * *'
@@ -19,25 +20,26 @@ jobs:
     outputs:
       prs: ${{ steps.list.outputs.prs }}
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
       - id: list
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
+          CAN_SIGN: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' && secrets.RELEASE_STORE_PASSWORD != '' && secrets.RELEASE_KEY_ALIAS != '' && secrets.RELEASE_KEY_PASSWORD != '' }}
         shell: bash
         run: |
           set -euo pipefail
+          gh api --paginate "repos/$REPO/releases?per_page=100" | jq -s 'add // []' > releases.json
           if [[ -n "$PR" ]]; then
             gh api "repos/$REPO/pulls/$PR" | jq -s '.' > pulls.json
           else
-            # Reconcile missed events starting with the two merged redesign PRs.
-            since=$(gh api "repos/$REPO/pulls/31" --jq .merged_at)
-            gh api --paginate "repos/$REPO/pulls?state=closed&sort=updated&direction=desc&per_page=100" |
-              jq -s --arg since "$since" 'add | map(select(.merged_at != null and .merged_at >= $since))' > pulls.json
+            gh api --paginate "repos/$REPO/pulls?base=main&state=closed&per_page=100" | jq -s 'add // []' > pulls.json
           fi
-          gh api --paginate "repos/$REPO/releases?per_page=100" | jq -s 'add // [] | map(select(.draft == false).tag_name)' > tags.json
-          jq -c --slurpfile tags tags.json '[.[] | select(.merged_at != null) | {number, sha:.merge_commit_sha, tag:("merge-pr-" + (.number|tostring))} | select(.tag as $tag | $tags[0] | index($tag) == null)][:200]' pulls.json |
-            sed 's/^/prs=/' >> "$GITHUB_OUTPUT"
+          python3 checks/release_candidates.py
   build:
     needs: discover
     if: needs.discover.outputs.prs != '[]'
@@ -49,41 +51,39 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: ${{ matrix.pr.sha }}
           persist-credentials: false
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@0b6dd653ba04f4f93bf581ec31e66cbd7dcb644d
         with:
-          gradle-version: '8.11.1'
-      - uses: android-actions/setup-android@v3
+          gradle-version: '9.6.0'
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
         with:
           packages: platforms;android-36 build-tools;36.0.0
       - name: Test and package Android editions
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/core" dist
-          javac -d "$RUNNER_TEMP/core" -sourcepath app/src/main/java checks/CoreCheck.java checks/MockupFlowCheck.java checks/AwarenessCheck.java checks/MandateNoticeCheck.java
-          java -ea -cp "$RUNNER_TEMP/core" app.smsworkbench.CoreCheck
-          java -ea -cp "$RUNNER_TEMP/core" app.smsworkbench.MockupFlowCheck
-          java -ea -cp "$RUNNER_TEMP/core" app.smsworkbench.AwarenessCheck
-          java -ea -cp "$RUNNER_TEMP/core" app.smsworkbench.MandateNoticeCheck
-          PYTHONPATH=. python3 -m unittest discover -s checks -p 'check_*.py'
-          if [[ -f gradlew ]]; then runner=(bash gradlew); else runner=(gradle); fi
-          "${runner[@]}" --no-daemon :app:assembleSideloadRelease :app:bundlePlayRelease :app:bundlePlayManualRelease
+          python3 checks/run_all.py --gradle
+          bash gradlew --no-daemon :app:assembleSideloadDebug :app:assembleSideloadRelease :app:bundlePlayRelease :app:bundlePlayManualRelease
           python3 checks/check_play_manifests.py
-          cp app/build/outputs/apk/sideload/release/*unsigned.apk dist/SMS-Workbench-sideload-unsigned.apk
-          cp app/build/outputs/bundle/playRelease/*.aab dist/SMS-Workbench-bank-sms.aab
-          cp app/build/outputs/bundle/playManualRelease/*.aab dist/SMS-Workbench-manual.aab
-          (cd dist && sha256sum *.apk *.aab > SHA256SUMS)
-      - uses: actions/upload-artifact@v4
+      - name: Sign and package versioned candidates
+        id: package
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: python3 checks/package_release.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: merge-pr-${{ matrix.pr.number }}-${{ github.run_attempt }}
+          name: merge-pr-${{ matrix.pr.number }}-${{ matrix.pr.sha }}-${{ steps.package.outputs.version }}
           path: dist/
+          overwrite: true
           if-no-files-found: error
   publish:
     needs: [discover, build]
@@ -99,9 +99,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: merge-pr-${{ matrix.pr.number }}-${{ github.run_attempt }}
+          pattern: merge-pr-${{ matrix.pr.number }}-${{ matrix.pr.sha }}-*
+          merge-multiple: true
           path: dist
       - name: Publish the tested merge
         env:
@@ -114,10 +115,20 @@ jobs:
           set -euo pipefail
           cd dist
           sha256sum --check SHA256SUMS
+          test "$(jq -r .commit metadata.json)" = "$SHA"
+          version=$(jq -r .version metadata.json)
           draft=$(gh release view "$TAG" -R "$REPO" --json isDraft -q .isDraft 2>/dev/null || true)
           if [[ "$draft" == false ]]; then exit 0; fi
           if [[ "$draft" != true ]]; then
-            gh release create "$TAG" -R "$REPO" --target "$SHA" --draft --title "SMS Workbench · PR #$PR" --notes "Built from merged PR #$PR at $SHA. The sideload APK and store bundles require release signing."
+            gh release create "$TAG" -R "$REPO" --target "$SHA" --draft --title "SMS Workbench $version · PR #$PR" --notes-file release-notes.md
           fi
-          gh release upload "$TAG" -R "$REPO" --clobber SMS-Workbench-sideload-unsigned.apk SMS-Workbench-bank-sms.aab SMS-Workbench-manual.aab SHA256SUMS
-          gh release edit "$TAG" -R "$REPO" --draft=false --latest=false
+          gh release upload "$TAG" -R "$REPO" --clobber ./*.apk ./*.aab SHA256SUMS metadata.json release-notes.md
+          gh release edit "$TAG" -R "$REPO" --title "SMS Workbench $version · PR #$PR" --notes-file release-notes.md
+          if [[ "$(jq -r .signed metadata.json)" == true ]]; then
+            # An existing draft may still carry the differently named unsigned APK.
+            gh release view "$TAG" -R "$REPO" --json assets --jq '.assets[].name | select(test("-sideload-unsigned[.]apk$"; "i"))' > unsigned-assets.txt
+            while IFS= read -r asset; do
+              gh release delete-asset "$TAG" "$asset" -R "$REPO" --yes
+            done < unsigned-assets.txt
+            gh release edit "$TAG" -R "$REPO" --draft=false --latest=false
+          fi

@@ -32,7 +32,7 @@ final class ExpenseLocation {
         var places = c.getSharedPreferences("expense_places", 0);
         String exact = places.getString("sms/" + prefix + message.date, null);
         if (exact != null) {
-            try { return decode(exact); } catch (Exception ignored) { }
+            try { return decode(exact); } catch (Exception failure) { SafeLog.failure("ExpenseLocation-site-35", failure); }
         }
         String result = null;
         for (var item : c.getSharedPreferences("expense_places", 0).getAll().entrySet()) {
@@ -41,14 +41,14 @@ final class ExpenseLocation {
                 if (Math.abs(Long.parseLong(item.getKey().substring(prefix.length())) - message.date) > 60_000) continue;
                 if (result != null) return null;
                 result = decode((String)item.getValue());
-            } catch (Exception ignored) { return null; }
+            } catch (Exception failure) { SafeLog.failure("ExpenseLocation-site-44", failure); return null; }
         }
         return result;
     }
     static String manualPin(Context context, Ledger.Message message) {
         String pin = context.getSharedPreferences("expense_places", 0).getString("pin/" + message.fingerprint(), null);
         if (pin == null) return null;
-        try { return decode(pin); } catch (Exception ignored) { return null; }
+        try { return decode(pin); } catch (Exception failure) { SafeLog.failure("ExpenseLocation-site-51", failure); return null; }
     }
 
     static void saveManualPin(Context context, Ledger.Message message, String coordinates) throws Exception {
@@ -85,7 +85,7 @@ final class ExpenseLocation {
                     activity.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, url));
                     return;
                 }
-            } catch (NumberFormatException ignored) {
+            } catch (NumberFormatException ignored) { /* Expected malformed optional input; preserve the existing fallback. */
             } catch (android.content.ActivityNotFoundException missing) {
                 android.widget.Toast.makeText(activity, "No app available to open the map link.", 0).show();
                 return;
@@ -106,60 +106,52 @@ final class ExpenseLocation {
         return "Capture enabled for new expense SMS.";
     }
 
-    static void capture(Context c, String sender, String body, long smsTime, BroadcastReceiver.PendingResult pending) {
+    // Called in the bounded receiver lane; location never owns the broadcast PendingResult.
+    static void capture(Context c, String sender, String body, long smsTime) {
         long receipt = System.currentTimeMillis();
-        new Thread(() -> {
-            Looper.prepare();
-            var handler = new Handler(Looper.myLooper());
-            var manager = c.getSystemService(LocationManager.class);
-            try {
-                LocationListener listener = new LocationListener() {
-                    public void onLocationChanged(Location fix) {
-                        long age = SystemClock.elapsedRealtimeNanos() - fix.getElapsedRealtimeNanos();
-                        if (age < 0 || age > 300_000_000_000L || !enabled(c) || !allowed(c)) return;
-                        try {
-                            String value = String.format(Locale.ROOT, "%.4f, %.4f (±%.0f m)", fix.getLatitude(), fix.getLongitude(), fix.getAccuracy());
-                            value += " · Fix at " + java.text.DateFormat.getTimeInstance().format(new java.util.Date(fix.getTime()));
-                            byte[] sealed = DeviceSecrets.encrypt("expense-place-v1", value.getBytes(StandardCharsets.UTF_8));
-                            String encoded = Base64.encodeToString(sealed, Base64.NO_WRAP);
-                            String key = prefix(sender, body);
-                            var editor = c.getSharedPreferences("expense_places", 0).edit().putString(key + receipt, encoded);
-                            if (smsTime > 0) editor.putString("sms/" + key + smsTime, encoded);
-                            editor.commit();
-                        } catch (Exception ignored) { }
-                        handler.getLooper().quit();
-                    }
-                    public void onProviderDisabled(String p) {}
-                    public void onProviderEnabled(String p) {}
-                    public void onStatusChanged(String p, int s, Bundle e) {}
-                };
-                var providers = manager.getProviders(true);
-                Location newest = null;
-                for (String provider : providers) {
-                    try {
-                        Location last = manager.getLastKnownLocation(provider);
-                        if (last != null && (newest == null || last.getElapsedRealtimeNanos() > newest.getElapsedRealtimeNanos())) newest = last;
-                    } catch (SecurityException | IllegalArgumentException unavailable) { }
-                }
-                long age = newest == null ? -1 : SystemClock.elapsedRealtimeNanos() - newest.getElapsedRealtimeNanos();
-                if (age >= 0 && age <= 300_000_000_000L) {
-                    listener.onLocationChanged(newest);
-                    return;
-                }
-                boolean requested = false;
+        var manager = c.getSystemService(LocationManager.class);
+        var fix = new java.util.concurrent.atomic.AtomicReference<Location>();
+        var ready = new java.util.concurrent.CountDownLatch(1);
+        LocationListener listener = new LocationListener() {
+            public void onLocationChanged(Location location) { fix.set(location); ready.countDown(); }
+            public void onProviderDisabled(String provider) {}
+            public void onProviderEnabled(String provider) {}
+            public void onStatusChanged(String provider, int status, Bundle extras) {}
+        };
+        try {
+            for (String provider : manager.getProviders(true)) {
                 try {
-                    for (String provider : providers) {
-                        try {
-                            manager.requestSingleUpdate(provider, listener, handler.getLooper());
-                            requested = true;
-                        } catch (SecurityException | IllegalArgumentException unavailable) { }
-                    }
-                    if (requested) {
-                        handler.postDelayed(handler.getLooper()::quit, 7000);
-                        Looper.loop();
-                    }
-                } finally { if (requested) manager.removeUpdates(listener); }
-            } catch (RuntimeException ignored) { } finally { pending.finish(); }
-        }, "expense-location").start();
+                    Location last = manager.getLastKnownLocation(provider);
+                    if (last != null && (fix.get() == null || last.getElapsedRealtimeNanos() > fix.get().getElapsedRealtimeNanos())) fix.set(last);
+                } catch (SecurityException | IllegalArgumentException unavailable) { SafeLog.failure("location-last", unavailable); }
+            }
+            Location newest = fix.get();
+            long age = newest == null ? -1 : SystemClock.elapsedRealtimeNanos() - newest.getElapsedRealtimeNanos();
+            if (age < 0 || age > 300_000_000_000L) {
+                fix.set(null);
+                for (String provider : manager.getProviders(true)) {
+                    try { manager.requestSingleUpdate(provider, listener, Looper.getMainLooper()); }
+                    catch (SecurityException | IllegalArgumentException unavailable) { SafeLog.failure("location-request", unavailable); }
+                }
+                ready.await(3, java.util.concurrent.TimeUnit.SECONDS);
+                newest = fix.get();
+            }
+            if (newest == null || Thread.currentThread().isInterrupted() || !enabled(c) || !allowed(c)) return;
+            age = SystemClock.elapsedRealtimeNanos() - newest.getElapsedRealtimeNanos();
+            if (age < 0 || age > 300_000_000_000L) return;
+            String value = String.format(Locale.ROOT, "%.4f, %.4f (±%.0f m)", newest.getLatitude(), newest.getLongitude(), newest.getAccuracy());
+            value += " · Fix at " + java.text.DateFormat.getTimeInstance().format(new java.util.Date(newest.getTime()));
+            byte[] sealed = DeviceSecrets.encrypt("expense-place-v1", value.getBytes(StandardCharsets.UTF_8));
+            String encoded = Base64.encodeToString(sealed, Base64.NO_WRAP);
+            String key = prefix(sender, body);
+            var editor = c.getSharedPreferences("expense_places", 0).edit().putString(key + receipt, encoded);
+            if (smsTime > 0) editor.putString("sms/" + key + smsTime, encoded);
+            if (!editor.commit()) throw new java.io.IOException("Location persistence unavailable");
+        } catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
+        catch (Exception unavailable) { SafeLog.failure("location-capture", unavailable); }
+        finally {
+            try { manager.removeUpdates(listener); }
+            catch (RuntimeException unavailable) { SafeLog.failure("location-cleanup", unavailable); }
+        }
     }
 }

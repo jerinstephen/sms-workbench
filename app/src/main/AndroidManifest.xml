@@ -3,7 +3,7 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <application android:label="@string/app_name" android:icon="@drawable/workbench_icon" android:theme="@style/WorkbenchTheme"
+    <application android:name="app.smsworkbench.WorkbenchApplication" android:label="@string/app_name" android:icon="@drawable/workbench_icon" android:theme="@style/WorkbenchTheme"
         android:allowBackup="false" android:usesCleartextTraffic="false">
         <provider android:name="app.smsworkbench.TripReportFiles" android:authorities="${applicationId}.tripreports"
             android:exported="false" android:grantUriPermissions="true" />
@@ -84,14 +84,14 @@
             android:exported="false"
             android:excludeFromRecents="true" />
         <receiver android:name="app.smsworkbench.UpiPaydayWidget"
-            android:exported="false" android:label="UPI · Safe to spend">
+            android:exported="false" android:label="@string/payday_upi_safe_to_spend">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/upi_payday_info" />
         </receiver>
         <receiver android:name="app.smsworkbench.CardPaydayWidget"
-            android:exported="false" android:label="Credit card · Safe to spend">
+            android:exported="false" android:label="@string/payday_card_safe_to_spend">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -113,7 +113,7 @@
         <service android:name="app.smsworkbench.CheckBuyTileService"
             android:exported="true"
             android:icon="@drawable/trip_upi"
-            android:label="Check Before You Buy"
+            android:label="@string/check_buy_long"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />

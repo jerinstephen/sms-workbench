@@ -111,15 +111,11 @@ public final class FinanceAlerts extends BroadcastReceiver {
             if (parsed == null) return;
             long timestamp = parts[0].getTimestampMillis();
             var pending = goAsync();
-            new Thread(() -> {
-                try {
-                    if (financeEnabled) sendFinancial(context, parsed, message, sender, id, timestamp);
-                } finally {
-                    if (location && parsed.kind == FinanceSms.Kind.EXPENSE)
-                        ExpenseLocation.capture(context, sender, message, timestamp, pending);
-                    else pending.finish();
-                }
-            }, "spending-alert").start();
+            BroadcastWork.execute(pending, () -> {
+                if (financeEnabled) sendFinancial(context, parsed, message, sender, id, timestamp);
+                if (!Thread.currentThread().isInterrupted() && location && parsed.kind == FinanceSms.Kind.EXPENSE)
+                    ExpenseLocation.capture(context, sender, message, timestamp);
+            });
         }
     }
 
@@ -232,7 +228,7 @@ public final class FinanceAlerts extends BroadcastReceiver {
             boolean otp=OTP_CHANNEL.equals(notice.getNotification().getChannelId()) || "quiet_otp".equals(notice.getNotification().getChannelId());
             var builder=Notification.Builder.recoverBuilder(context,notice.getNotification());
             NotificationFactory.privacy(context,builder,otp?"OTP received":"Transaction alert",otp);
-            try { manager.notify(notice.getTag(),notice.getId(),builder.build()); } catch(SecurityException revoked) { }
+            try { manager.notify(notice.getTag(),notice.getId(),builder.build()); } catch(SecurityException revoked) { /* Permission or component access may be revoked; preserve the existing fallback. */ }
         }
     }
 
@@ -257,7 +253,7 @@ public final class FinanceAlerts extends BroadcastReceiver {
                 manager.notify("money-summary",809,summary.build());
             }
             return true;
-        } catch (SecurityException ignored) {
+        } catch (SecurityException ignored) { /* Permission or component access may be revoked; preserve the existing fallback. */
             // Android may revoke notification access between the check and delivery.
             return false;
         }

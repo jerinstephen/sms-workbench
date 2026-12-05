@@ -59,7 +59,7 @@ final class WidgetPrivacy {
                 int b = Math.max(1, Integer.parseInt(parts[1].trim()));
                 int c = Math.max(1, Integer.parseInt(parts[2].trim()));
                 return new int[]{a, b, c};
-            } catch (NumberFormatException ignored) {}
+            } catch (NumberFormatException ignored) { /* Expected malformed optional input; preserve the existing fallback. */}
         }
         return new int[]{50, 100, 200};
     }

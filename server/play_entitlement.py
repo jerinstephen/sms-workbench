@@ -1,10 +1,37 @@
 """Serve verify with a TLS reverse proxy and Google application-default credentials."""
 import json
 import os
+import threading
+import time
 from datetime import datetime, timezone
 from urllib.parse import quote
 
 PRODUCT = "workbench_pro"
+
+
+class RateLimiter:
+    """Bounded, process-local fixed windows; REMOTE_ADDR must come from a trusted proxy."""
+    def __init__(self, per_ip=10, global_limit=120, seconds=60):
+        self.per_ip, self.global_limit, self.seconds = per_ip, global_limit, seconds
+        self.lock = threading.Lock()
+        self.window = None
+        self.count = 0
+        self.clients = {}
+
+    def allow(self, address, now=None):
+        with self.lock:
+            window = int((time.monotonic() if now is None else now) // self.seconds)
+            if self.window is None or window > self.window:
+                self.window, self.count, self.clients = window, 0, {}
+            used = self.clients.get(address, 0)
+            if self.count >= self.global_limit or used >= self.per_ip:
+                return False
+            self.count += 1
+            self.clients[address] = used + 1
+            return True
+
+
+LIMITER = RateLimiter()
 
 def entitlement(data, now):
     states = {"SUBSCRIPTION_STATE_ACTIVE", "SUBSCRIPTION_STATE_IN_GRACE_PERIOD", "SUBSCRIPTION_STATE_CANCELED"}
@@ -15,6 +42,10 @@ def entitlement(data, now):
     return int(expiry.timestamp() * 1000) if expiry > now else 0
 
 def verify(environ, start_response):
+    if not LIMITER.allow(environ.get("REMOTE_ADDR", "unknown")):
+        start_response("429 Too Many Requests", [("Content-Type", "application/json"),
+                       ("Cache-Control", "no-store"), ("Retry-After", "60")])
+        return [b"{}"]
     try:
         if environ["REQUEST_METHOD"] != "POST":
             raise ValueError()

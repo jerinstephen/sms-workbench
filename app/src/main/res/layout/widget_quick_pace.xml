@@ -32,7 +32,7 @@
             android:ellipsize="end"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="Set your pace"
+            android:text="@string/ui_text_set_your_pace_845aaf"
             android:textColor="@color/widget_text"
             android:textSize="16sp"
             android:textStyle="bold" />
@@ -45,7 +45,7 @@
             android:ellipsize="end"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="Takes about a minute"
+            android:text="@string/ui_text_takes_about_a_minute_9d399e"
             android:textColor="@color/widget_secondary"
             android:textSize="12sp" />
     </LinearLayout>
@@ -55,7 +55,7 @@
         android:layout_width="48dp"
         android:layout_height="48dp"
         android:background="@drawable/widget_circle_rose"
-        android:contentDescription="Pause Before Buying"
+        android:contentDescription="@string/ui_text_pause_before_buying_304486"
         android:padding="13dp"
         android:scaleType="fitCenter"
         android:src="@drawable/ic_widget_clock" />

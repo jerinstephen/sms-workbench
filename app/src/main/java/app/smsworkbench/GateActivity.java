@@ -31,15 +31,15 @@ abstract class GateActivity extends Activity {
         final String id = "stephen.bj@ybl";
         final String recipient = "B JERIN STEPHEN";
         var dialog = new AlertDialog.Builder(this)
-            .setTitle("Support via UPI")
+            .setTitle(R.string.ui_title_support_via_upi_569395)
             .setMessage(recipient + "\n" + id)
-            .setNeutralButton("Copy ID", (d, w) -> {
+            .setNeutralButton(R.string.ui_button_copy_id_72ac0d, (d, w) -> {
                 var clipboard = getSystemService(android.content.ClipboardManager.class);
                 clipboard.setPrimaryClip(android.content.ClipData.newPlainText("UPI ID", id));
                 Toast.makeText(this, "UPI ID copied", Toast.LENGTH_SHORT).show();
             })
-            .setNegativeButton("Close", null)
-            .setPositiveButton("Open UPI app", null).create();
+            .setNegativeButton(R.string.ui_button_close_7d9eb7, null)
+            .setPositiveButton(R.string.ui_button_open_upi_app_90c2d0, null).create();
         dialog.show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             var uri = new android.net.Uri.Builder().scheme("upi").authority("pay")
@@ -58,7 +58,6 @@ abstract class GateActivity extends Activity {
     private static int visible;
     private static final Handler clock = new Handler(Looper.getMainLooper());
     private static final Runnable lock = () -> { if (visible == 0) unlocked = false; };
-    private static long retryAfter;
     private PinUnlockView gate;
     private boolean resumed;
     private final java.util.ArrayDeque<Runnable> afterUnlock = new java.util.ArrayDeque<>();
@@ -148,58 +147,55 @@ abstract class GateActivity extends Activity {
         var content = findViewById(android.R.id.content);
         content.setVisibility(View.INVISIBLE);
         if (gate != null && gate.isShowing()) return;
-        int length = gatePreferences().getInt("pin_length", 0);
-        if (length < 6 || length > 12) length = 0;
-        int expected = length;
+        // Six digits for new PINs; explicit submission retains 6..12-digit legacy support.
+        // Never read/display the stored PIN length on the lock screen.
+        int expected = 0;
         gate = new PinUnlockView(this, expected, pin -> verify(pin, expected, content));
         gate.show();
     }
 
     private void verify(String typed, int expected, View content) {
         var screen = gate;
-        if (SystemClock.elapsedRealtime() < retryAfter) {
-            screen.rejected("Wait a few seconds before trying again.", expected != 0);
-            return;
-        }
         screen.verifying();
-        new Thread(() -> {
-            boolean matched = false;
-            try {
-                byte[] verifier = Base64.decode(gatePreferences().getString("verifier", ""), Base64.NO_WRAP);
-                matched = verifier.length == 48 && MessageDigest.isEqual(Arrays.copyOfRange(verifier, 16, 48),
-                    hash(typed, Arrays.copyOf(verifier, 16)));
-            } catch (Exception ignored) {}
-            boolean accepted = matched;
+        if (!AppTasks.execute(() -> {
+            var result = PinSecurity.verify(this, typed, false);
             runOnUiThread(() -> {
-                if (!accepted) retryAfter = SystemClock.elapsedRealtime() + 6000;
                 if (isDestroyed() || isFinishing() || gate != screen) return;
                 if (!resumed) {
                     screen.rejected("Enter your PIN again.", true);
                     return;
                 }
-                if (accepted) {
-                    retryAfter = 0;
-                    gatePreferences().edit().putInt("pin_length", typed.length()).apply();
+                if (result == PinSecurity.Result.ACCEPTED) {
                     unlocked = true;
                     screen.dismiss();
                     content.setVisibility(View.VISIBLE);
                     while (!afterUnlock.isEmpty()) afterUnlock.removeFirst().run();
-                } else {
-                    boolean mayBeLong = expected == 0 && typed.length() == 6;
-                    screen.rejected(mayBeLong ? "Incorrect PIN. If yours is longer, finish entering it and tap Unlock after a few seconds."
-                        : "Incorrect PIN. Try again in a few seconds.", !mayBeLong);
-                }
+                } else screen.rejected(PinSecurity.message(result), true);
             });
-        }, "workbench-pin").start();
+        })) screen.rejected("PIN verification busy. Please try again.", true);
     }
 
     void configureLock() {
         if (enabled()) {
-            new AlertDialog.Builder(this).setTitle("Remove PIN lock?")
-                .setNegativeButton("Cancel", null).setPositiveButton("Remove", (dialog, which) -> {
-                    gatePreferences().edit().remove("verifier").remove("pin_length").apply();
-                    SpendingWidget.refresh(this);
-                }).show();
+            var current = secretEntry("Current PIN");
+            current.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(12)});
+            var removal = new AlertDialog.Builder(this).setTitle(R.string.ui_title_remove_pin_lock_8d01e6)
+                .setView(current).setNegativeButton(R.string.ui_button_cancel_19766e, null).setPositiveButton(R.string.ui_button_remove_c3812f, null).show();
+            removal.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
+                String typed = current.getText().toString();
+                button.setEnabled(false);
+                if (!AppTasks.execute(() -> {
+                    var result = PinSecurity.verify(this, typed, true);
+                    if (result == PinSecurity.Result.ACCEPTED) WidgetUpdater.updateAll(this);
+                    runOnUiThread(() -> {
+                        if (isDestroyed() || isFinishing()) return;
+                        button.setEnabled(true);
+                        current.setText("");
+                        if (result == PinSecurity.Result.ACCEPTED) removal.dismiss();
+                        else current.setError(PinSecurity.message(result));
+                    });
+                })) { button.setEnabled(true); current.setError("PIN verification busy. Please try again."); }
+            });
             return;
         }
         var pin = secretEntry("New 6-digit PIN");
@@ -208,8 +204,8 @@ abstract class GateActivity extends Activity {
         row.setOrientation(LinearLayout.VERTICAL);
         row.addView(pin);
         row.addView(repeat);
-        var dialog = new AlertDialog.Builder(this).setTitle("Set Workbench PIN").setView(row)
-            .setNegativeButton("Cancel", null).setPositiveButton("Set PIN", null).show();
+        var dialog = new AlertDialog.Builder(this).setTitle(R.string.ui_title_set_workbench_pin_170411).setView(row)
+            .setNegativeButton(R.string.ui_button_cancel_19766e, null).setPositiveButton(R.string.ui_button_set_pin_02c618, null).show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             String typed = pin.getText().toString();
             if (!typed.matches("[0-9]{6}") || !typed.equals(repeat.getText().toString())) {
@@ -217,24 +213,29 @@ abstract class GateActivity extends Activity {
                 return;
             }
             view.setEnabled(false);
-            new Thread(() -> {
+            if (!AppTasks.execute(() -> {
                 try {
                     byte[] salt = new byte[16];
                     new SecureRandom().nextBytes(salt);
-                    byte[] verifier = java.nio.ByteBuffer.allocate(48).put(salt).put(hash(typed, salt)).array();
+                    byte[] verifier = java.nio.ByteBuffer.allocate(48).put(salt).put(PinHash.hash(typed, salt)).array();
+                    if (!gatePreferences().edit().putString("verifier", Base64.encodeToString(verifier, Base64.NO_WRAP))
+                            .remove("pin_length").remove("failures").remove("next_allowed")
+                            .remove("throttle_boot").remove("throttle_delay").commit())
+                        throw new IllegalStateException("Could not persist PIN setup");
+                    WidgetUpdater.updateAll(this);
                     runOnUiThread(() -> {
                         if (isDestroyed() || isFinishing()) return;
                         unlocked = true;
-                        gatePreferences().edit().putString("verifier", Base64.encodeToString(verifier, Base64.NO_WRAP)).putInt("pin_length", 6).apply();
                         getSystemService(NotificationManager.class).cancelAll();
-                        SpendingWidget.refresh(this);
+                        WidgetUpdater.updateAll(this);
                         dialog.dismiss();
                         Toast.makeText(this, "Workbench PIN enabled.", Toast.LENGTH_SHORT).show();
                     });
                 } catch (Exception error) {
+                    SafeLog.failure("pin-setup", error);
                     runOnUiThread(() -> { repeat.setError("Could not set PIN."); view.setEnabled(true); });
                 }
-            }, "workbench-pin").start();
+            })) { repeat.setError("PIN setup busy. Please try again."); view.setEnabled(true); }
         });
     }
 
@@ -247,9 +248,4 @@ abstract class GateActivity extends Activity {
         return view;
     }
 
-    private byte[] hash(String pin, byte[] salt) throws Exception {
-        var spec = new PBEKeySpec(pin.toCharArray(), salt, 150_000, 256);
-        try { return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded(); }
-        finally { spec.clearPassword(); }
-    }
 }

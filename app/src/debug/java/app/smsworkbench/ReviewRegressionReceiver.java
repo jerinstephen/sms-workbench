@@ -13,6 +13,78 @@ public final class ReviewRegressionReceiver extends BroadcastReceiver {
         new Thread(() -> {
             try {
                 var store = new WorkbenchStore(context);
+                if (intent.getBooleanExtra("schedule_job", false)) {
+                    SmsSyncJob.schedule(context);
+                    android.util.Log.i("SmsWorkbenchReview", "READY scheduled SMS job");
+                    return;
+                }
+                if (intent.getBooleanExtra("pause_before_write", false)) {
+                    store.syncNewSms(new PhoneInbox.Progress() {
+                        public void onProgress(int done, int total, List<Ledger.Message> rows) {}
+                        public boolean isPaused() { return false; }
+                        public void onStage(String stage) {
+                            if (stage.equals("Saving Bank Alerts")) {
+                                android.util.Log.i("SmsWorkbenchReview", "READY process-death boundary");
+                                try { Thread.sleep(60_000); }
+                                catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
+                            }
+                        }
+                    });
+                    return;
+                }
+                if (intent.getBooleanExtra("interrupt_sync", false)) {
+                    var db = WorkbenchDatabase.open(context);
+                    byte[] checkpoint = db.get("sync/provider-id");
+                    int count = store.read().inbox().messages().size();
+                    boolean interrupted = false;
+                    try {
+                        store.syncNewSms(new PhoneInbox.Progress() {
+                            public void onProgress(int done, int total, List<Ledger.Message> rows) {}
+                            public boolean isPaused() { return false; }
+                            public void onStage(String stage) {
+                                if (stage.equals("Saving Bank Alerts")) Thread.currentThread().interrupt();
+                            }
+                        });
+                    } catch (java.io.InterruptedIOException expected) { interrupted = true; }
+                    finally { Thread.interrupted(); }
+                    check(interrupted, "Interrupted between provider read and archive write");
+                    check(Arrays.equals(checkpoint, db.get("sync/provider-id")), "Interrupted sync checkpoint unchanged");
+                    WorkbenchStore.clearCacheForBenchmark();
+                    check(new WorkbenchStore(context).read().inbox().messages().size() == count, "No partial archive persisted");
+                    var workers = java.util.concurrent.Executors.newFixedThreadPool(2);
+                    try {
+                        var foreground = workers.submit(() -> new WorkbenchStore(context).syncNewSms(new PhoneInbox.Progress() {
+                            public void onProgress(int done, int total, List<Ledger.Message> rows) {}
+                            public boolean isPaused() { return false; }
+                        }));
+                        var background = workers.submit(() -> new WorkbenchStore(context).syncNewSms());
+                        foreground.get(60, java.util.concurrent.TimeUnit.SECONDS);
+                        background.get(60, java.util.concurrent.TimeUnit.SECONDS);
+                    } finally { workers.shutdownNow(); }
+                    WorkbenchStore.clearCacheForBenchmark();
+                    var imported = new WorkbenchStore(context).read().inbox().messages();
+                    check(imported.size() > count, "Retry persisted new messages");
+                    var fingerprints = new HashSet<String>();
+                    for (var message : imported) check(fingerprints.add(message.fingerprint()), "No duplicate transaction");
+                    var provider = PhoneInbox.read(context.getContentResolver());
+                    for (var message : provider) check(fingerprints.contains(message.fingerprint()), "No provider message lost");
+                    store.syncNewSms();
+                    check(store.read().inbox().messages().size() == imported.size(), "Repeated sync imports once");
+                    android.util.Log.i("SmsWorkbenchReview", "PASS interruption, cold read, concurrent foreground/background retry; messages=" + imported.size());
+                    return;
+                }
+                if (intent.getBooleanExtra("migrate_checkpoint", false)) {
+                    var db = WorkbenchDatabase.open(context);
+                    long last = new java.io.DataInputStream(new java.io.ByteArrayInputStream(db.get("sync/provider-id"))).readLong();
+                    db.parts().remove("sync/provider-id");
+                    context.getSharedPreferences("phone_sms", 0).edit().putLong("last_provider_id", last).commit();
+                    store.syncNewSms(); // Includes the no-new-SMS branch.
+                    check(new java.io.DataInputStream(new java.io.ByteArrayInputStream(db.get("sync/provider-id"))).readLong() == last, "Legacy checkpoint migrated to Room");
+                    check(!context.getSharedPreferences("phone_sms", 0).contains("last_provider_id"), "Legacy checkpoint cleared");
+                    store.syncNewSms();
+                    android.util.Log.i("SmsWorkbenchReview", "PASS idempotent legacy checkpoint migration with no new SMS");
+                    return;
+                }
                 if (intent.getBooleanExtra("sync", false)) {
                     long before = WorkbenchStore.revision();
                     store.syncNewSms();
@@ -22,6 +94,13 @@ public final class ReviewRegressionReceiver extends BroadcastReceiver {
                     if (intent.getBooleanExtra("expect_unchanged", false)) check(before == after, "Restart does not reimport provider SMS");
                     var db = WorkbenchDatabase.open(context);
                     check(db.parts().exists("sync/provider-id"), "Durable provider checkpoint exists");
+                    check(!context.getSharedPreferences("phone_sms", 0).contains("last_provider_id"), "Legacy checkpoint absent after sync");
+                    if (intent.getBooleanExtra("verify_provider", false)) {
+                        var imported = new HashSet<String>();
+                        for (var message : store.read().inbox().messages()) imported.add(message.fingerprint());
+                        for (var message : PhoneInbox.read(context.getContentResolver()))
+                            check(imported.contains(message.fingerprint()), "Seeded provider message persisted");
+                    }
                     long checkpoint = new java.io.DataInputStream(new java.io.ByteArrayInputStream(db.get("sync/provider-id"))).readLong();
                     android.util.Log.i("SmsWorkbenchReview", "PASS incremental SMS sync checkpoint=" + checkpoint + " before=" + before + " after=" + after);
                     return;

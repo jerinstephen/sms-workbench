@@ -76,7 +76,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="6dp"
-                android:text="Spent This Month" />
+                android:text="@string/ui_text_spent_this_month_502f8c" />
 
             <app.smsworkbench.MoneyTextView
                 android:id="@+id/insights_hero_total"
@@ -149,7 +149,7 @@
                 android:id="@+id/insights_label_btn"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Label the Biggest Groups · 2 Min" />
+                android:text="@string/ui_text_label_the_biggest_groups_2_min_361b2e" />
         </app.smsworkbench.WorkbenchCardView>
 
         <!-- Where It Went Category Breakdown -->
@@ -164,7 +164,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="10dp"
-                android:text="Where It Went" />
+                android:text="@string/ui_text_where_it_went_aed828" />
 
             <LinearLayout
                 android:id="@+id/insights_categories_list"
@@ -207,7 +207,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="6dp"
-                android:text="Worth a Look" />
+                android:text="@string/ui_text_worth_a_look_160550" />
 
             <TextView
                 android:id="@+id/insights_callout_body"
@@ -231,14 +231,14 @@
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="10dp"
                 android:layout_weight="1"
-                android:text="Savings What-If" />
+                android:text="@string/ui_text_savings_what_if_580b61" />
 
             <app.smsworkbench.WorkbenchChipView
                 android:id="@+id/insights_stats_chip"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Monthly Statistics" />
+                android:text="@string/ui_text_monthly_statistics_047a5a" />
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>

@@ -53,7 +53,7 @@ final class AutoCategorizer {
             if (map.isEmpty()) return BUILTIN_FALLBACK;
             cachedDictionary = Collections.unmodifiableMap(map);
             return cachedDictionary;
-        } catch (Exception ignored) {
+        } catch (Exception failure) { SafeLog.failure("AutoCategorizer-site-56", failure);
             return BUILTIN_FALLBACK;
         }
     }

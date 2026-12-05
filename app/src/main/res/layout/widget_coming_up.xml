@@ -21,7 +21,7 @@
             android:includeFontPadding="false"
             android:letterSpacing="0.06"
             android:maxLines="1"
-            android:text="Coming Up"
+            android:text="@string/ui_text_coming_up_562b8e"
             android:textAllCaps="true"
             android:textColor="@color/widget_secondary"
             android:textSize="11sp"
@@ -33,7 +33,7 @@
             android:layout_height="wrap_content"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="next 3 weeks"
+            android:text="@string/ui_text_next_3_weeks_5781d9"
             android:textColor="@color/widget_secondary"
             android:textSize="12sp" />
     </LinearLayout>
@@ -53,7 +53,7 @@
             android:layout_height="wrap_content"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="No Upcoming Bills"
+            android:text="@string/ui_text_no_upcoming_bills_89db4d"
             android:textColor="@color/widget_text"
             android:textSize="15sp"
             android:textStyle="bold" />
@@ -65,7 +65,7 @@
             android:layout_marginTop="4dp"
             android:includeFontPadding="false"
             android:maxLines="2"
-            android:text="Detected EMIs, bills, and due dates show up here."
+            android:text="@string/ui_text_detected_emis_bills_and_due_dates_show_u_4200df"
             android:textColor="@color/widget_secondary"
             android:textSize="12sp" />
     </LinearLayout>
@@ -127,7 +127,7 @@
                 android:gravity="end"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:text="✓"
+                android:text="@string/ui_text__1dabba"
                 android:textColor="@color/widget_ok"
                 android:textSize="14sp"
                 android:textStyle="bold" />
@@ -182,7 +182,7 @@
                 android:gravity="end"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:text="○"
+                android:text="@string/ui_text__1f444c"
                 android:textColor="@color/widget_attention"
                 android:textSize="14sp"
                 android:textStyle="bold" />
@@ -237,7 +237,7 @@
                 android:gravity="end"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:text="○"
+                android:text="@string/ui_text__1f444c"
                 android:textColor="@color/widget_attention"
                 android:textSize="14sp"
                 android:textStyle="bold" />

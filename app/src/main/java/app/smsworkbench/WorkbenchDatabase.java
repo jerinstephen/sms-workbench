@@ -22,7 +22,7 @@ import java.util.*;
     },
     views = {WorkbenchDatabase.SpendTransactionRow.class},
     version = 10,
-    exportSchema = false
+    exportSchema = true
 )
 public abstract class WorkbenchDatabase extends RoomDatabase {
     @Entity(tableName = "parts", primaryKeys = {"owner", "part"})
@@ -308,13 +308,13 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
     abstract SpendingDao spending();
     private static WorkbenchDatabase instance;
 
-    private static final Migration MIGRATION_1_2 = new Migration(1, 2) {
+    static final Migration MIGRATION_1_2 = new Migration(1, 2) {
         @Override public void migrate(@NonNull SupportSQLiteDatabase db) {
             db.execSQL("CREATE TABLE IF NOT EXISTS `parsed_sms` (`fingerprint` TEXT NOT NULL, `date` INTEGER NOT NULL, `type` INTEGER NOT NULL, `financial` INTEGER NOT NULL, `parserVersion` INTEGER NOT NULL, `rulesVersion` INTEGER NOT NULL, `kind` INTEGER NOT NULL, `amountPaise` INTEGER NOT NULL, `method` TEXT NOT NULL, `bank` TEXT, `cardLast4` TEXT, `creditCard` INTEGER NOT NULL, `category` TEXT, `merchant` TEXT, `balancePaise` INTEGER, `balanceDailyReport` INTEGER NOT NULL, PRIMARY KEY(`fingerprint`))");
         }
     };
 
-    private static final Migration MIGRATION_2_3 = new Migration(2, 3) {
+    static final Migration MIGRATION_2_3 = new Migration(2, 3) {
         @Override public void migrate(@NonNull SupportSQLiteDatabase db) {
             db.execSQL("DROP TABLE IF EXISTS `parsed_sms`");
             db.execSQL("CREATE TABLE IF NOT EXISTS `transactions` (`fingerprint` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, `amount` INTEGER NOT NULL, `direction` TEXT NOT NULL, `method` TEXT NOT NULL, `bank` TEXT, `account_suffix` TEXT, `merchant` TEXT, `category` TEXT, `is_financial` INTEGER NOT NULL, `parser_version` INTEGER NOT NULL, `rules_version` INTEGER NOT NULL, `balance_paise` INTEGER, `balance_daily_report` INTEGER NOT NULL, `credit_card` INTEGER NOT NULL, PRIMARY KEY(`fingerprint`))");

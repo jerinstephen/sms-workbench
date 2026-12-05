@@ -59,7 +59,7 @@
         android:id="@+id/payment_flow_label"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="What Was This?"
+        android:text="@string/ui_text_what_was_this_aa36ea"
         android:layout_marginBottom="8dp" />
 
     <LinearLayout
@@ -104,7 +104,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Category" />
+                android:text="@string/ui_text_category_292c06" />
 
             <TextView
                 android:id="@+id/payment_category_now"
@@ -231,7 +231,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="Split by Category"
+                android:text="@string/ui_text_split_by_category_4df7c1"
                 android:textSize="14sp"
                 android:textStyle="bold"
                 android:textColor="?attr/wbText" />
@@ -258,7 +258,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="Split With People"
+                android:text="@string/ui_text_split_with_people_8961db"
                 android:textSize="14sp"
                 android:textStyle="bold"
                 android:textColor="?attr/wbText" />
@@ -302,7 +302,7 @@
                 android:layout_width="20dp"
                 android:layout_height="20dp"
                 android:src="@drawable/ic_chevron_down"
-                android:contentDescription="Expand Original SMS" />
+                android:contentDescription="@string/ui_text_expand_original_sms_21e3df" />
         </LinearLayout>
 
         <LinearLayout
@@ -335,7 +335,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center"
-        android:text="Changes Save Automatically"
+        android:text="@string/ui_text_changes_save_automatically_33f80c"
         android:textSize="12sp"
         android:textColor="?attr/wbTextMuted" />
 

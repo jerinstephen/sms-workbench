@@ -29,7 +29,7 @@ final class SmartAlerts {
         var prefs = new NotificationPreferences(c);
         if ((!prefs.enabled("Smart") && !prefs.enabled("Trips") && !prefs.enabled("Weekly")) || !refreshing.compareAndSet(false, true)) return;
         SmartAlertJob.schedule(c);
-        new Thread(() -> {
+        if (!AppTasks.execute(() -> {
             try {
                 var shared = WorkbenchStore.peekCached();
                 var data = shared != null ? shared : new WorkbenchStore(c).readFinanceState().data();
@@ -41,7 +41,7 @@ final class SmartAlerts {
             }
             catch (Exception unavailable) { android.util.Log.w("Workbench", "Smart alerts could not be refreshed."); }
             finally { refreshing.set(false); }
-        }, "workbench-smart-alerts").start();
+        })) refreshing.set(false);
     }
     static void evaluate(Context c, WorkbenchData data) {
         var prefs = new NotificationPreferences(c);

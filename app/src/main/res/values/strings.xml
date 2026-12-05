@@ -1,0 +1,341 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ui_button_accept_89713b" formatted="false">"Accept"</string>
+    <string name="ui_button_add_9fd728" formatted="false">"Add"</string>
+    <string name="ui_button_app_info_dde0d3" formatted="false">"App Info"</string>
+    <string name="ui_button_apply_31e392" formatted="false">"Apply"</string>
+    <string name="ui_button_apply_to_all_4e511c" formatted="false">"Apply to All"</string>
+    <string name="ui_button_back_76900f" formatted="false">"Back"</string>
+    <string name="ui_button_cancel_19766e" formatted="false">"Cancel"</string>
+    <string name="ui_button_clear_83b12c" formatted="false">"Clear"</string>
+    <string name="ui_button_close_7d9eb7" formatted="false">"Close"</string>
+    <string name="ui_button_confirm_eebdd2" formatted="false">"Confirm"</string>
+    <string name="ui_button_continue_31fbef" formatted="false">"Continue"</string>
+    <string name="ui_button_conversation_ccca18" formatted="false">"Conversation"</string>
+    <string name="ui_button_copy_id_72ac0d" formatted="false">"Copy ID"</string>
+    <string name="ui_button_copy_link_724e78" formatted="false">"Copy Link"</string>
+    <string name="ui_button_copy_otp_5bf373" formatted="false">"Copy OTP"</string>
+    <string name="ui_button_copy_selected_906b48" formatted="false">"Copy Selected"</string>
+    <string name="ui_button_delete_e2d0a5" formatted="false">"Delete"</string>
+    <string name="ui_button_enable_5342e0" formatted="false">"Enable"</string>
+    <string name="ui_button_future_only_8e9b32" formatted="false">"Future Only"</string>
+    <string name="ui_button_hide_ac20a5" formatted="false">"Hide"</string>
+    <string name="ui_button_import_selected_c1a5a5" formatted="false">"Import Selected"</string>
+    <string name="ui_button_keep_both_38b99f" formatted="false">"Keep Both"</string>
+    <string name="ui_button_link_a6a32d" formatted="false">"Link"</string>
+    <string name="ui_button_link_as_one_670c66" formatted="false">"Link as One"</string>
+    <string name="ui_button_not_now_ccb4c3" formatted="false">"Not Now"</string>
+    <string name="ui_button_ok_565339" formatted="false">"OK"</string>
+    <string name="ui_button_open_link_61fb67" formatted="false">"Open Link"</string>
+    <string name="ui_button_open_upi_app_90c2d0" formatted="false">"Open UPI App"</string>
+    <string name="ui_button_record_bfdd51" formatted="false">"Record"</string>
+    <string name="ui_button_remove_c3812f" formatted="false">"Remove"</string>
+    <string name="ui_button_reset_daee76" formatted="false">"Reset"</string>
+    <string name="ui_button_retry_942087" formatted="false">"Retry"</string>
+    <string name="ui_button_save_1509f5" formatted="false">"Save"</string>
+    <string name="ui_button_save_allowance_5fcdf6" formatted="false">"Save Allowance"</string>
+    <string name="ui_button_save_anyway_7a12fd" formatted="false">"Save Anyway"</string>
+    <string name="ui_button_save_category_6fc49b" formatted="false">"Save Category"</string>
+    <string name="ui_button_save_split_3c2a6a" formatted="false">"Save Split"</string>
+    <string name="ui_button_select_text_21944e" formatted="false">"Select Text"</string>
+    <string name="ui_button_set_pin_02c618" formatted="false">"Set PIN"</string>
+    <string name="ui_button_settings_74a883" formatted="false">"Settings"</string>
+    <string name="ui_button_share_request_b85933" formatted="false">"Share Request"</string>
+    <string name="ui_button_turn_off_09b179" formatted="false">"Turn Off"</string>
+    <string name="ui_button_undo_a8283a" formatted="false">"Undo"</string>
+    <string name="ui_button_use_categories_31b671" formatted="false">"Use Categories"</string>
+    <string name="ui_button_wait_24h_88810d" formatted="false">"Wait 24H"</string>
+    <string name="ui_button_wait_before_buying_82986d" formatted="false">"Wait Before Buying"</string>
+    <string name="ui_button_workbench_only_7cadd6" formatted="false">"Workbench Only"</string>
+    <string name="ui_label_credit_card_safe_to_spend_122300" formatted="false">"Credit Card · Safe to Spend"</string>
+    <string name="ui_label_upi_safe_to_spend_f52d83" formatted="false">"UPI · Safe to Spend"</string>
+    <string name="ui_text_0_299ed1" formatted="false">"₹0"</string>
+    <string name="ui_text_0_days_under_pace_e1033c" formatted="false">"0 days under pace"</string>
+    <string name="ui_text_0_spent_26e286" formatted="false">"₹0 spent"</string>
+    <string name="ui_text_100_cacca5" formatted="false">"₹100"</string>
+    <string name="ui_text_120_3352f7" formatted="false">"₹120"</string>
+    <string name="ui_text_200_471a60" formatted="false">"₹200"</string>
+    <string name="ui_text_2_000_to_payday_9537da" formatted="false">"₹2,000 to payday"</string>
+    <string name="ui_text_50_c4f2da" formatted="false">"₹50"</string>
+    <string name="ui_text_5_day_card_forecast_a5e939" formatted="false">"5-day card forecast"</string>
+    <string name="ui_text_5_day_forecast_c7f67a" formatted="false">"5-day forecast"</string>
+    <string name="ui_text_620_067434" formatted="false">"₹620"</string>
+    <string name="ui_text_80_over_today_56e6d7" formatted="false">"₹80 over today"</string>
+    <string name="ui_text__1dabba" formatted="false">"✓"</string>
+    <string name="ui_text__1f444c" formatted="false">"○"</string>
+    <string name="ui_text__a318c2" formatted="false">"+"</string>
+    <string name="ui_text__bda050" formatted="false">"—"</string>
+    <string name="ui_text__be64f2" formatted="false">"✕"</string>
+    <string name="ui_text__d8c3e8" formatted="false">"₹"</string>
+    <string name="ui_text_a_day_4ed042" formatted="false">"a day"</string>
+    <string name="ui_text_actually_spent_644fe9" formatted="false">"●  Actually spent"</string>
+    <string name="ui_text_add_reminder_1d8d08" formatted="false">"+ Add Reminder"</string>
+    <string name="ui_text_alert_expires_in_7cad62" formatted="false">"Alert expires in"</string>
+    <string name="ui_text_all_labelled_5b5ffe" formatted="false">"All labelled ✓"</string>
+    <string name="ui_text_answer_three_quick_questions_to_see_what_4caecf" formatted="false">"Answer three quick questions to see what you can safely spend each day until payday."</string>
+    <string name="ui_text_anything_to_protect_for_savings_ddd565" formatted="false">"Anything to Protect for Savings?"</string>
+    <string name="ui_text_auto_label_the_obvious_ones_95b592" formatted="false">"Auto-Label the Obvious Ones"</string>
+    <string name="ui_text_available_after_unpaid_bills_31e181" formatted="false">"Available After Unpaid Bills"</string>
+    <string name="ui_text_balance_4_800_estimated_952441" formatted="false">"Balance ₹4,800 · Estimated"</string>
+    <string name="ui_text_balance_d05e07" formatted="false">"Balance"</string>
+    <string name="ui_text_bank_balance_52a5e6" formatted="false">"Bank Balance"</string>
+    <string name="ui_text_before_you_buy_cbf134" formatted="false">"Before You Buy"</string>
+    <string name="ui_text_biggest_first_cb82eb" formatted="false">"Biggest first"</string>
+    <string name="ui_text_bills_and_emis_84ae60" formatted="false">"Bills and EMIs"</string>
+    <string name="ui_text_bills_before_payday_a95b2b" formatted="false">"Bills Before Payday"</string>
+    <string name="ui_text_bought_c67941" formatted="false">"Bought"</string>
+    <string name="ui_text_buy_it_now_0e4fc3" formatted="false">"Buy It Now"</string>
+    <string name="ui_text_card_be3702" formatted="false">"Card"</string>
+    <string name="ui_text_card_daily_spending_progress_482f11" formatted="false">"Card daily spending progress"</string>
+    <string name="ui_text_card_left_9b67d7" formatted="false">"Card left"</string>
+    <string name="ui_text_card_progress_bc0984" formatted="false">"Card progress"</string>
+    <string name="ui_text_card_safe_to_spend_f7d42c" formatted="false">"Card · Safe to spend"</string>
+    <string name="ui_text_cash_e2da10" formatted="false">"Cash"</string>
+    <string name="ui_text_categorize_2650a0" formatted="false">"Categorize"</string>
+    <string name="ui_text_category_292c06" formatted="false">"Category"</string>
+    <string name="ui_text_changes_save_automatically_33f80c" formatted="false">"Changes Save Automatically"</string>
+    <string name="ui_text_check_first_a5108a" formatted="false">"Check first"</string>
+    <string name="ui_text_check_it_against_today_s_pace_first_f3caab" formatted="false">"Check it against today\'s pace first"</string>
+    <string name="ui_text_check_the_split_amounts_3ff195" formatted="false">"Check the split amounts."</string>
+    <string name="ui_text_choose_a_date_within_the_trip_e0ae1d" formatted="false">"Choose a date within the trip."</string>
+    <string name="ui_text_choose_another_time_the_clock_skips_this_7ce07d" formatted="false">"Choose another time. The clock skips this time on that date."</string>
+    <string name="ui_text_close_7d9eb7" formatted="false">"Close"</string>
+    <string name="ui_text_coming_up_562b8e" formatted="false">"Coming Up"</string>
+    <string name="ui_text_comma_or_line_separated_names_and_upi_id_379cbc" formatted="false">"Comma or line-separated names and UPI IDs"</string>
+    <string name="ui_text_contains_a_copyable_number_33e7c6" formatted="false">"Contains a copyable number"</string>
+    <string name="ui_text_copied_8d525e" formatted="false">"Copied"</string>
+    <string name="ui_text_copy_code_49a005" formatted="false">"Copy code"</string>
+    <string name="ui_text_copy_e21f93" formatted="false">"Copy"</string>
+    <string name="ui_text_copy_ref_a115ec" formatted="false">"Copy ref"</string>
+    <string name="ui_text_credit_card_4ddae6" formatted="false">"Credit card"</string>
+    <string name="ui_text_credit_card_outstanding_02cd6f" formatted="false">"Credit-Card Outstanding"</string>
+    <string name="ui_text_current_cycle_spending_9ef5fe" formatted="false">"Current-cycle spending"</string>
+    <string name="ui_text_cycle_spend_6_250_estimated_adc9e7" formatted="false">"Cycle spend ₹6,250 · Estimated"</string>
+    <string name="ui_text_daily_limit_ring_bcf9c1" formatted="false">"Daily limit ring"</string>
+    <string name="ui_text_daily_spending_progress_c566fb" formatted="false">"Daily spending progress"</string>
+    <string name="ui_text_details_45989d" formatted="false">"Details"</string>
+    <string name="ui_text_detected_emis_bills_and_due_dates_show_u_4200df" formatted="false">"Detected EMIs, bills, and due dates show up here."</string>
+    <string name="ui_text_due_in_8d_b86b6d" formatted="false">"Due in 8d"</string>
+    <string name="ui_text_edit_464c4f" formatted="false">"Edit"</string>
+    <string name="ui_text_edit_plan_3a727c" formatted="false">"Edit Plan"</string>
+    <string name="ui_text_emis_bills_utilities_54f061" formatted="false">"EMIs, bills &amp; utilities"</string>
+    <string name="ui_text_emis_loan_payments_7d9a98" formatted="false">"EMIs &amp; Loan Payments"</string>
+    <string name="ui_text_enable_notifications_in_android_settings_465ef0" formatted="false">"Enable notifications in Android settings. Workbench will keep your alert preference."</string>
+    <string name="ui_text_end_date_14303a" formatted="false">"End date"</string>
+    <string name="ui_text_enter_amount_and_inr_rate_9f41f6" formatted="false">"Enter amount and INR rate"</string>
+    <string name="ui_text_enter_an_amount_before_adding_to_your_24_d54762" formatted="false">"Enter an amount before adding to your 24-hour wait list."</string>
+    <string name="ui_text_enter_coordinates_to_save_a_pin_leave_bl_2b516e" formatted="false">"Enter coordinates to save a pin. Leave blank to remove it."</string>
+    <string name="ui_text_enter_custom_cash_amount_3f89e6" formatted="false">"Enter Custom Cash Amount"</string>
+    <string name="ui_text_estimated_b77459" formatted="false">"Estimated"</string>
+    <string name="ui_text_estimated_bill_12_400_70e547" formatted="false">"Estimated bill ₹12,400"</string>
+    <string name="ui_text_estimated_payment_due_e807a7" formatted="false">"Estimated payment due"</string>
+    <string name="ui_text_everyday_spending_forecast_8ae735" formatted="false">"Everyday spending forecast"</string>
+    <string name="ui_text_everything_looks_settled_105c2b" formatted="false">"Everything looks settled"</string>
+    <string name="ui_text_expand_original_sms_21e3df" formatted="false">"Expand Original SMS"</string>
+    <string name="ui_text_f_f67ab1" formatted="false">"F"</string>
+    <string name="ui_text_filled_tick_means_no_spending_that_day_81eaf1" formatted="false">"Filled tick means no spending that day."</string>
+    <string name="ui_text_find_expenses_from_sms_b05a6c" formatted="false">"Find expenses from SMS"</string>
+    <string name="ui_text_food_e4eb18" formatted="false">"Food"</string>
+    <string name="ui_text_forecast_needs_14_days_of_card_history_w_856933" formatted="false">"Forecast needs 14 days of card history with purchases on at least 3 days."</string>
+    <string name="ui_text_forecast_needs_14_days_of_history_with_s_8cbf3c" formatted="false">"Forecast needs 14 days of history with spending on at least 3 days."</string>
+    <string name="ui_text_foreign_currency_settle_in_inr_b213be" formatted="false">"Foreign currency · settle in INR"</string>
+    <string name="ui_text_found_in_your_sms_ticked_ones_are_set_as_40c1d3" formatted="false">"Found in your SMS. Ticked ones are set aside."</string>
+    <string name="ui_text_free_to_spend_e9f2cd" formatted="false">"Free to Spend"</string>
+    <string name="ui_text_friday_e21f3f" formatted="false">"Friday"</string>
+    <string name="ui_text_household_a1c6c9" formatted="false">"Household"</string>
+    <string name="ui_text_how_much_208bde" formatted="false">"How Much?"</string>
+    <string name="ui_text_i_ll_skip_it_715cf5" formatted="false">"I\'ll Skip It"</string>
+    <string name="ui_text_include_in_trip_8c73c4" formatted="false">"Include in trip"</string>
+    <string name="ui_text_label_the_biggest_groups_2_min_361b2e" formatted="false">"Label the Biggest Groups · 2 Min"</string>
+    <string name="ui_text_latest_8730d3" formatted="false">"Latest"</string>
+    <string name="ui_text_latitude_longitude_9a1c11" formatted="false">"Latitude, longitude"</string>
+    <string name="ui_text_left_360f84" formatted="false">"left"</string>
+    <string name="ui_text_left_today_264c15" formatted="false">"left today"</string>
+    <string name="ui_text_m_08f271" formatted="false">"M"</string>
+    <string name="ui_text_material_you_wallpaper_colors_d0525d" formatted="false">"Material You Wallpaper Colors"</string>
+    <string name="ui_text_merchant_category_or_sms_11f478" formatted="false">"Merchant, category or SMS"</string>
+    <string name="ui_text_monday_6a00df" formatted="false">"Monday"</string>
+    <string name="ui_text_monthly_spending_6564e9" formatted="false">"Monthly spending"</string>
+    <string name="ui_text_monthly_statistics_047a5a" formatted="false">"Monthly Statistics"</string>
+    <string name="ui_text_monthly_utilities_343637" formatted="false">"Monthly Utilities"</string>
+    <string name="ui_text_more_options_income_card_budget_upi_shar_104553" formatted="false">"More options · income, card budget, UPI share"</string>
+    <string name="ui_text_never_share_this_code_with_anyone_4e8db8" formatted="false">"Never share this code with anyone."</string>
+    <string name="ui_text_next_3_weeks_5781d9" formatted="false">"next 3 weeks"</string>
+    <string name="ui_text_next_5_days_7d5726" formatted="false">"Next 5 days"</string>
+    <string name="ui_text_no_matching_transactions_detected_6f53e3" formatted="false">"No matching transactions detected."</string>
+    <string name="ui_text_no_merchant_has_three_qualifying_monthly_47630d" formatted="false">"No merchant has three qualifying monthly charges."</string>
+    <string name="ui_text_no_upcoming_bills_89db4d" formatted="false">"No Upcoming Bills"</string>
+    <string name="ui_text_no_upcoming_bills_detected_before_payday_9b14c3" formatted="false">"No upcoming bills detected before payday. Add any manual reserve under More options."</string>
+    <string name="ui_text_nothing_needs_you_58dec8" formatted="false">"Nothing needs you ✓"</string>
+    <string name="ui_text_nothing_waiting_right_now_da64a9" formatted="false">"Nothing waiting right now"</string>
+    <string name="ui_text_of_200_19de32" formatted="false">"of ₹200"</string>
+    <string name="ui_text_of_420_a7d960" formatted="false">"of ₹420"</string>
+    <string name="ui_text_of_income_spent_4dcbbd" formatted="false">"of income spent"</string>
+    <string name="ui_text_oldest_dates_first_d550ab" formatted="false">"Oldest dates first"</string>
+    <string name="ui_text_on_track_eb54d2" formatted="false">"On track"</string>
+    <string name="ui_text_only_ask_me_about_groups_it_s_unsure_of_5e79dc" formatted="false">"Only ask me about groups it\'s unsure of."</string>
+    <string name="ui_text_other_f97e9d" formatted="false">"Other"</string>
+    <string name="ui_text_outstanding_e681b8" formatted="false">"Outstanding"</string>
+    <string name="ui_text_pace_indicator_ad4716" formatted="false">"Pace indicator"</string>
+    <string name="ui_text_past_5_days_59d97d" formatted="false">"Past 5 days"</string>
+    <string name="ui_text_pause_18bc33" formatted="false">"+ Pause"</string>
+    <string name="ui_text_pause_before_buying_304486" formatted="false">"Pause Before Buying"</string>
+    <string name="ui_text_pause_before_nbuying_to_save_d48488" formatted="false">"Pause before\\nbuying to save"</string>
+    <string name="ui_text_payday_in_10_days_76d421" formatted="false">"Payday in 10 days"</string>
+    <string name="ui_text_payment_history_stays_available_you_can__b164fb" formatted="false">"Payment history stays available. You can restore this card any time."</string>
+    <string name="ui_text_payments_632e1c" formatted="false">"Payments"</string>
+    <string name="ui_text_predicted_spend_efbbae" formatted="false">"◇  Predicted spend"</string>
+    <string name="ui_text_remaining_43e3ec" formatted="false">"remaining"</string>
+    <string name="ui_text_remind_me_tomorrow_a51b51" formatted="false">"Remind Me Tomorrow"</string>
+    <string name="ui_text_review_spending_categories_c5c395" formatted="false">"Review spending categories  ›"</string>
+    <string name="ui_text_rrggbb_7c13bc" formatted="false">"#RRGGBB"</string>
+    <string name="ui_text_s_8de0b3" formatted="false">"S"</string>
+    <string name="ui_text_safe_to_spend_until_payday_228efc" formatted="false">"Safe to spend until payday"</string>
+    <string name="ui_text_saturday_dbe35c" formatted="false">"Saturday"</string>
+    <string name="ui_text_save_plan_22995c" formatted="false">"Save Plan"</string>
+    <string name="ui_text_saved_by_nwaiting_f1880f" formatted="false">"Saved By\\nWaiting"</string>
+    <string name="ui_text_saved_by_waiting_b27506" formatted="false">"Saved by waiting"</string>
+    <string name="ui_text_saving_23e392" formatted="false">"Saving…"</string>
+    <string name="ui_text_savings_to_protect_58c903" formatted="false">"Savings to Protect"</string>
+    <string name="ui_text_savings_what_if_580b61" formatted="false">"Savings What-If"</string>
+    <string name="ui_text_see_how_your_balance_splits_across_upcom_5fbfc0" formatted="false">"See how your balance splits across upcoming bills, savings, and daily spending."</string>
+    <string name="ui_text_sender_name_or_number_755e67" formatted="false">"Sender name or number"</string>
+    <string name="ui_text_set_a_limit_dc3a88" formatted="false">"Set a Limit"</string>
+    <string name="ui_text_set_monthly_income_8403d4" formatted="false">"Set monthly income"</string>
+    <string name="ui_text_set_payday_050af4" formatted="false">"Set payday"</string>
+    <string name="ui_text_set_up_your_pace_da2578" formatted="false">"Set Up Your Pace"</string>
+    <string name="ui_text_set_your_pace_845aaf" formatted="false">"Set your pace"</string>
+    <string name="ui_text_set_your_pace_ae1e87" formatted="false">"Set Your Pace"</string>
+    <string name="ui_text_set_your_payday_plan_6b65bc" formatted="false">"Set Your Payday Plan"</string>
+    <string name="ui_text_share_a_payment_link_confirm_the_repayme_91cc52" formatted="false">"Share a payment link. Confirm the repayment after it reaches your account."</string>
+    <string name="ui_text_share_of_spending_6d820c" formatted="false">"Share of spending"</string>
+    <string name="ui_text_show_a_brief_pause_inside_check_before_y_c7c74b" formatted="false">"Show a brief pause inside Check Before You Buy and Add Expense for amounts at or above this limit. Leave blank or 0 to turn off."</string>
+    <string name="ui_text_skip_28d035" formatted="false">"Skip"</string>
+    <string name="ui_text_sleep_on_it_if_you_still_want_it_tomorro_18d8ee" formatted="false">"Sleep on it. If you still want it tomorrow, it\'s a real want, and buying it then is a fine choice."</string>
+    <string name="ui_text_spending_c2c7ae" formatted="false">"Spending"</string>
+    <string name="ui_text_spent_0_today_0b3b99" formatted="false">"Spent ₹0 today"</string>
+    <string name="ui_text_spent_300_4_payments_6257a0" formatted="false">"Spent ₹300 · 4 payments"</string>
+    <string name="ui_text_spent_43545e" formatted="false">"spent?"</string>
+    <string name="ui_text_spent_this_month_502f8c" formatted="false">"Spent This Month"</string>
+    <string name="ui_text_split_by_category_4df7c1" formatted="false">"Split by Category"</string>
+    <string name="ui_text_split_with_people_8961db" formatted="false">"Split With People"</string>
+    <string name="ui_text_start_date_816969" formatted="false">"Start date"</string>
+    <string name="ui_text_start_e4bb9f" formatted="false">"Start"</string>
+    <string name="ui_text_subscriptions_a151f2" formatted="false">"Subscriptions"</string>
+    <string name="ui_text_sunday_873fef" formatted="false">"Sunday"</string>
+    <string name="ui_text_t_e632b7" formatted="false">"T"</string>
+    <string name="ui_text_take_home_income_e58697" formatted="false">"Take-home income"</string>
+    <string name="ui_text_takes_about_a_minute_9d399e" formatted="false">"Takes about a minute"</string>
+    <string name="ui_text_tap_pause_before_a_tempting_purchase_f70d56" formatted="false">"Tap + Pause before a tempting purchase."</string>
+    <string name="ui_text_tap_to_set_date_04ea8a" formatted="false">"Tap to set date"</string>
+    <string name="ui_text_tax_or_service_distribute_pro_rata_f5c86f" formatted="false">"Tax or service · distribute pro rata"</string>
+    <string name="ui_text_test_monthly_changes_0ad333" formatted="false">"Test monthly changes"</string>
+    <string name="ui_text_thinking_of_buying_something_c36dcf" formatted="false">"Thinking of buying something?"</string>
+    <string name="ui_text_thinking_of_nbuying_nsomething_b2df46" formatted="false">"Thinking of\\nbuying\\nsomething?"</string>
+    <string name="ui_text_this_month_643677" formatted="false">"This Month"</string>
+    <string name="ui_text_this_payment_will_be_removed_from_the_tr_cffea2" formatted="false">"This payment will be removed from the trip and its balance will be recalculated."</string>
+    <string name="ui_text_this_removes_imported_sms_from_workbench_b12e32" formatted="false">"This removes imported SMS from Workbench and stops phone sync and bank SMS alerts. Manual trip expenses, budgets, and external backup files are kept."</string>
+    <string name="ui_text_this_trip_could_not_be_opened_8903ca" formatted="false">"This trip could not be opened."</string>
+    <string name="ui_text_this_week_017cb5" formatted="false">"This Week"</string>
+    <string name="ui_text_three_quick_answers_give_you_a_daily_amo_ee1bc2" formatted="false">"Three quick answers give you a daily amount you can actually keep to."</string>
+    <string name="ui_text_thursday_fc2662" formatted="false">"Thursday"</string>
+    <string name="ui_text_today_s_pace_7091a5" formatted="false">"Today\'s Pace"</string>
+    <string name="ui_text_transfer_dde8be" formatted="false">"Transfer"</string>
+    <string name="ui_text_transfers_not_counted_8581d7" formatted="false">"transfers not counted"</string>
+    <string name="ui_text_trips_86bbcd" formatted="false">"Trips"</string>
+    <string name="ui_text_tuesday_7d8af1" formatted="false">"Tuesday"</string>
+    <string name="ui_text_unlock_to_copy_1d268a" formatted="false">"Unlock to copy"</string>
+    <string name="ui_text_updated_from_sms_f13476" formatted="false">"Updated From SMS"</string>
+    <string name="ui_text_upi_420_card_200_cd435c" formatted="false">"• UPI ₹420  • Card ₹200"</string>
+    <string name="ui_text_upi_7b06e0" formatted="false">"UPI"</string>
+    <string name="ui_text_upi_and_card_split_b56250" formatted="false">"UPI and card split"</string>
+    <string name="ui_text_upi_left_e13ba0" formatted="false">"UPI left"</string>
+    <string name="ui_text_upi_left_today_bfed46" formatted="false">"UPI left today"</string>
+    <string name="ui_text_upi_progress_2bdc29" formatted="false">"UPI progress"</string>
+    <string name="ui_text_upi_safe_to_spend_62ffa3" formatted="false">"UPI · Safe to spend"</string>
+    <string name="ui_text_w_fcb5f4" formatted="false">"W"</string>
+    <string name="ui_text_waiting_6e293a" formatted="false">"Waiting"</string>
+    <string name="ui_text_waiting_items_ef09aa" formatted="false">"Waiting Items"</string>
+    <string name="ui_text_wednesday_c0a6cc" formatted="false">"Wednesday"</string>
+    <string name="ui_text_what_is_it_64de24" formatted="false">"What Is It?"</string>
+    <string name="ui_text_what_was_this_aa36ea" formatted="false">"What Was This?"</string>
+    <string name="ui_text_when_is_your_next_payday_371996" formatted="false">"When Is Your Next Payday?"</string>
+    <string name="ui_text_where_it_went_aed828" formatted="false">"Where It Went"</string>
+    <string name="ui_text_workbench_matches_sms_numbers_to_phone_c_8683cb" formatted="false">"Workbench matches SMS numbers to phone contacts on this device. Contact names stay out of spending reports and backups."</string>
+    <string name="ui_text_worth_a_look_160550" formatted="false">"Worth a Look"</string>
+    <string name="ui_text_you_can_allow_contacts_in_workbench_s_an_934820" formatted="false">"You can allow Contacts in Workbench’s Android app permissions."</string>
+    <string name="ui_text_your_categories_are_up_to_date_f999c5" formatted="false">"Your categories are up to date"</string>
+    <string name="ui_text_your_pace_033070" formatted="false">"Your Pace"</string>
+    <string name="ui_text_your_spending_target_16d815" formatted="false">"Your spending target"</string>
+    <string name="ui_title_add_monthly_emi_376cd0" formatted="false">"Add Monthly EMI"</string>
+    <string name="ui_title_add_traveler_a7d892" formatted="false">"Add Traveler"</string>
+    <string name="ui_title_advanced_filters_0ac0c7" formatted="false">"Advanced Filters"</string>
+    <string name="ui_title_billing_cycle_limit_548f5b" formatted="false">"Billing Cycle &amp; Limit"</string>
+    <string name="ui_title_budget_alert_threshold_bb56ff" formatted="false">"Budget Alert Threshold"</string>
+    <string name="ui_title_card_bill_payment_52238a" formatted="false">"Card Bill Payment"</string>
+    <string name="ui_title_cash_quick_tap_amounts_1a980b" formatted="false">"Cash Quick-Tap Amounts"</string>
+    <string name="ui_title_categories_that_count_1d14b3" formatted="false">"Categories That Count"</string>
+    <string name="ui_title_change_spending_category_1535dd" formatted="false">"Change Spending Category"</string>
+    <string name="ui_title_choose_a_card_to_restore_dcee1a" formatted="false">"Choose a Card to Restore"</string>
+    <string name="ui_title_choose_a_link_ffc5d7" formatted="false">"Choose a Link"</string>
+    <string name="ui_title_choose_a_number_to_copy_b83286" formatted="false">"Choose a Number to Copy"</string>
+    <string name="ui_title_choose_an_alert_to_compare_2bd614" formatted="false">"Choose an Alert to Compare"</string>
+    <string name="ui_title_choose_bank_account_8073f0" formatted="false">"Choose Bank Account"</string>
+    <string name="ui_title_choose_category_97390f" formatted="false">"Choose Category"</string>
+    <string name="ui_title_choose_month_b0e111" formatted="false">"Choose Month"</string>
+    <string name="ui_title_choose_the_otp_to_copy_c70ba1" formatted="false">"Choose the OTP to Copy"</string>
+    <string name="ui_title_clear_imported_bank_sms_bdae0d" formatted="false">"Clear Imported Bank SMS?"</string>
+    <string name="ui_title_compare_alerts_b3b2dd" formatted="false">"Compare Alerts"</string>
+    <string name="ui_title_confirm_refund_b26aa8" formatted="false">"Confirm Refund"</string>
+    <string name="ui_title_confirm_repayment_sms_854074" formatted="false">"Confirm Repayment SMS"</string>
+    <string name="ui_title_contact_access_unavailable_5f891c" formatted="false">"Contact Access Unavailable"</string>
+    <string name="ui_title_could_not_complete_the_operation_3673c7" formatted="false">"Could Not Complete the Operation"</string>
+    <string name="ui_title_could_not_read_phone_sms_9b3e31" formatted="false">"Could Not Read Phone SMS"</string>
+    <string name="ui_title_could_not_update_trips_0bc38a" formatted="false">"Could Not Update Trips"</string>
+    <string name="ui_title_custom_accent_15b676" formatted="false">"Custom Accent"</string>
+    <string name="ui_title_display_mode_8ce318" formatted="false">"Display Mode"</string>
+    <string name="ui_title_edit_split_expense_b76a9f" formatted="false">"Edit Split Expense"</string>
+    <string name="ui_title_enable_scheduled_backups_adcf06" formatted="false">"Enable Scheduled Backups"</string>
+    <string name="ui_title_expense_details_409840" formatted="false">"Expense Details"</string>
+    <string name="ui_title_expense_map_pin_54e902" formatted="false">"Expense Map Pin"</string>
+    <string name="ui_title_hide_card_from_accounts_c15cc9" formatted="false">"Hide Card from Accounts?"</string>
+    <string name="ui_title_link_duplicate_alerts_a24264" formatted="false">"Link Duplicate Alerts?"</string>
+    <string name="ui_title_mindful_spending_level_daabd5" formatted="false">"Mindful Spending Level"</string>
+    <string name="ui_title_my_names_and_upi_ids_f999af" formatted="false">"My Names and UPI IDs"</string>
+    <string name="ui_title_notification_permission_unavailable_c9f061" formatted="false">"Notification Permission Unavailable"</string>
+    <string name="ui_title_owed_to_me_6af3b6" formatted="false">"Owed to Me"</string>
+    <string name="ui_title_pause_before_a_big_spend_03b301" formatted="false">"Pause Before a Big Spend (₹)"</string>
+    <string name="ui_title_pause_before_a_big_spend_3d740a" formatted="false">"Pause Before a Big Spend"</string>
+    <string name="ui_title_people_split_10b886" formatted="false">"People Split"</string>
+    <string name="ui_title_receipt_item_c2dfc4" formatted="false">"Receipt Item"</string>
+    <string name="ui_title_remove_category_split_587619" formatted="false">"Remove Category Split?"</string>
+    <string name="ui_title_remove_expense_f2bb7b" formatted="false">"Remove Expense?"</string>
+    <string name="ui_title_remove_people_split_d4f409" formatted="false">"Remove People Split?"</string>
+    <string name="ui_title_remove_pin_lock_8d01e6" formatted="false">"Remove PIN Lock"</string>
+    <string name="ui_title_remove_receipt_photo_f39e73" formatted="false">"Remove Receipt Photo?"</string>
+    <string name="ui_title_remove_repayment_bd0353" formatted="false">"Remove Repayment?"</string>
+    <string name="ui_title_savings_what_if_75b4d9" formatted="false">"Savings What-if"</string>
+    <string name="ui_title_search_and_filter_transactions_1f9c65" formatted="false">"Search and Filter Transactions"</string>
+    <string name="ui_title_select_refund_alert_6f93eb" formatted="false">"Select Refund Alert"</string>
+    <string name="ui_title_select_the_otp_0f5467" formatted="false">"Select the OTP"</string>
+    <string name="ui_title_set_workbench_pin_170411" formatted="false">"Set Workbench PIN"</string>
+    <string name="ui_title_share_trip_report_0bea2a" formatted="false">"Share Trip Report"</string>
+    <string name="ui_title_show_saved_contact_names_40cfa9" formatted="false">"Show Saved Contact Names"</string>
+    <string name="ui_title_sms_access_unavailable_ddc1bd" formatted="false">"SMS Access Unavailable"</string>
+    <string name="ui_title_split_expense_by_category_db9e45" formatted="false">"Split Expense by Category"</string>
+    <string name="ui_title_split_with_people_5513de" formatted="false">"Split with People"</string>
+    <string name="ui_title_statement_preview_select_missing_entries_33edfe" formatted="false">"Statement Preview · Select Missing Entries"</string>
+    <string name="ui_title_support_via_upi_569395" formatted="false">"Support Via UPI"</string>
+    <string name="ui_title_trip_settings_90aee0" formatted="false">"Trip Settings"</string>
+    <string name="ui_title_trip_share_defaults_74be17" formatted="false">"Trip Share Defaults"</string>
+    <string name="ui_title_undo_repayment_91434c" formatted="false">"Undo Repayment?"</string>
+    <string name="ui_title_weekly_allowance_606996" formatted="false">"Weekly Allowance"</string>
+    <string name="ui_title_weekly_budget_pledge_ed271b" formatted="false">"Weekly Budget Pledge"</string>
+    <string name="payday_upi_safe_to_spend">UPI · Safe to Spend</string>
+    <string name="payday_card_safe_to_spend">Credit Card · Safe to Spend</string>
+    <string name="support_reminder_title">Support SMS Workbench</string>
+    <string name="support_reminder_detail">Optional support helps fund independent development. You can turn these reminders off in Settings.</string>
+    <string name="support_reminder_coffee">Buy Me a Coffee</string>
+    <string name="support_reminder_later">Maybe Later</string>
+    <string name="support_reminder_save_failed">Could not save the reminder choice. Please try again.</string>
+</resources>

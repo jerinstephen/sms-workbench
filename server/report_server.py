@@ -170,7 +170,14 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/models/weekday-spending.swbm":
             self.reply(404, error="Route unavailable.")
             return
-        payload = Path(__file__).with_name("weekday-spending.swbm").read_bytes()
+        # Shipped seasonal model parameters, not a test fixture or personal data.
+        model = Path(os.environ.get("SMS_FORECAST_MODEL", str(
+            Path(__file__).resolve().parents[1] / "app/src/main/res/raw/weekday_spending.swbm")))
+        try:
+            payload = model.read_bytes()
+        except OSError:
+            self.reply(503, error="Forecast model unavailable.")
+            return
         self.send_response(200)
         self.send_header("Content-Type", "application/octet-stream")
         self.send_header("Content-Length", str(len(payload)))

@@ -83,7 +83,7 @@ final class ProBilling implements PurchasesUpdatedListener {
         if (purchases!=null) for (var purchase:purchases) {
             if (!purchase.getProducts().contains(PRODUCT)) continue;
             if (purchase.getPurchaseState()!=Purchase.PurchaseState.PURCHASED) {finish("Payment pending.");return;}
-            new Thread(()->verify(purchase)).start(); return;
+            if (!AppTasks.execute(() -> verify(purchase))) finish("Verification busy. Please retry."); return;
         }
         host.getSharedPreferences("play_entitlement",0).edit().remove("until").apply();
         finish("No active subscription found.");

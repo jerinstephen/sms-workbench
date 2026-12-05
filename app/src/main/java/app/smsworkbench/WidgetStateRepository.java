@@ -542,7 +542,7 @@ final class WidgetStateRepository {
             try {
                 String raw = daily.get("payday:date");
                 if (!raw.isEmpty()) payday = LocalDate.parse(raw);
-            } catch (Exception ignored) {}
+            } catch (Exception failure) { SafeLog.failure("WidgetStateRepository-site-545", failure);}
             paydayLabel = SHORT_DATE.format(payday != null ? payday : today.plusDays(snap.daysLeft()));
         }
 
@@ -599,7 +599,7 @@ final class WidgetStateRepository {
         try {
             String raw = daily.get("payday:date");
             if (!raw.isEmpty()) payday = LocalDate.parse(raw);
-        } catch (Exception ignored) {}
+        } catch (Exception failure) { SafeLog.failure("WidgetStateRepository-site-602", failure);}
         String label = payday != null ? SHORT_DATE.format(payday) : SHORT_DATE.format(today.plusDays(snap.daysLeft()));
         return new CountdownState(true, (int) Math.max(0L, snap.daysLeft()), label, hidden);
     }

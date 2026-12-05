@@ -85,7 +85,7 @@ final class WidgetStateLoader {
                     dailyPaceMap.put(today.toString(), computedPace);
                 }
             }
-        } catch (Exception ignored) {
+        } catch (Exception failure) { SafeLog.failure("WidgetStateLoader-site-88", failure);
             // Keep safe defaults so widgets degrade calmly rather than crashing.
             if (commitmentsSnap == null) {
                 commitmentsSnap = CommitmentsRepository.peekBest(context);
@@ -146,6 +146,6 @@ final class WidgetStateLoader {
                 row.pacePaise = todayPace;
                 db.spending().upsertDailyPace(row);
             }
-        } catch (Exception ignored) {}
+        } catch (Exception failure) { SafeLog.failure("WidgetStateLoader-site-149", failure);}
     }
 }

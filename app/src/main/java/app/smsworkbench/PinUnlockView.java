@@ -22,7 +22,7 @@ final class PinUnlockView {
 
     PinUnlockView(GateActivity host, int knownLength, Consumer<String> verify) {
         this.host = host;
-        this.length = knownLength;
+        this.length = 0; // Explicit submission hides expected length and supports legacy PINs.
         this.verify = verify;
         var theme = host.themeTokens();
         background = theme.background();
@@ -55,7 +55,7 @@ final class PinUnlockView {
         center.addView(logo, new LinearLayout.LayoutParams(dp(64), dp(64)));
         var heading = label(center, "Unlock Workbench", 27, ink, true);
         if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
-        label(center, length == 0 ? "Enter your PIN" : "Enter your " + length + "-digit PIN", 15, muted, false);
+        label(center, "Enter your PIN", 15, muted, false);
         indicators = new LinearLayout(host);
         indicators.setGravity(Gravity.CENTER);
         var pinSize = new LinearLayout.LayoutParams(-1, dp(40));
@@ -83,7 +83,7 @@ final class PinUnlockView {
         var actions = new LinearLayout(host);
         center.addView(actions);
         key(actions, "Close app", 14, "Close Workbench", host::finish);
-        if (length == 0) unlock = key(actions, "Unlock", 14, "Unlock legacy PIN", () -> submit(true));
+        unlock = key(actions, "Unlock", 14, "Unlock Workbench", () -> submit(true));
 
         if (!BuildConfig.FINANCE_ONLY) {
             var support = new Button(host, null, android.R.attr.borderlessButtonStyle);
@@ -169,14 +169,14 @@ final class PinUnlockView {
 
     private void submit(boolean explicit) {
         int count = typed.length();
-        if (!checking && (length == 0 ? count == 6 || (explicit && count > 6) : count == length)) {
+        if (!checking && explicit && count >= 6 && count <= 12) {
             verify.accept(typed.toString());
         }
     }
 
     private void update() {
         indicators.removeAllViews();
-        int count = length == 0 ? Math.max(6, typed.length()) : length;
+        int count = 1; // A single indicator conveys entry without revealing expected PIN length.
         for (int i = 0; i < count; i++) {
             var dot = new View(host);
             dot.setBackground(shape(i < typed.length() ? accent : outline, 8));
@@ -185,7 +185,7 @@ final class PinUnlockView {
             size.setMargins(dp(5), 0, dp(5), 0);
             indicators.addView(dot, size);
         }
-        indicators.setContentDescription(typed.length() + " digits entered");
+        indicators.setContentDescription(typed.length() == 0 ? "PIN Empty" : "PIN Entered");
         if (unlock != null) unlock.setEnabled(!checking && typed.length() >= 6);
     }
 

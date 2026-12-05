@@ -172,7 +172,7 @@ public final class QuickCashActivity extends GateActivity {
                     new WorkbenchStore(getApplicationContext())
                         .addManualCashExpense(finalPaise, cat, note, ZoneId.systemDefault());
                     ok = true;
-                } catch (Exception ignored) {}
+                } catch (Exception failure) { SafeLog.failure("QuickCashActivity-site-175", failure);}
                 boolean saved = ok;
                 runOnUiThread(() -> {
                     if (saved) {

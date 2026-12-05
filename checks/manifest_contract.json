@@ -1,0 +1,48 @@
+{
+  "exports": {
+    "playRelease": [
+      "activity:app.smsworkbench.CategoryWidgetConfigActivity",
+      "activity:app.smsworkbench.MainActivity",
+      "receiver:androidx.work.impl.diagnostics.DiagnosticsReceiver",
+      "receiver:app.smsworkbench.FinanceAlerts",
+      "service:androidx.work.impl.background.systemjob.SystemJobService",
+      "service:app.smsworkbench.CheckBuyTileService"
+    ],
+    "playManualRelease": [
+      "activity:app.smsworkbench.CategoryWidgetConfigActivity",
+      "activity:app.smsworkbench.MainActivity",
+      "receiver:androidx.work.impl.diagnostics.DiagnosticsReceiver",
+      "service:androidx.work.impl.background.systemjob.SystemJobService",
+      "service:app.smsworkbench.CheckBuyTileService"
+    ],
+    "sideloadRelease": [
+      "activity:app.smsworkbench.CategoryWidgetConfigActivity",
+      "activity:app.smsworkbench.MainActivity",
+      "receiver:androidx.work.impl.diagnostics.DiagnosticsReceiver",
+      "receiver:app.smsworkbench.FinanceAlerts",
+      "service:androidx.work.impl.background.systemjob.SystemJobService",
+      "service:app.smsworkbench.CheckBuyTileService"
+    ]
+  },
+  "widgets": {
+    "app.smsworkbench.SpendingWidget": "@xml/spending_widget_info",
+    "app.smsworkbench.DailySpendingWidget": "@xml/daily_spending_widget_info",
+    "app.smsworkbench.CategoryBudgetWidget": "@xml/category_budget_info",
+    "app.smsworkbench.PaydayWidget": "@xml/payday_info",
+    "app.smsworkbench.PaceRingWidget": "@xml/pace_ring_info",
+    "app.smsworkbench.QuickPaceWidget": "@xml/quick_pace_info",
+    "app.smsworkbench.NeedsYouWidget": "@xml/needs_you_info",
+    "app.smsworkbench.PauseWidget": "@xml/pause_info",
+    "app.smsworkbench.WaitingListWidget": "@xml/waiting_list_info",
+    "app.smsworkbench.SavedByWaitingWidget": "@xml/saved_waiting_info",
+    "app.smsworkbench.UpiPaydayWidget": "@xml/upi_payday_info",
+    "app.smsworkbench.CardPaydayWidget": "@xml/card_payday_info",
+    "app.smsworkbench.MonthlyOutlookWidget": "@xml/monthly_outlook_info",
+    "app.smsworkbench.ComingUpWidget": "@xml/coming_up_info",
+    "app.smsworkbench.PaydayCountdownWidget": "@xml/payday_countdown_info",
+    "app.smsworkbench.LabelSpendingWidget": "@xml/label_spending_info",
+    "app.smsworkbench.WeekStreakWidget": "@xml/week_streak_info",
+    "app.smsworkbench.LogCashWidget": "@xml/log_cash_info",
+    "app.smsworkbench.CreditCardWidget": "@xml/credit_card_widget_info"
+  }
+}

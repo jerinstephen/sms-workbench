@@ -3,38 +3,57 @@ package app.smsworkbench;
 import android.app.job.*;
 import android.content.ComponentName;
 import android.content.Context;
+import java.util.concurrent.*;
 
-/** One scheduled sync; stopped reads are interrupted and checkpoint writes are transactional. */
+/** JobScheduler owns retries; one process-wide lane serializes stopped/restarted services. */
 public final class SmsSyncJob extends JobService {
     private static final int ID = 31982;
-    private Thread running;
+    private static final ThreadPoolExecutor WORKER = new ThreadPoolExecutor(1, 1, 30,
+        TimeUnit.SECONDS, new ArrayBlockingQueue<>(1), Executors.defaultThreadFactory());
+    private FutureTask<Void> running;
+    private long generation;
+
     static void schedule(Context context) {
         var scheduler = context.getSystemService(JobScheduler.class);
         if (scheduler.getPendingJob(ID) != null) return;
         scheduler.schedule(new JobInfo.Builder(ID, new ComponentName(context, SmsSyncJob.class))
             .setMinimumLatency(1500).setOverrideDeadline(8000).build());
     }
+
     @Override public boolean onStartJob(JobParameters params) {
-        Thread task = new Thread(() -> {
+        final long run = ++generation; // Lifecycle and completion callbacks run on the main thread.
+        if (running != null) running.cancel(true);
+        WORKER.purge();
+        running = new FutureTask<>(() -> {
             boolean retry = false;
-            try { new WorkbenchStore(this).syncNewSms(); SmartAlerts.refreshIfDue(this); }
-            catch (Exception unavailable) { retry = true; }
+            try {
+                new WorkbenchStore(this).syncNewSms();
+                if (BuildConfig.DEBUG) android.util.Log.i("SmsWorkbenchReview", "PASS SmsSyncJob completed sync");
+                if (!Thread.currentThread().isInterrupted()) SmartAlerts.refreshIfDue(this);
+            } catch (Exception unavailable) { retry = true; }
             final boolean needsRetry = retry;
-            final Thread completed = Thread.currentThread();
             new android.os.Handler(getMainLooper()).post(() -> {
-                if (running == completed) {
+                if (generation == run && running != null && !running.isCancelled()) {
                     running = null;
                     jobFinished(params, needsRetry);
                 }
             });
-        }, "sms-incremental-sync");
-        running = task;
-        task.start();
+            return null;
+        });
+        try { WORKER.execute(running); }
+        catch (RejectedExecutionException busy) {
+            running.cancel(false);
+            running = null;
+            jobFinished(params, true);
+        }
         return true;
     }
+
     @Override public boolean onStopJob(JobParameters params) {
-        if (running != null) running.interrupt();
+        ++generation;
+        if (running != null) running.cancel(true);
         running = null;
+        WORKER.purge();
         return true;
     }
 }

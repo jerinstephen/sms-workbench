@@ -10,22 +10,22 @@
         <TextView android:id="@+id/outlook_result" android:textStyle="bold" android:layout_width="match_parent" android:layout_height="wrap_content" android:includeFontPadding="false" android:textSize="32sp" android:textColor="#A2E6BE"/>
         <TextView android:id="@+id/outlook_caption" android:layout_width="match_parent" android:layout_height="wrap_content" android:includeFontPadding="false" android:textSize="12sp" android:textColor="#DDDDDF"/>
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:background="@drawable/outlook_actions" android:padding="8dp" android:orientation="vertical">
-            <TextView android:id="@+id/outlook_where" android:text="Your spending target" android:textStyle="bold" android:layout_width="match_parent" android:layout_height="wrap_content" android:includeFontPadding="false" android:textSize="14sp" android:textColor="#FFFFFF"/>
+            <TextView android:id="@+id/outlook_where" android:text="@string/ui_text_your_spending_target_16d815" android:textStyle="bold" android:layout_width="match_parent" android:layout_height="wrap_content" android:includeFontPadding="false" android:textSize="14sp" android:textColor="#FFFFFF"/>
             <TextView android:id="@+id/outlook_limit" android:layout_width="match_parent" android:layout_height="wrap_content" android:includeFontPadding="false" android:textSize="12sp" android:textColor="#FFFFFF"/>
             <TextView android:id="@+id/outlook_example" android:textStyle="bold" android:layout_width="match_parent" android:layout_height="wrap_content" android:includeFontPadding="false" android:textSize="12sp" android:textColor="#A2E6BE"/>
-            <TextView android:id="@+id/outlook_review" android:text="Review spending categories  ›" android:textStyle="bold" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingTop="5dp" android:paddingBottom="3dp" android:includeFontPadding="false" android:textSize="12sp" android:textColor="#A2E6BE"/>
+            <TextView android:id="@+id/outlook_review" android:text="@string/ui_text_review_spending_categories_c5c395" android:textStyle="bold" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingTop="5dp" android:paddingBottom="3dp" android:includeFontPadding="false" android:textSize="12sp" android:textColor="#A2E6BE"/>
         </LinearLayout>
         <TextView android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginTop="6dp" android:layout_marginBottom="5dp" android:background="#55565B" android:importantForAccessibility="no"/>
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:paddingBottom="3dp">
-            <TextView android:text="Take-home income" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:includeFontPadding="false" android:textSize="12sp" android:textColor="#EEEEEF"/>
+            <TextView android:text="@string/ui_text_take_home_income_e58697" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:includeFontPadding="false" android:textSize="12sp" android:textColor="#EEEEEF"/>
             <TextView android:id="@+id/outlook_income" android:textStyle="bold" android:layout_width="wrap_content" android:layout_marginStart="4dp" android:layout_height="wrap_content" android:includeFontPadding="false" android:textSize="12sp" android:textColor="#FFFFFF"/>
         </LinearLayout>
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:paddingBottom="3dp">
-            <TextView android:text="EMIs, bills &amp; utilities" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:includeFontPadding="false" android:textSize="12sp" android:textColor="#EEEEEF"/>
+            <TextView android:text="@string/ui_text_emis_bills_utilities_54f061" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:includeFontPadding="false" android:textSize="12sp" android:textColor="#EEEEEF"/>
             <TextView android:id="@+id/outlook_fixed" android:textStyle="bold" android:layout_width="wrap_content" android:layout_marginStart="4dp" android:layout_height="wrap_content" android:includeFontPadding="false" android:textSize="12sp" android:textColor="#FFFFFF"/>
         </LinearLayout>
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:paddingBottom="3dp">
-            <TextView android:text="Everyday spending forecast" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:includeFontPadding="false" android:textSize="12sp" android:textColor="#EEEEEF"/>
+            <TextView android:text="@string/ui_text_everyday_spending_forecast_8ae735" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:includeFontPadding="false" android:textSize="12sp" android:textColor="#EEEEEF"/>
             <TextView android:id="@+id/outlook_spend" android:textStyle="bold" android:layout_width="wrap_content" android:layout_marginStart="4dp" android:layout_height="wrap_content" android:includeFontPadding="false" android:textSize="12sp" android:textColor="#FFFFFF"/>
         </LinearLayout>
 

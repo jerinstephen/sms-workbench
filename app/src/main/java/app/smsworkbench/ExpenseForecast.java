@@ -22,7 +22,7 @@ final class ExpenseForecast {
                     double w = Double.parseDouble(terms[1]), r = Double.parseDouble(terms[2]);
                     if (w >= 0 && r >= 0 && w + r <= 1) return new Model(w, r);
                 }
-            } catch (NumberFormatException ignored) { }
+            } catch (NumberFormatException ignored) { /* Expected malformed optional input; preserve the existing fallback. */ }
             throw new IOException("Choose a valid SMS Workbench seasonal model.");
         }
     }

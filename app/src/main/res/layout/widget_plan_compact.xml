@@ -26,7 +26,7 @@
         android:ellipsize="end"
         android:includeFontPadding="false"
         android:maxLines="1"
-        android:text="—"
+        android:text="@string/ui_text__bda050"
         android:textColor="@color/widget_text"
         android:textSize="24sp"
         android:textStyle="bold" />
@@ -39,7 +39,7 @@
         android:ellipsize="end"
         android:includeFontPadding="false"
         android:maxLines="1"
-        android:text="Available After Unpaid Bills"
+        android:text="@string/ui_text_available_after_unpaid_bills_31e181"
         android:textColor="@color/widget_secondary"
         android:textSize="11sp" />
 
