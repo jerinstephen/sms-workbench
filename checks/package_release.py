@@ -30,13 +30,14 @@ def package(root=Path("."), destination=Path("dist")):
     version = metadata["version"]
     if signed:
         sdk = Path(os.environ["ANDROID_HOME"])
-        signer = sdk / "build-tools/36.0.0/apksigner"
+        signer = sdk / "build-tools/36.0.0" / ("apksigner.bat" if os.name == "nt" else "apksigner")
         with tempfile.TemporaryDirectory(prefix="workbench-sign-") as temp:
             keystore = Path(temp) / "release.jks"
             keystore.write_bytes(base64.b64decode(os.environ[keys[0]], validate=True))
             keystore.chmod(0o600)
             apk = destination / f"SMS-Workbench-{version}-sideload.apk"
-            subprocess.run([str(signer), "sign", "--ks", str(keystore), "--ks-key-alias", os.environ[keys[2]],
+            subprocess.run([str(signer), "sign", "--v4-signing-enabled", "false",
+                            "--ks", str(keystore), "--ks-key-alias", os.environ[keys[2]],
                             "--ks-pass", "env:RELEASE_STORE_PASSWORD", "--key-pass", "env:RELEASE_KEY_PASSWORD",
                             "--out", str(apk), str(unsigned)], check=True)
             subprocess.run([str(signer), "verify", "--print-certs", str(apk)], check=True)

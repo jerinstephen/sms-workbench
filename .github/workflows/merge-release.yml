@@ -1,6 +1,7 @@
 name: Release merged pull requests
 on:
   pull_request_target:
+    branches: [main]
     types: [closed]
   schedule:
     - cron: '17,47 * * * *'
@@ -19,31 +20,26 @@ jobs:
     outputs:
       prs: ${{ steps.list.outputs.prs }}
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
       - id: list
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
+          CAN_SIGN: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' && secrets.RELEASE_STORE_PASSWORD != '' && secrets.RELEASE_KEY_ALIAS != '' && secrets.RELEASE_KEY_PASSWORD != '' }}
         shell: bash
         run: |
           set -euo pipefail
+          gh api --paginate "repos/$REPO/releases?per_page=100" | jq -s 'add // []' > releases.json
           if [[ -n "$PR" ]]; then
             gh api "repos/$REPO/pulls/$PR" | jq -s '.' > pulls.json
           else
-            # The newest published merge release is the reconciliation cursor.
-            # An empty history bootstraps from all merged PRs; drafts remain eligible for signing.
-            marker=$(gh api --paginate "repos/$REPO/releases?per_page=100" |
-              jq -sr '[add[] | select(.draft == false and (.tag_name | startswith("merge-pr-")))] | sort_by(.published_at) | last | .tag_name // ""')
-            since="1970-01-01T00:00:00Z"
-            if [[ -n "$marker" ]]; then
-              since=$(gh api "repos/$REPO/pulls/${marker#merge-pr-}" --jq .merged_at)
-            fi
-            gh api --paginate "repos/$REPO/pulls?state=closed&sort=updated&direction=desc&per_page=100" |
-              jq -s --arg since "$since" 'add | map(select(.merged_at != null and .merged_at >= $since))' > pulls.json
+            gh api --paginate "repos/$REPO/pulls?base=main&state=closed&per_page=100" | jq -s 'add // []' > pulls.json
           fi
-          gh api --paginate "repos/$REPO/releases?per_page=100" | jq -s 'add // [] | map(select(.draft == false).tag_name)' > tags.json
-          jq -c --slurpfile tags tags.json '[.[] | select(.merged_at != null) | {number, sha:.merge_commit_sha, tag:("merge-pr-" + (.number|tostring))} | select(.tag as $tag | $tags[0] | index($tag) == null)][:200]' pulls.json |
-            sed 's/^/prs=/' >> "$GITHUB_OUTPUT"
+          python3 checks/release_candidates.py
   build:
     needs: discover
     if: needs.discover.outputs.prs != '[]'
@@ -76,6 +72,7 @@ jobs:
           bash gradlew --no-daemon :app:assembleSideloadDebug :app:assembleSideloadRelease :app:bundlePlayRelease :app:bundlePlayManualRelease
           python3 checks/check_play_manifests.py
       - name: Sign and package versioned candidates
+        id: package
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
@@ -84,12 +81,13 @@ jobs:
         run: python3 checks/package_release.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: merge-pr-${{ matrix.pr.number }}-${{ github.run_attempt }}
+          name: merge-pr-${{ matrix.pr.number }}-${{ matrix.pr.sha }}-${{ steps.package.outputs.version }}
           path: dist/
+          overwrite: true
           if-no-files-found: error
   publish:
     needs: [discover, build]
-    if: always() && needs.discover.result == 'success' && needs.discover.outputs.prs != '[]' && needs.build.result == 'success' && !cancelled()
+    if: always() && needs.discover.result == 'success' && needs.discover.outputs.prs != '[]' && !cancelled()
     strategy:
       fail-fast: false
       matrix:
@@ -103,7 +101,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: merge-pr-${{ matrix.pr.number }}-${{ github.run_attempt }}
+          pattern: merge-pr-${{ matrix.pr.number }}-${{ matrix.pr.sha }}-*
+          merge-multiple: true
           path: dist
       - name: Publish the tested merge
         env:
@@ -116,14 +115,20 @@ jobs:
           set -euo pipefail
           cd dist
           sha256sum --check SHA256SUMS
+          test "$(jq -r .commit metadata.json)" = "$SHA"
+          version=$(jq -r .version metadata.json)
           draft=$(gh release view "$TAG" -R "$REPO" --json isDraft -q .isDraft 2>/dev/null || true)
           if [[ "$draft" == false ]]; then exit 0; fi
           if [[ "$draft" != true ]]; then
-            gh release create "$TAG" -R "$REPO" --target "$SHA" --draft --title "SMS Workbench · PR #$PR" --notes-file release-notes.md
+            gh release create "$TAG" -R "$REPO" --target "$SHA" --draft --title "SMS Workbench $version · PR #$PR" --notes-file release-notes.md
           fi
-          test "$(jq -r .commit metadata.json)" = "$SHA"
           gh release upload "$TAG" -R "$REPO" --clobber ./*.apk ./*.aab SHA256SUMS metadata.json release-notes.md
-          gh release edit "$TAG" -R "$REPO" --notes-file release-notes.md
+          gh release edit "$TAG" -R "$REPO" --title "SMS Workbench $version · PR #$PR" --notes-file release-notes.md
           if [[ "$(jq -r .signed metadata.json)" == true ]]; then
+            # An existing draft may still carry the differently named unsigned APK.
+            gh release view "$TAG" -R "$REPO" --json assets --jq '.assets[].name | select(test("-sideload-unsigned[.]apk$"; "i"))' > unsigned-assets.txt
+            while IFS= read -r asset; do
+              gh release delete-asset "$TAG" "$asset" -R "$REPO" --yes
+            done < unsigned-assets.txt
             gh release edit "$TAG" -R "$REPO" --draft=false --latest=false
           fi

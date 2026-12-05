@@ -48,3 +48,6 @@ jobs:
           script: |
             adb install app/build/outputs/apk/sideload/debug/app-sideload-debug.apk
             python3 checks/smoke_android.py
+            bash gradlew :app:connectedSideloadDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.syntheticInbox=true
+            adb install -r -g app/build/outputs/apk/sideload/debug/app-sideload-debug.apk
+            python3 checks/device_review.py --serial "$(adb get-serialno)"
