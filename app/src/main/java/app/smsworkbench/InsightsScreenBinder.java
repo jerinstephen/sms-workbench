@@ -33,12 +33,38 @@ final class InsightsScreenBinder {
         void openPauseBeforeBuying();
         void openMonthPicker();
         void openConnectSms();
+        void openOwedToMe();
+        void openWeeklyRecap();
+        void openRecurringCharges();
     }
 
     private static final DateTimeFormatter PILL_FMT = DateTimeFormatter.ofPattern("MMM yyyy", Locale.ENGLISH);
     private static final DateTimeFormatter FULL_FMT = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH);
 
+    record Prepared(YearMonth month, SpendingReport report, long computedAt) {}
+
     private InsightsScreenBinder() {}
+
+    /** Computes month SpendingReport off the main thread so tab switches never block UI frames. */
+    static Prepared prepare(
+            YearMonth month,
+            Map<YearMonth, Map<String, BigDecimal>> spendingByMonth,
+            SpendingLedger prebuiltSpending,
+            List<Ledger.Message> messages,
+            DailyLedger daily,
+            FinanceAdjustments adjustments,
+            Map<String, PayeeRule> rules,
+            ZoneId zone,
+            long nowMs
+    ) {
+        Map<String, BigDecimal> totals = spendingByMonth.getOrDefault(month, Map.of());
+        Map<String, BigDecimal> prior = spendingByMonth.get(month.minusMonths(1));
+        BigDecimal priorTotal = prior == null ? null : Ledger.total(prior);
+        SpendingLedger ledger = prebuiltSpending != null
+            ? prebuiltSpending
+            : SpendingLedger.build(ParsedSmsIndex.filterFinancial(messages), daily, adjustments, rules, null, null, true, zone, nowMs);
+        return new Prepared(month, new SpendingReport(month, totals, priorTotal, ledger, zone), nowMs);
+    }
 
     static View createMonthPill(Context context, ThemeTokens theme, YearMonth month, Runnable onClick) {
         var pill = new LinearLayout(context);
@@ -88,12 +114,34 @@ final class InsightsScreenBinder {
             long skippedPaise,
             boolean canImportOrConnect,
             Callbacks callbacks) {
+        return inflateAndBind(
+            context, parent, theme, archiveReady, month, zone, spendingByMonth, messages, derivedRows,
+            daily, adjustments, skippedPaise, canImportOrConnect, null, callbacks
+        );
+    }
+
+    static View inflateAndBind(
+            Context context,
+            LinearLayout parent,
+            ThemeTokens theme,
+            boolean archiveReady,
+            YearMonth month,
+            ZoneId zone,
+            Map<YearMonth, Map<String, BigDecimal>> spendingByMonth,
+            List<Ledger.Message> messages,
+            List<ParsedSmsIndex.Row> derivedRows,
+            DailyLedger daily,
+            FinanceAdjustments adjustments,
+            long skippedPaise,
+            boolean canImportOrConnect,
+            Prepared prepared,
+            Callbacks callbacks) {
         View root = LayoutInflater.from(context).inflate(R.layout.screen_insights, parent, false);
 
         LinearLayout loadingContainer = root.findViewById(R.id.insights_loading_container);
         LinearLayout loadedContainer = root.findViewById(R.id.insights_loaded_container);
 
-        if (!archiveReady) {
+        if (!archiveReady || (!messages.isEmpty() && (prepared == null || !month.equals(prepared.month())))) {
             loadingContainer.setVisibility(View.VISIBLE);
             loadedContainer.setVisibility(View.GONE);
             WorkbenchCardView loadingHero = root.findViewById(R.id.insights_loading_hero);
@@ -112,9 +160,9 @@ final class InsightsScreenBinder {
 
         Map<String, BigDecimal> totals = spendingByMonth.getOrDefault(month, Map.of());
         Map<String, BigDecimal> prior = spendingByMonth.get(month.minusMonths(1));
-        SpendingReport report = new SpendingReport(
-            month, totals, prior == null ? null : Ledger.total(prior), messages, zone, adjustments, daily
-        );
+        SpendingReport report = prepared != null && month.equals(prepared.month())
+            ? prepared.report()
+            : new SpendingReport(month, totals, prior == null ? null : Ledger.total(prior), (SpendingLedger) null, zone);
 
         // 1. Hero Card
         WorkbenchCardView heroCard = root.findViewById(R.id.insights_hero_card);
@@ -249,6 +297,18 @@ final class InsightsScreenBinder {
         WorkbenchChipView statsChip = root.findViewById(R.id.insights_stats_chip);
         statsChip.setChipState(WorkbenchChipView.State.NORMAL, theme);
         statsChip.setOnClickListener(v -> callbacks.openMonthlyStatistics(report));
+
+        WorkbenchChipView owedChip = root.findViewById(R.id.insights_owed_chip);
+        owedChip.setChipState(WorkbenchChipView.State.NORMAL, theme);
+        owedChip.setOnClickListener(v -> callbacks.openOwedToMe());
+
+        WorkbenchChipView weeklyChip = root.findViewById(R.id.insights_weekly_chip);
+        weeklyChip.setChipState(WorkbenchChipView.State.NORMAL, theme);
+        weeklyChip.setOnClickListener(v -> callbacks.openWeeklyRecap());
+
+        WorkbenchChipView recurringChip = root.findViewById(R.id.insights_recurring_chip);
+        recurringChip.setChipState(WorkbenchChipView.State.NORMAL, theme);
+        recurringChip.setOnClickListener(v -> callbacks.openRecurringCharges());
 
         return root;
     }

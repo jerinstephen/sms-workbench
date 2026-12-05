@@ -11,8 +11,14 @@ import java.util.concurrent.*;
 final class AppTasks {
     private static final ThreadPoolExecutor EXECUTOR = new ThreadPoolExecutor(2, 2, 30,
         TimeUnit.SECONDS, new ArrayBlockingQueue<>(32), Executors.defaultThreadFactory());
+    private static final ThreadPoolExecutor JOB_EXECUTOR = new ThreadPoolExecutor(1, 1, 30,
+        TimeUnit.SECONDS, new ArrayBlockingQueue<>(16), Executors.defaultThreadFactory());
     static boolean execute(Runnable task) {
         try { EXECUTOR.execute(task); return true; }
         catch (RejectedExecutionException busy) { SafeLog.failure("background-capacity", busy); return false; }
+    }
+    static boolean executeBackgroundJob(Runnable task) {
+        try { JOB_EXECUTOR.execute(task); return true; }
+        catch (RejectedExecutionException busy) { SafeLog.failure("job-capacity", busy); return false; }
     }
 }

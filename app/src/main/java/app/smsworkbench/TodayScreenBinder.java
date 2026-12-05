@@ -61,11 +61,20 @@ final class TodayScreenBinder {
 
     static Prepared prepare(List<Ledger.Message> messages, DailyLedger daily, FinanceAdjustments adjustments,
                             Map<String, PayeeRule> payeeRules, ZoneId zone, long nowMs) {
+        return prepare(messages, daily, adjustments, payeeRules, null, null, zone, nowMs);
+    }
+
+    static Prepared prepare(List<Ledger.Message> messages, DailyLedger daily, FinanceAdjustments adjustments,
+                            Map<String, PayeeRule> payeeRules, SpendingLedger prebuiltSpending,
+                            List<BankBalances.History> prebuiltBalances, ZoneId zone, long nowMs) {
         var rows = ParsedSmsIndex.filterFinancial(messages);
         var today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate();
         var rules = payeeRules != null ? payeeRules : PayeeRule.fromDaily(daily);
-        var spending = SpendingLedger.build(rows, daily, adjustments, rules, null, null, true, zone, nowMs);
-        var pace = PaydayPlan.pace(daily, spending, today, zone, BankBalances.history(rows, zone, daily), null);
+        var spending = prebuiltSpending != null
+            ? prebuiltSpending
+            : SpendingLedger.build(rows, daily, adjustments, rules, null, null, true, zone, nowMs);
+        var balances = prebuiltBalances != null ? prebuiltBalances : BankBalances.history(rows, zone, daily);
+        var pace = PaydayPlan.pace(daily, spending, today, zone, balances, null);
         var needs = NeedsYouResolver.resolveForApp(rows, daily, spending, pace, today, zone, nowMs);
         var nextBill = pickNextBill(rows, daily, today);
         return new Prepared(rows, daily, adjustments, spending, pace, needs, nextBill, true, nowMs);

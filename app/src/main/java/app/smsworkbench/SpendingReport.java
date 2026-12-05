@@ -32,6 +32,11 @@ final class SpendingReport {
 
     SpendingReport(YearMonth month, Map<String, BigDecimal> totals, BigDecimal previousTotal,
                    Iterable<Ledger.Message> messages, ZoneId zone, FinanceAdjustments adjustments, DailyLedger daily) {
+        this(month, totals, previousTotal, buildSpending(messages, daily, adjustments, zone), zone);
+    }
+
+    SpendingReport(YearMonth month, Map<String, BigDecimal> totals, BigDecimal previousTotal,
+                   SpendingLedger spending, ZoneId zone) {
         this.month = month;
         this.totals = totals;
         this.total = Ledger.total(totals);
@@ -39,22 +44,32 @@ final class SpendingReport {
         this.ranked = new ArrayList<>(totals.entrySet());
         ranked.sort(Map.Entry.<String, BigDecimal>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey()));
         boolean splitWithPeople = false;
-        DailyLedger safeDaily = daily == null ? DailyLedger.EMPTY : daily;
         long nowMs = System.currentTimeMillis();
-        var msgList = new ArrayList<Ledger.Message>();
-        for (var message : messages) msgList.add(message);
-        var spending = SpendingLedger.build(msgList, safeDaily, adjustments, null, null, null, true, zone, nowMs);
-        for (var r : spending.allRows()) {
-            var message = r.message();
-            if (YearMonth.from(Instant.ofEpochMilli(message.date).atZone(zone)).equals(month) && r.countsAsSpend(nowMs)) {
-                var allocations = r.categoryPaise();
-                if (allocations.isEmpty()) continue;
-                splitWithPeople |= message.hasPeople();
-                expenseCount++;
-                allocations.keySet().forEach(category -> counts.merge(category, 1, Integer::sum));
+        if (spending != null) {
+            for (var r : spending.allRows()) {
+                var message = r.message();
+                if (YearMonth.from(Instant.ofEpochMilli(message.date).atZone(zone)).equals(month) && r.countsAsSpend(nowMs)) {
+                    var allocations = r.categoryPaise();
+                    if (allocations.isEmpty()) continue;
+                    splitWithPeople |= message.hasPeople();
+                    expenseCount++;
+                    allocations.keySet().forEach(category -> counts.merge(category, 1, Integer::sum));
+                }
             }
         }
         this.personalShares = splitWithPeople;
+    }
+
+    private static SpendingLedger buildSpending(Iterable<Ledger.Message> messages, DailyLedger daily,
+                                                FinanceAdjustments adjustments, ZoneId zone) {
+        DailyLedger safeDaily = daily == null ? DailyLedger.EMPTY : daily;
+        var msgList = new ArrayList<Ledger.Message>();
+        if (messages != null) {
+            for (var message : messages) {
+                if (ParsedSmsIndex.isFinancial(message)) msgList.add(message);
+            }
+        }
+        return SpendingLedger.build(msgList, safeDaily, adjustments, null, null, null, true, zone, System.currentTimeMillis());
     }
 
     int count() {

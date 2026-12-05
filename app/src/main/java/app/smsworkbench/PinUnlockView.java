@@ -176,17 +176,19 @@ final class PinUnlockView {
 
     private void update() {
         indicators.removeAllViews();
-        int count = 1; // A single indicator conveys entry without revealing expected PIN length.
+        int entered = typed.length();
+        int count = Math.max(1, entered); // Grows with typed digits without revealing stored PIN length.
         for (int i = 0; i < count; i++) {
             var dot = new View(host);
-            dot.setBackground(shape(i < typed.length() ? accent : outline, 8));
+            dot.setBackground(shape(entered > 0 ? accent : outline, 8));
             dot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             var size = new LinearLayout.LayoutParams(dp(12), dp(12));
             size.setMargins(dp(5), 0, dp(5), 0);
             indicators.addView(dot, size);
         }
-        indicators.setContentDescription(typed.length() == 0 ? "PIN Empty" : "PIN Entered");
-        if (unlock != null) unlock.setEnabled(!checking && typed.length() >= 6);
+        indicators.setContentDescription(entered == 0 ? "PIN Empty"
+            : entered + (entered == 1 ? " Digit Entered" : " Digits Entered"));
+        if (unlock != null) unlock.setEnabled(!checking && entered >= 6);
     }
 
     private TextView label(LinearLayout parent, String label, int size, int color, boolean bold) {

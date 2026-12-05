@@ -240,5 +240,39 @@
                 android:layout_weight="1"
                 android:text="@string/ui_text_monthly_statistics_047a5a" />
         </LinearLayout>
+
+        <HorizontalScrollView
+            android:id="@+id/insights_more_actions_scroll"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <app.smsworkbench.WorkbenchChipView
+                    android:id="@+id/insights_owed_chip"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:text="Owed to Me" />
+
+                <app.smsworkbench.WorkbenchChipView
+                    android:id="@+id/insights_weekly_chip"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:text="Weekly Money Recap" />
+
+                <app.smsworkbench.WorkbenchChipView
+                    android:id="@+id/insights_recurring_chip"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Likely Recurring Charges" />
+            </LinearLayout>
+        </HorizontalScrollView>
     </LinearLayout>
 </LinearLayout>

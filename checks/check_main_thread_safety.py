@@ -49,6 +49,20 @@ class MainThreadSafetyCheck(unittest.TestCase):
         activity_binder = read("app/src/main/java/app/smsworkbench/ActivityScreenBinder.java")
         self.assertIn("record Prepared(", activity_binder)
         self.assertIn("static Prepared prepare(", activity_binder)
+        self.assertIn("ParsedSmsIndex.filterFinancial(", activity_binder)
+
+        self.assertIn("ParsedSmsIndex.filterFinancial(", plan_binder)
+
+        insights_binder = read("app/src/main/java/app/smsworkbench/InsightsScreenBinder.java")
+        self.assertIn("record Prepared(", insights_binder)
+        self.assertIn("static Prepared prepare(", insights_binder)
+        insights_inflate = insights_binder.split("Callbacks callbacks) {", 1)[1].split("private static View buildCategoryRow(", 1)[0]
+        self.assertIn("prepared.report()", insights_inflate)
+        self.assertNotIn("SpendingLedger.build(", insights_inflate)
+        self.assertNotIn("zone, messages", insights_inflate)
+
+        report_src = read("app/src/main/java/app/smsworkbench/SpendingReport.java")
+        self.assertIn("SpendingLedger spending", report_src)
 
     def test_main_activity_avoids_main_thread_heavy_calls_and_stale_captures(self):
         main = read("app/src/main/java/app/smsworkbench/MainActivity.java")
@@ -56,14 +70,25 @@ class MainThreadSafetyCheck(unittest.TestCase):
         self.assertIn("PlanScreenBinder.quickSubtitle(", main)
         self.assertIn("preparePlanInBackground()", main)
         self.assertIn("prepareActivityInBackground()", main)
+        self.assertIn("prepareInsightsInBackground()", main)
+        self.assertIn("tabWorker", main)
+        self.assertIn("maintenanceWorker", main)
+        self.assertIn("renderedThemeHash", main)
+        self.assertIn("planCache", main)
+        self.assertIn("insightsCache", main)
+        self.assertIn("idleArchiveMaintenanceScheduled", main)
 
         needs_block = main.split("private boolean hasUnresolvedNeedsYou()", 1)[1].split("private void todayShellScreen()", 1)[0]
         self.assertIn("AlertHistory.hasUnreadCached(", needs_block)
         self.assertNotIn("AlertHistory.read(", needs_block)
 
-        plan_block = main.split("private void planShellScreen()", 1)[1].split("private void insightsScreen()", 1)[0]
+        plan_block = main.split("private void planShellScreen()", 1)[1].split("private void deductionsScreen()", 1)[0]
         self.assertIn("payeeRulesForUi(", plan_block)
         self.assertNotIn("store.allPayeeRules()", plan_block)
+
+        insights_block = main.split("private void insightsScreen()", 1)[1].split("private void chooseInsightsMonth()", 1)[0]
+        self.assertIn("prepareInsightsInBackground()", insights_block)
+        self.assertNotIn("store.allPayeeRules()", insights_block)
 
         activity_block = main.split("private void activityScreen()", 1)[1].split("private boolean showBalance = true;", 1)[0]
         self.assertIn("payeeRulesForUi(", activity_block)
@@ -75,6 +100,37 @@ class MainThreadSafetyCheck(unittest.TestCase):
 
         batch_block = main.split("private void applyFlowBatchWithUndo(", 1)[1].split("private void recordNotMeAlert(", 1)[0]
         self.assertNotIn("new ArrayList<>(store.allPayeeRules()", batch_block)
+
+    def test_restored_entry_points_and_hardening(self):
+        main = read("app/src/main/java/app/smsworkbench/MainActivity.java")
+        for needle in (
+            "openAccounts()",
+            "openExpectedEmis()",
+            "openOwedToMe()",
+            "openWeeklyRecap()",
+            "openRecurringCharges()",
+            "openSearchAll()",
+            "openOriginalMessages()",
+            "\"Offers\"",
+            "choose(STATEMENT_CSV, false)",
+        ):
+            self.assertIn(needle, main)
+
+        app_tasks = read("app/src/main/java/app/smsworkbench/AppTasks.java")
+        self.assertIn("executeBackgroundJob(", app_tasks)
+        self.assertIn("AppTasks.executeBackgroundJob(", read("app/src/main/java/app/smsworkbench/ScheduledBackups.java"))
+        self.assertIn("AppTasks.executeBackgroundJob(", read("app/src/main/java/app/smsworkbench/SmartAlertJob.java"))
+
+        pin_view = read("app/src/main/java/app/smsworkbench/PinUnlockView.java")
+        update_block = pin_view.split("private void update()", 1)[1].split("private TextView label(", 1)[0]
+        self.assertIn("int entered = typed.length();", update_block)
+        self.assertNotIn("int count = 1;", update_block)
+        self.assertNotIn("length == ", update_block)
+
+        gate = read("app/src/main/java/app/smsworkbench/GateActivity.java")
+        lock_block = gate.split("void configureLock()", 1)[1].split("private EditText secretEntry(", 1)[0]
+        self.assertIn("typed.length() < 6 || typed.length() > 12", lock_block)
+        self.assertEqual(lock_block.count("WidgetUpdater.updateAll(this);"), 2)
 
     def test_java_main_thread_safety_suite_passes(self):
         excluded = {

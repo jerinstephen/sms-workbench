@@ -17,7 +17,7 @@ public final class SmartAlertJob extends JobService {
     private long generation;
     @Override public boolean onStartJob(JobParameters params) {
         long run = ++generation;
-        if (!AppTasks.execute(() -> {
+        if (!AppTasks.executeBackgroundJob(() -> {
             boolean retry=false;
             try { SmartAlerts.evaluate(this,new WorkbenchStore(this).readFinanceState().data()); }
             catch(Exception unavailable) { retry=true; }

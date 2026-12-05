@@ -33,6 +33,8 @@ final class PlanScreenBinder {
         void openSavingsWhatIf();
         void openTrips();
         void openDeductions();
+        void openAccounts();
+        void openExpectedEmis();
     }
 
     private static final DateTimeFormatter SHORT_MONTH = DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH);
@@ -74,12 +76,29 @@ final class PlanScreenBinder {
             ZoneId zone,
             long nowMs
     ) {
+        return prepare(messages, daily, adjustments, rules, balances, null, month, zone, nowMs);
+    }
+
+    static Prepared prepare(
+            List<Ledger.Message> messages,
+            DailyLedger daily,
+            FinanceAdjustments adjustments,
+            Map<String, PayeeRule> rules,
+            List<BankBalances.History> balances,
+            SpendingLedger prebuiltSpending,
+            YearMonth month,
+            ZoneId zone,
+            long nowMs
+    ) {
+        var financial = ParsedSmsIndex.filterFinancial(messages);
         var today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate();
         var effectiveRules = rules != null ? rules : PayeeRule.fromDaily(daily);
-        var spending = SpendingLedger.build(messages, daily, adjustments, effectiveRules, null, null, true, zone, nowMs);
+        var spending = prebuiltSpending != null
+            ? prebuiltSpending
+            : SpendingLedger.build(financial, daily, adjustments, effectiveRules, null, null, true, zone, nowMs);
         var snap = PaydayPlan.pace(daily, spending, today, zone, balances, null);
         var upcoming = new ArrayList<DueReminder>();
-        for (var b : DueReminder.all(messages, daily)) {
+        for (var b : DueReminder.all(financial, daily)) {
             if (b.closed(daily) || b.at().toLocalDate().isBefore(today)) continue;
             upcoming.add(b);
         }
@@ -169,6 +188,10 @@ final class PlanScreenBinder {
         WorkbenchCardView whatIfCard = root.findViewById(R.id.plan_whatif_card);
         WorkbenchCardView tripsCard = root.findViewById(R.id.plan_trips_card);
         TextView tripsSub = root.findViewById(R.id.plan_trips_sub);
+        View toolsScroll = root.findViewById(R.id.plan_tools_scroll);
+        WorkbenchChipView accountsChip = root.findViewById(R.id.plan_accounts_chip);
+        WorkbenchChipView budgetsChip = root.findViewById(R.id.plan_budgets_chip);
+        WorkbenchChipView emisChip = root.findViewById(R.id.plan_emis_chip);
 
         breakdownCard.setVariant(WorkbenchCardView.VARIANT_SURFACE, theme);
         limitsCard.setVariant(WorkbenchCardView.VARIANT_SURFACE, theme);
@@ -185,6 +208,7 @@ final class PlanScreenBinder {
             limitsCard.setVisibility(View.GONE);
             whatIfCard.setVisibility(View.GONE);
             tripsCard.setVisibility(View.GONE);
+            toolsScroll.setVisibility(View.GONE);
             var loadingCard = new WorkbenchCardView(activity);
             loadingCard.setVariant(WorkbenchCardView.VARIANT_SURFACE, theme);
             var tv = new TextView(activity);
@@ -336,6 +360,14 @@ final class PlanScreenBinder {
         whatIfCard.setOnClickListener(v -> cb.openSavingsWhatIf());
         tripsSub.setText("Tag & split shared trips");
         tripsCard.setOnClickListener(v -> cb.openTrips());
+
+        toolsScroll.setVisibility(View.VISIBLE);
+        accountsChip.setChipState(WorkbenchChipView.State.NORMAL, theme);
+        accountsChip.setOnClickListener(v -> cb.openAccounts());
+        budgetsChip.setChipState(WorkbenchChipView.State.NORMAL, theme);
+        budgetsChip.setOnClickListener(v -> cb.openAllBudgets());
+        emisChip.setChipState(WorkbenchChipView.State.NORMAL, theme);
+        emisChip.setOnClickListener(v -> cb.openExpectedEmis());
 
         var dedBtn = new Button(activity);
         dedBtn.setText("View Deductions & Commitments ›");

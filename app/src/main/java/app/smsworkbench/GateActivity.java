@@ -183,18 +183,24 @@ abstract class GateActivity extends Activity {
                 .setView(current).setNegativeButton(R.string.ui_button_cancel_19766e, null).setPositiveButton(R.string.ui_button_remove_c3812f, null).show();
             removal.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
                 String typed = current.getText().toString();
+                if (typed.length() < 6 || typed.length() > 12) {
+                    current.setError("Enter Your 6-to-12 Digit Current PIN");
+                    return;
+                }
                 button.setEnabled(false);
                 if (!AppTasks.execute(() -> {
                     var result = PinSecurity.verify(this, typed, true);
-                    if (result == PinSecurity.Result.ACCEPTED) WidgetUpdater.updateAll(this);
                     runOnUiThread(() -> {
                         if (isDestroyed() || isFinishing()) return;
                         button.setEnabled(true);
                         current.setText("");
-                        if (result == PinSecurity.Result.ACCEPTED) removal.dismiss();
-                        else current.setError(PinSecurity.message(result));
+                        if (result == PinSecurity.Result.ACCEPTED) {
+                            WidgetUpdater.updateAll(this);
+                            removal.dismiss();
+                            Toast.makeText(this, "Workbench PIN Removed.", Toast.LENGTH_SHORT).show();
+                        } else current.setError(PinSecurity.message(result));
                     });
-                })) { button.setEnabled(true); current.setError("PIN verification busy. Please try again."); }
+                })) { button.setEnabled(true); current.setError("PIN Verification Busy. Please Try Again."); }
             });
             return;
         }
@@ -222,14 +228,13 @@ abstract class GateActivity extends Activity {
                             .remove("pin_length").remove("failures").remove("next_allowed")
                             .remove("throttle_boot").remove("throttle_delay").commit())
                         throw new IllegalStateException("Could not persist PIN setup");
-                    WidgetUpdater.updateAll(this);
                     runOnUiThread(() -> {
                         if (isDestroyed() || isFinishing()) return;
                         unlocked = true;
                         getSystemService(NotificationManager.class).cancelAll();
                         WidgetUpdater.updateAll(this);
                         dialog.dismiss();
-                        Toast.makeText(this, "Workbench PIN enabled.", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(this, "Workbench PIN Enabled.", Toast.LENGTH_SHORT).show();
                     });
                 } catch (Exception error) {
                     SafeLog.failure("pin-setup", error);

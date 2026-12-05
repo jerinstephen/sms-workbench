@@ -64,7 +64,7 @@ public final class ScheduledBackups extends JobService {
     @Override public boolean onStartJob(JobParameters params) {
         var stop = new AtomicBoolean();
         jobs.put(params.getJobId(), stop);
-        if (!AppTasks.execute(() -> {
+        if (!AppTasks.executeBackgroundJob(() -> {
             boolean failed = false;
             try { export(this, stop); }
             catch (Exception error) {

@@ -31,6 +31,8 @@ final class ActivityScreenBinder {
         void resolveTransferPair(TransferDetector.Suggestion hold);
         void openPayment(Ledger.Message message, BigDecimal displayedAmount);
         void openConnectSms();
+        void openSearchAll();
+        void openOriginalMessages();
     }
 
     private static final DateTimeFormatter MONTH_LABEL = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH);
@@ -50,9 +52,24 @@ final class ActivityScreenBinder {
             ZoneId zone,
             long nowMs
     ) {
+        return prepare(messages, daily, adjustments, rules, null, zone, nowMs);
+    }
+
+    static Prepared prepare(
+            List<Ledger.Message> messages,
+            DailyLedger daily,
+            FinanceAdjustments adjustments,
+            Map<String, PayeeRule> rules,
+            SpendingLedger prebuiltSpending,
+            ZoneId zone,
+            long nowMs
+    ) {
+        var financial = ParsedSmsIndex.filterFinancial(messages);
         var effectiveRules = rules != null ? rules : PayeeRule.fromDaily(daily);
-        var spending = SpendingLedger.build(messages, daily, adjustments, effectiveRules, null, null, true, zone, nowMs);
-        var batch = new ReviewBatch(ParsedSmsIndex.filterFinancial(messages), daily, adjustments);
+        var spending = prebuiltSpending != null
+            ? prebuiltSpending
+            : SpendingLedger.build(financial, daily, adjustments, effectiveRules, null, null, true, zone, nowMs);
+        var batch = new ReviewBatch(financial, daily, adjustments);
         var recordedMonths = new HashSet<YearMonth>();
         for (var row : spending.allRows()) {
             recordedMonths.add(YearMonth.from(Instant.ofEpochMilli(row.message().date).atZone(zone)));
@@ -122,6 +139,9 @@ final class ActivityScreenBinder {
         LinearLayout daysContainer = root.findViewById(R.id.activity_days_container);
         TextView monthText = root.findViewById(R.id.activity_month_text);
         WorkbenchChipView dateButton = root.findViewById(R.id.activity_date_button);
+        View toolsScroll = root.findViewById(R.id.activity_tools_scroll);
+        WorkbenchChipView searchAllChip = root.findViewById(R.id.activity_search_all_chip);
+        WorkbenchChipView originalSmsChip = root.findViewById(R.id.activity_original_sms_chip);
 
         monthChev.setColorFilter(theme.muted());
         monthText.setTextColor(theme.ink());
@@ -131,6 +151,7 @@ final class ActivityScreenBinder {
         batchChev.setColorFilter(theme.muted());
 
         if (!archiveReady || (!messages.isEmpty() && prepared == null)) {
+            toolsScroll.setVisibility(View.GONE);
             var load = new WorkbenchCardView(activity);
             load.setVariant(WorkbenchCardView.VARIANT_SURFACE, theme);
             var tv = new TextView(activity);
@@ -331,6 +352,12 @@ final class ActivityScreenBinder {
             }
             daysContainer.addView(empty);
         }
+
+        toolsScroll.setVisibility(View.VISIBLE);
+        searchAllChip.setChipState(WorkbenchChipView.State.NORMAL, theme);
+        searchAllChip.setOnClickListener(v -> cb.openSearchAll());
+        originalSmsChip.setChipState(WorkbenchChipView.State.NORMAL, theme);
+        originalSmsChip.setOnClickListener(v -> cb.openOriginalMessages());
 
         return root;
     }
