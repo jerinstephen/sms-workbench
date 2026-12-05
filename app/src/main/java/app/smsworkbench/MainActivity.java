@@ -108,6 +108,12 @@ public final class MainActivity extends GateActivity {
     private LinearLayout root;
     private LinearLayout content;
     private ScrollView currentScroll;
+    private LinearLayout shellHeader;
+    private LinearLayout shellUndoSlot;
+    private LinearLayout shellNavigation;
+    private View shellNavDivider;
+    private final Map<String, Integer> tabScrollY = new HashMap<>();
+    private final List<NavTabItem> navTabItems = new ArrayList<>();
     private String renderedDestination;
     private String page = "";
     private String homePageName() { return "Today"; }
@@ -155,6 +161,30 @@ public final class MainActivity extends GateActivity {
     private List<Ledger.Message> financialMessagesCache = Collections.emptyList();
     private volatile SpendingLedger cachedSpendingLedger;
     private int renderedThemeHash = Integer.MIN_VALUE;
+
+    private static final class NavTabItem {
+        final String destination;
+        final LinearLayout tab;
+        final ImageView icon;
+        final TextView label;
+        int appliedColor = Integer.MIN_VALUE;
+
+        NavTabItem(String destination, LinearLayout tab, ImageView icon, TextView label) {
+            this.destination = destination;
+            this.tab = tab;
+            this.icon = icon;
+            this.label = label;
+        }
+    }
+
+    @Override public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        renderedThemeHash = Integer.MIN_VALUE;
+        if (root != null && !isDestroyed()) {
+            buildShell();
+            showPage(page);
+        }
+    }
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -662,9 +692,65 @@ public final class MainActivity extends GateActivity {
             | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
     }
 
-    private void render() {
+    private void buildShell() {
         resolveTheme();
-        if (page.isEmpty()) page = homePageName();
+        int themeSig = Objects.hash(PAPER, SURFACE, INK, PINE, theme.dark());
+        if (root != null && renderedThemeHash == themeSig && currentScroll != null && content != null
+                && shellHeader != null && shellUndoSlot != null && shellNavigation != null) {
+            return;
+        }
+        renderedThemeHash = themeSig;
+        root = (LinearLayout) getLayoutInflater().inflate(R.layout.shell_main, null);
+        root.setBackgroundColor(PAPER);
+        root.setOnApplyWindowInsetsListener((view, insets) -> {
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                var bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                int keyboard = insets.getInsets(WindowInsets.Type.ime()).bottom;
+                view.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, keyboard));
+            }
+            return insets;
+        });
+        setContentView(root);
+        shellHeader = root.findViewById(R.id.shell_header);
+        busyBar = root.findViewById(R.id.shell_busy_bar);
+        busyStatus = root.findViewById(R.id.shell_busy_status);
+        ProgressBar shellProgress = root.findViewById(R.id.shell_busy_progress);
+        shellProgress.setIndeterminateTintList(ColorStateList.valueOf(PINE));
+        currentScroll = root.findViewById(R.id.shell_scroll);
+        FrameLayout wrapper = root.findViewById(R.id.shell_scroll_host);
+        content = new LinearLayout(this) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                int width = Math.min(View.MeasureSpec.getSize(widthSpec), dp(680));
+                super.onMeasure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), heightSpec);
+            }
+        };
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dim(R.dimen.page_padding_h), 0, dim(R.dimen.page_padding_h), dim(R.dimen.page_padding_v) + dp(8));
+        wrapper.addView(content, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+        shellUndoSlot = root.findViewById(R.id.shell_undo_slot);
+        shellNavigation = root.findViewById(R.id.shell_bottom_nav);
+        shellNavigation.setBackgroundColor(SURFACE);
+        shellNavDivider = root.findViewById(R.id.shell_nav_divider);
+        shellNavDivider.setBackgroundColor(theme.divider());
+        navTabItems.clear();
+        shellNavigation.removeAllViews();
+        for (int i = 0; i < TABS.length; i++) navigationTab(shellNavigation, TABS[i], TAB_ICONS[i]);
+    }
+
+    private void render() {
+        buildShell();
+        showPage(page);
+    }
+
+    private void showPage(String targetPage) {
+        if (targetPage != null && !targetPage.isEmpty()) page = targetPage;
+        else if (page.isEmpty()) page = homePageName();
+        resolveTheme();
+        int themeSig = Objects.hash(PAPER, SURFACE, INK, PINE, theme.dark());
+        if (root == null || renderedThemeHash != themeSig || currentScroll == null || content == null
+                || shellHeader == null || shellUndoSlot == null || shellNavigation == null) {
+            buildShell();
+        }
         String destination = page + ":" + (messagePage() ? Objects.toString(threadSender, "")
             : ("Spending".equals(page) || "Insights".equals(page) || "Daily".equals(page) || "Activity".equals(page)) ? month.toString() : "");
         if (root != null && "Today".equals(page) && destination.equals(renderedDestination) && content != null && currentScroll != null) {
@@ -672,46 +758,32 @@ public final class MainActivity extends GateActivity {
             content.removeAllViews();
             todayShellScreen();
             updateBusyBar();
-            if (previousY != 0) currentScroll.post(() -> currentScroll.scrollTo(0, previousY));
+            updateUndoSlot();
+            if (previousY != 0) {
+                currentScroll.post(() -> {
+                    if (currentScroll != null && destination.equals(renderedDestination)) {
+                        currentScroll.scrollTo(0, previousY);
+                    }
+                });
+            }
             return;
         }
-        int previousY = currentScroll != null && destination.equals(renderedDestination) ? currentScroll.getScrollY() : 0;
+        if (renderedDestination != null && currentScroll != null && !destination.equals(renderedDestination)) {
+            tabScrollY.put(renderedDestination, currentScroll.getScrollY());
+        }
+        final int targetY = destination.equals(renderedDestination)
+            ? currentScroll.getScrollY()
+            : tabScrollY.getOrDefault(destination, 0);
         renderedDestination = destination;
         inboxRows = null;
         inboxCount = null;
         selectionCount = null;
         deleteSelected = null;
         selectShown = null;
-        busyBar = null;
-        busyStatus = null;
 
-        int themeSig = Objects.hash(PAPER, SURFACE, INK, PINE, theme.dark());
-        boolean reuseShell = root != null && renderedThemeHash == themeSig && currentScroll != null && content != null;
-        if (!reuseShell) {
-            renderedThemeHash = themeSig;
-            root = (LinearLayout) getLayoutInflater().inflate(R.layout.shell_main, null);
-            root.setBackgroundColor(PAPER);
-            root.setOnApplyWindowInsetsListener((view, insets) -> {
-                if (android.os.Build.VERSION.SDK_INT >= 30) {
-                    var bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-                    int keyboard = insets.getInsets(WindowInsets.Type.ime()).bottom;
-                    view.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, keyboard));
-                }
-                return insets;
-            });
-            setContentView(root);
-        }
-        LinearLayout header = root.findViewById(R.id.shell_header);
-        header.removeAllViews();
-        busyBar = root.findViewById(R.id.shell_busy_bar);
-        busyStatus = root.findViewById(R.id.shell_busy_status);
-        ProgressBar shellProgress = root.findViewById(R.id.shell_busy_progress);
-        shellProgress.setIndeterminateTintList(ColorStateList.valueOf(PINE));
-        ScrollView scroll = root.findViewById(R.id.shell_scroll);
-        FrameLayout wrapper = root.findViewById(R.id.shell_scroll_host);
-
+        shellHeader.removeAllViews();
         if (!Arrays.asList(TABS).contains(page)) {
-            inboxIcon(header, R.drawable.trip_back, "Back", false, () -> {
+            inboxIcon(shellHeader, R.drawable.trip_back, "Back", false, () -> {
                 if ("Balance history".equals(page)) navigate("Accounts");
                 else if ("Deductions".equals(page)) navigate("Plan");
                 else if ("Appearance".equals(page) || "Backup".equals(page) || "Inbox".equals(page)) navigate("Settings");
@@ -719,7 +791,7 @@ public final class MainActivity extends GateActivity {
             });
         }
         var title = column();
-        header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        shellHeader.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         if ("Today".equals(page)) {
             text(title, LocalDate.now(zone).format(DateTimeFormatter.ofPattern("EEEE, d MMMM")), 14, MUTED, false)
                 .setPadding(0, 0, 0, dp(2));
@@ -757,28 +829,28 @@ public final class MainActivity extends GateActivity {
             }
             var bellLp = new LinearLayout.LayoutParams(-2, -2);
             bellLp.setMarginEnd(dp(8));
-            header.addView(bellWrap, bellLp);
-            header.addView(circularHeaderButton(R.drawable.nav_settings, "Settings", () -> navigate("Settings")));
+            shellHeader.addView(bellWrap, bellLp);
+            shellHeader.addView(circularHeaderButton(R.drawable.nav_settings, "Settings", () -> navigate("Settings")));
         } else if ("Activity".equals(page) || "Daily".equals(page) || "Transactions".equals(page)) {
             var searchBtn = circularHeaderButton(R.drawable.finance_search, "Search Payments", this::editDailyFilters);
             var sLp = new LinearLayout.LayoutParams(dp(ThemeTokens.TOUCH), dp(ThemeTokens.TOUCH));
             sLp.setMarginEnd(dp(8));
-            header.addView(searchBtn, sLp);
+            shellHeader.addView(searchBtn, sLp);
             boolean filterActive = !dailySearch.isEmpty() || !"All methods".equals(dailyMethod) || oldestFirst;
             var filterBtn = circularHeaderButton(R.drawable.inbox_filter, "Filter and Sort", this::editDailyFilters);
             if (filterActive) filterBtn.setColorFilter(theme.accent());
-            header.addView(filterBtn);
+            shellHeader.addView(filterBtn);
         } else if ("Insights".equals(page) || "Analytics".equals(page) || "Spending".equals(page)) {
-            header.addView(InsightsScreenBinder.createMonthPill(this, theme, month, this::chooseInsightsMonth));
+            shellHeader.addView(InsightsScreenBinder.createMonthPill(this, theme, month, this::chooseInsightsMonth));
         } else if ("Accounts".equals(page)) {
-            header.addView(circularHeaderButton(
+            shellHeader.addView(circularHeaderButton(
                 showBalance ? R.drawable.balance_hide : R.drawable.balance_show,
                 showBalance ? "Hide Balances" : "Show Balances",
-                () -> { showBalance = !showBalance; render(); }
+                () -> { showBalance = !showBalance; showPage(page); }
             ));
         }
         if (messagePage() && archiveReady) {
-            var overflow = control(header, "⋮", false, "chip", () -> {});
+            var overflow = control(shellHeader, "⋮", false, "chip", () -> {});
             overflow.setTextSize(23);
             overflow.setContentDescription("More inbox actions");
             overflow.setLayoutParams(new LinearLayout.LayoutParams(dp(48), dp(48)));
@@ -786,20 +858,7 @@ public final class MainActivity extends GateActivity {
         }
 
         updateBusyBar();
-        currentScroll = scroll;
-        if (!reuseShell || content == null) {
-            content = new LinearLayout(this) {
-                @Override protected void onMeasure(int widthSpec, int heightSpec) {
-                    int width = Math.min(View.MeasureSpec.getSize(widthSpec), dp(680));
-                    super.onMeasure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), heightSpec);
-                }
-            };
-            content.setOrientation(LinearLayout.VERTICAL);
-            content.setPadding(dim(R.dimen.page_padding_h), 0, dim(R.dimen.page_padding_h), dim(R.dimen.page_padding_v) + dp(8));
-            wrapper.addView(content, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
-        } else {
-            content.removeAllViews();
-        }
+        content.removeAllViews();
         switch (page) {
             case "Today":
             case "Home":
@@ -824,29 +883,58 @@ public final class MainActivity extends GateActivity {
             case "Backup": backup(); break;
             default: inbox();
         }
-        if (previousY != 0) scroll.post(() -> scroll.scrollTo(0, previousY));
-        else scroll.scrollTo(0, 0);
+        if (targetY != 0) {
+            currentScroll.post(() -> {
+                if (currentScroll != null && destination.equals(renderedDestination)) {
+                    currentScroll.scrollTo(0, targetY);
+                }
+            });
+        } else {
+            currentScroll.scrollTo(0, 0);
+        }
 
-        LinearLayout undoSlot = root.findViewById(R.id.shell_undo_slot);
-        undoSlot.removeAllViews();
+        updateUndoSlot();
+        updateNavigationTabs();
+    }
+
+    private void updateUndoSlot() {
+        if (shellUndoSlot == null) return;
         if (activeUndoLabel != null && activeUndoAction != null) {
-            undoSlot.setVisibility(View.VISIBLE);
+            shellUndoSlot.removeAllViews();
+            shellUndoSlot.setVisibility(View.VISIBLE);
             var undoView = new WorkbenchUndoBarView(this);
             undoView.bind(activeUndoLabel, theme, activeUndoAction, () -> {
                 activeUndoLabel = null;
                 activeUndoAction = null;
-                render();
+                showPage(page);
             });
-            undoSlot.addView(undoView);
-        } else {
-            undoSlot.setVisibility(View.GONE);
+            shellUndoSlot.addView(undoView);
+        } else if (shellUndoSlot.getVisibility() != View.GONE || shellUndoSlot.getChildCount() > 0) {
+            shellUndoSlot.removeAllViews();
+            shellUndoSlot.setVisibility(View.GONE);
         }
-        LinearLayout navigation = root.findViewById(R.id.shell_bottom_nav);
-        navigation.removeAllViews();
-        navigation.setBackgroundColor(SURFACE);
-        View divider = root.findViewById(R.id.shell_nav_divider);
-        divider.setBackgroundColor(theme.divider());
-        for (int i = 0; i < TABS.length; i++) navigationTab(navigation, TABS[i], TAB_ICONS[i]);
+    }
+
+    private boolean isNavTabSelected(String destination) {
+        return page.equals(destination)
+            || ("Today".equals(destination) && "Home".equals(page))
+            || ("Activity".equals(destination) && ("Daily".equals(page) || "Transactions".equals(page)))
+            || ("Insights".equals(destination) && ("Analytics".equals(page) || "Spending".equals(page)));
+    }
+
+    private void updateNavigationTabs() {
+        if (navTabItems.isEmpty()) return;
+        int activeColor = theme.accent();
+        for (var item : navTabItems) {
+            boolean selected = isNavTabSelected(item.destination);
+            int color = selected ? activeColor : MUTED;
+            if (item.tab.isSelected() == selected && item.appliedColor == color) continue;
+            item.tab.setSelected(selected);
+            item.icon.setColorFilter(color);
+            item.label.setTextColor(color);
+            item.label.setTypeface(null, selected ? Typeface.BOLD : Typeface.NORMAL);
+            item.appliedColor = color;
+        }
     }
 
     private ImageButton circularHeaderButton(int iconRes, String desc, Runnable click) {
@@ -1071,10 +1159,13 @@ public final class MainActivity extends GateActivity {
 
     @Override protected void onLockCleared() {
         renderedDestination = null;
+        renderedThemeHash = Integer.MIN_VALUE;
+        tabScrollY.clear();
         if (content != null) content.removeAllViews();
     }
 
     @Override protected void onPinUnlocked() {
+        renderedThemeHash = Integer.MIN_VALUE;
         if (root != null && !isDestroyed()) render();
     }
 
@@ -1811,10 +1902,7 @@ public final class MainActivity extends GateActivity {
     }
 
     private void navigationTab(LinearLayout navigation, String destination, int iconResource) {
-        boolean selected = page.equals(destination)
-            || ("Today".equals(destination) && "Home".equals(page))
-            || ("Activity".equals(destination) && ("Daily".equals(page) || "Transactions".equals(page)))
-            || ("Insights".equals(destination) && ("Analytics".equals(page) || "Spending".equals(page)));
+        boolean selected = isNavTabSelected(destination);
         var tab = column();
         tab.setGravity(Gravity.CENTER);
         tab.setMinimumHeight(dp(58));
@@ -1826,11 +1914,12 @@ public final class MainActivity extends GateActivity {
         var icon = new ImageView(this);
         icon.setImageResource(iconResource);
         int activeColor = theme.accent();
-        icon.setColorFilter(selected ? activeColor : MUTED);
+        int initialColor = selected ? activeColor : MUTED;
+        icon.setColorFilter(initialColor);
         tab.addView(icon, new LinearLayout.LayoutParams(dp(22), dp(22)));
         icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         var label = text(tab, destination,
-            11, selected ? activeColor : MUTED, selected);
+            11, initialColor, selected);
         label.setMaxLines(1);
         label.setEllipsize(android.text.TextUtils.TruncateAt.END);
         label.setGravity(Gravity.CENTER);
@@ -1855,6 +1944,9 @@ public final class MainActivity extends GateActivity {
                 }
             }
         });
+        var item = new NavTabItem(destination, tab, icon, label);
+        item.appliedColor = initialColor;
+        navTabItems.add(item);
     }
 
     private void navigate(String destination) {
@@ -1875,7 +1967,7 @@ public final class MainActivity extends GateActivity {
                 && !archiveReady && !demo && store != null) {
             loadFullInboxAsync(android.os.SystemClock.elapsedRealtime(), summaryReady);
         }
-        render();
+        showPage(destination);
         scheduleRecentSms();
     }
 

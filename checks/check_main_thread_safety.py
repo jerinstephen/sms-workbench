@@ -90,6 +90,15 @@ class MainThreadSafetyCheck(unittest.TestCase):
         self.assertIn("prepareFromAggregates(", main)
         self.assertNotIn("now - computedAt < 60_000", main)
         self.assertNotIn("now - weeklyAllowanceLoadedAt < 60_000", main)
+        self.assertIn("private void buildShell()", main)
+        self.assertIn("private void showPage(", main)
+        self.assertIn("tabScrollY", main)
+        nav_block = main.split("private void navigate(String destination)", 1)[1].split("private void loadInboxPage(", 1)[0]
+        self.assertIn("showPage(destination);", nav_block)
+        self.assertNotIn("render();", nav_block)
+        show_block = main.split("private void showPage(String targetPage)", 1)[1].split("private void updateUndoSlot()", 1)[0]
+        self.assertNotIn("inflate(R.layout.shell_main", show_block)
+        self.assertIn("updateNavigationTabs();", show_block)
 
         store = read("app/src/main/java/app/smsworkbench/WorkbenchStore.java")
         self.assertIn("dirtyDeltaSince(", store)
