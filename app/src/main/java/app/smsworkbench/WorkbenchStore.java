@@ -588,6 +588,24 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         return readPaged("all:" + offset + ":" + limit, () -> db.parts().pagedFingerprints(limit, offset), offset, limit, false);
     }
 
+    Ledger.Message readMessageByFingerprint(String fp) {
+        if (fp == null || fp.isEmpty()) return null;
+        synchronized (LOCK) {
+            try {
+                var parts = db.parts().readBatch(Collections.singletonList("sms:" + fp));
+                if (parts == null || parts.isEmpty()) return null;
+                var bos = new ByteArrayOutputStream();
+                for (var p : parts) bos.write(p.payload);
+                byte[] clear = WorkbenchDatabase.decodePayload(bos.toByteArray());
+                var msgs = Archive.decodeRows(clear).messages();
+                return msgs.isEmpty() ? null : msgs.get(0);
+            } catch (Exception failure) {
+                SafeLog.failure("WorkbenchStore-read-message", failure);
+                return null;
+            }
+        }
+    }
+
     List<Ledger.Message> readFinancialPage(int offset, int limit) throws Exception {
         return readPaged("fin:" + offset + ":" + limit, () -> db.parts().pagedFinancialFingerprints(limit, offset), offset, limit, true);
     }

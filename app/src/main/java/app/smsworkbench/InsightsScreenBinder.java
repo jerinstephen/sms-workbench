@@ -41,11 +41,13 @@ final class InsightsScreenBinder {
     private static final DateTimeFormatter PILL_FMT = DateTimeFormatter.ofPattern("MMM yyyy", Locale.ENGLISH);
     private static final DateTimeFormatter FULL_FMT = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH);
 
-    record Prepared(YearMonth month, SpendingReport report, long computedAt) {}
+    record Prepared(YearMonth month, InsightsModel.Prepared model, long computedAt) {
+        SpendingReport report() { return model.report(); }
+    }
 
     private InsightsScreenBinder() {}
 
-    /** Computes month SpendingReport off the main thread so tab switches never block UI frames. */
+    /** Computes all Insights metrics, category rows, clarity, and callout off the main thread. */
     static Prepared prepare(
             YearMonth month,
             Map<YearMonth, Map<String, BigDecimal>> spendingByMonth,
@@ -57,13 +59,30 @@ final class InsightsScreenBinder {
             ZoneId zone,
             long nowMs
     ) {
-        Map<String, BigDecimal> totals = spendingByMonth.getOrDefault(month, Map.of());
-        Map<String, BigDecimal> prior = spendingByMonth.get(month.minusMonths(1));
-        BigDecimal priorTotal = prior == null ? null : Ledger.total(prior);
-        SpendingLedger ledger = prebuiltSpending != null
-            ? prebuiltSpending
-            : SpendingLedger.build(ParsedSmsIndex.filterFinancial(messages), daily, adjustments, rules, null, null, true, zone, nowMs);
-        return new Prepared(month, new SpendingReport(month, totals, priorTotal, ledger, zone), nowMs);
+        return prepare(
+            month, spendingByMonth, prebuiltSpending, messages, List.of(),
+            daily, adjustments, rules, 0L, zone, nowMs
+        );
+    }
+
+    static Prepared prepare(
+            YearMonth month,
+            Map<YearMonth, Map<String, BigDecimal>> spendingByMonth,
+            SpendingLedger prebuiltSpending,
+            List<Ledger.Message> messages,
+            List<ParsedSmsIndex.Row> derivedRows,
+            DailyLedger daily,
+            FinanceAdjustments adjustments,
+            Map<String, PayeeRule> rules,
+            long skippedPaise,
+            ZoneId zone,
+            long nowMs
+    ) {
+        var model = InsightsModel.prepare(
+            month, spendingByMonth, prebuiltSpending, messages, derivedRows,
+            daily, adjustments, rules, skippedPaise, zone, nowMs
+        );
+        return new Prepared(month, model, nowMs);
     }
 
     static View createMonthPill(Context context, ThemeTokens theme, YearMonth month, Runnable onClick) {
@@ -106,33 +125,7 @@ final class InsightsScreenBinder {
             boolean archiveReady,
             YearMonth month,
             ZoneId zone,
-            Map<YearMonth, Map<String, BigDecimal>> spendingByMonth,
-            List<Ledger.Message> messages,
-            List<ParsedSmsIndex.Row> derivedRows,
-            DailyLedger daily,
-            FinanceAdjustments adjustments,
-            long skippedPaise,
-            boolean canImportOrConnect,
-            Callbacks callbacks) {
-        return inflateAndBind(
-            context, parent, theme, archiveReady, month, zone, spendingByMonth, messages, derivedRows,
-            daily, adjustments, skippedPaise, canImportOrConnect, null, callbacks
-        );
-    }
-
-    static View inflateAndBind(
-            Context context,
-            LinearLayout parent,
-            ThemeTokens theme,
-            boolean archiveReady,
-            YearMonth month,
-            ZoneId zone,
-            Map<YearMonth, Map<String, BigDecimal>> spendingByMonth,
-            List<Ledger.Message> messages,
-            List<ParsedSmsIndex.Row> derivedRows,
-            DailyLedger daily,
-            FinanceAdjustments adjustments,
-            long skippedPaise,
+            boolean messagesEmpty,
             boolean canImportOrConnect,
             Prepared prepared,
             Callbacks callbacks) {
@@ -141,7 +134,7 @@ final class InsightsScreenBinder {
         LinearLayout loadingContainer = root.findViewById(R.id.insights_loading_container);
         LinearLayout loadedContainer = root.findViewById(R.id.insights_loaded_container);
 
-        if (!archiveReady || (!messages.isEmpty() && (prepared == null || !month.equals(prepared.month())))) {
+        if (!archiveReady || prepared == null || !month.equals(prepared.month())) {
             loadingContainer.setVisibility(View.VISIBLE);
             loadedContainer.setVisibility(View.GONE);
             WorkbenchCardView loadingHero = root.findViewById(R.id.insights_loading_hero);
@@ -158,11 +151,8 @@ final class InsightsScreenBinder {
         loadingContainer.setVisibility(View.GONE);
         loadedContainer.setVisibility(View.VISIBLE);
 
-        Map<String, BigDecimal> totals = spendingByMonth.getOrDefault(month, Map.of());
-        Map<String, BigDecimal> prior = spendingByMonth.get(month.minusMonths(1));
-        SpendingReport report = prepared != null && month.equals(prepared.month())
-            ? prepared.report()
-            : new SpendingReport(month, totals, prior == null ? null : Ledger.total(prior), (SpendingLedger) null, zone);
+        InsightsModel.Prepared model = prepared.model();
+        SpendingReport report = model.report();
 
         // 1. Hero Card
         WorkbenchCardView heroCard = root.findViewById(R.id.insights_hero_card);
@@ -177,7 +167,7 @@ final class InsightsScreenBinder {
 
         TextView heroCount = root.findViewById(R.id.insights_hero_count);
         heroCount.setTextColor(theme.muted());
-        int txCount = report.count();
+        int txCount = model.expenseCount();
         heroCount.setText(txCount == 0 ? "No spending payments from SMS"
             : txCount + (txCount == 1 ? " payment from SMS" : " payments from SMS"));
 
@@ -189,17 +179,14 @@ final class InsightsScreenBinder {
 
         // 2. Clarity Card (< 70% labelled)
         WorkbenchCardView clarityCard = root.findViewById(R.id.insights_clarity_card);
-        double coverage = SpendingLedger.labelCoverageShare(totals);
-        if (report.total.signum() > 0 && coverage < 0.70) {
+        InsightsModel.ClarityData clarity = model.clarity();
+        if (clarity.visible()) {
             clarityCard.setVisibility(View.VISIBLE);
             clarityCard.setVariant(WorkbenchCardView.VARIANT_ATTENTION, theme);
-            int labelledPct = Math.max(0, Math.min(100, (int) Math.round(coverage * 100.0)));
-            int unlabelledPct = Math.max(1, 100 - labelledPct);
-            String genericBucket = dominantGenericName(report, daily);
 
             TextView clarityText = root.findViewById(R.id.insights_clarity_text);
             clarityText.setTextColor(theme.ink());
-            clarityText.setText(unlabelledPct + "% of this month sits in \"" + genericBucket + "\", which doesn't tell you much.");
+            clarityText.setText(clarity.unlabelledPct() + "% of this month sits in \"" + clarity.genericBucket() + "\", which doesn't tell you much.");
 
             LinearLayout track = root.findViewById(R.id.insights_clarity_track);
             track.setBackground(ThemeAttrs.rounded(context, theme.divider(), 4, 0));
@@ -207,13 +194,13 @@ final class InsightsScreenBinder {
             View rest = root.findViewById(R.id.insights_clarity_rest);
             fill.setBackground(ThemeAttrs.rounded(context, theme.attention(), 4, 0));
             rest.setBackgroundColor(Color.TRANSPARENT);
-            float fillWeight = Math.max(0.03f, labelledPct / 100f);
+            float fillWeight = Math.max(0.03f, clarity.labelledPct() / 100f);
             fill.setLayoutParams(new LinearLayout.LayoutParams(0, -1, fillWeight));
             rest.setLayoutParams(new LinearLayout.LayoutParams(0, -1, Math.max(0f, 1f - fillWeight)));
 
             TextView pctView = root.findViewById(R.id.insights_clarity_pct);
             pctView.setTextColor(theme.attention());
-            pctView.setText(labelledPct + "% labelled");
+            pctView.setText(clarity.labelledPct() + "% labelled");
 
             WorkbenchPrimaryButton labelBtn = root.findViewById(R.id.insights_label_btn);
             labelBtn.setVariant(WorkbenchPrimaryButton.Variant.ATTENTION, theme);
@@ -232,24 +219,20 @@ final class InsightsScreenBinder {
         categoriesList.removeAllViews();
         LinearLayout emptyContainer = root.findViewById(R.id.insights_empty_container);
 
-        List<Map.Entry<String, BigDecimal>> nonZero = new ArrayList<>();
-        for (var e : report.ranked) {
-            if (e.getValue() != null && e.getValue().signum() > 0) nonZero.add(e);
-        }
-
-        if (nonZero.isEmpty()) {
+        List<InsightsModel.CategoryRow> categories = model.categories();
+        if (categories.isEmpty()) {
             categoriesList.setVisibility(View.GONE);
             emptyContainer.setVisibility(View.VISIBLE);
             TextView emptyText = root.findViewById(R.id.insights_empty_text);
             emptyText.setTextColor(theme.muted());
             emptyText.setText("No spending payments recorded for " + month.format(FULL_FMT) + ".");
             WorkbenchChipView emptyAction = root.findViewById(R.id.insights_empty_action);
-            if (messages.isEmpty() && canImportOrConnect) {
+            if (messagesEmpty && canImportOrConnect) {
                 emptyAction.setVisibility(View.VISIBLE);
                 emptyAction.setChipState(WorkbenchChipView.State.ACTIVE, theme);
                 emptyAction.setText("Connect SMS");
                 emptyAction.setOnClickListener(v -> callbacks.openConnectSms());
-            } else if (!spendingByMonth.isEmpty()) {
+            } else if (model.hasAnyHistory()) {
                 emptyAction.setVisibility(View.VISIBLE);
                 emptyAction.setChipState(WorkbenchChipView.State.NORMAL, theme);
                 emptyAction.setText("Choose Another Month");
@@ -260,22 +243,12 @@ final class InsightsScreenBinder {
         } else {
             categoriesList.setVisibility(View.VISIBLE);
             emptyContainer.setVisibility(View.GONE);
-            BigDecimal maxAmount = nonZero.get(0).getValue();
             int[] paletteColors = {theme.lavender(), theme.accentSurface(), theme.income(), theme.secondary()};
-            int colorIdx = 0;
-
-            for (int i = 0; i < nonZero.size(); i++) {
-                var entry = nonZero.get(i);
-                String catKey = entry.getKey();
-                BigDecimal amount = entry.getValue();
-                boolean generic = SpendingLedger.isGenericCategory(catKey);
-                int barColor = generic ? theme.muted() : paletteColors[colorIdx++ % paletteColors.length];
-                float ratio = maxAmount.signum() > 0
-                    ? Math.max(0.04f, Math.min(1f, amount.divide(maxAmount, 4, RoundingMode.HALF_UP).floatValue()))
-                    : 0.04f;
+            for (var row : categories) {
+                int barColor = row.generic() ? theme.muted() : paletteColors[row.colorSlot() % paletteColors.length];
                 categoriesList.addView(buildCategoryRow(
-                    context, theme, daily.displayName(catKey), amount, ratio, barColor,
-                    () -> callbacks.openCategory(catKey)
+                    context, theme, row.label(), row.amount(), row.ratio(), barColor,
+                    () -> callbacks.openCategory(row.key())
                 ));
             }
         }
@@ -287,7 +260,7 @@ final class InsightsScreenBinder {
         calloutLabel.setTextColor(theme.muted());
         TextView calloutBody = root.findViewById(R.id.insights_callout_body);
         calloutBody.setTextColor(theme.ink());
-        bindContextualInsight(context, theme, calloutCard, calloutLabel, calloutBody, month, zone, totals, prior, derivedRows, daily, skippedPaise, callbacks);
+        bindCallout(context, theme, calloutCard, calloutLabel, calloutBody, model.callout(), callbacks);
 
         // 5. Quiet Actions
         WorkbenchChipView whatIfChip = root.findViewById(R.id.insights_whatif_chip);
@@ -377,99 +350,37 @@ final class InsightsScreenBinder {
         return row;
     }
 
-    private static void bindContextualInsight(
+    private static void bindCallout(
             Context context, ThemeTokens theme, WorkbenchCardView card, SectionLabelView labelView, TextView bodyView,
-            YearMonth month, ZoneId zone, Map<String, BigDecimal> totals, Map<String, BigDecimal> prior,
-            List<ParsedSmsIndex.Row> derivedRows, DailyLedger daily, long skippedPaise, Callbacks callbacks) {
-        String subKey = null;
-        BigDecimal subAmount = BigDecimal.ZERO;
-        for (var e : totals.entrySet()) {
-            String key = e.getKey();
-            if (key != null && (key.equalsIgnoreCase("Subscriptions") || key.equalsIgnoreCase("Subscription")
-                    || daily.displayName(key).equalsIgnoreCase("Subscriptions"))) {
-                if (e.getValue() != null && e.getValue().compareTo(subAmount) > 0) {
-                    subAmount = e.getValue();
-                    subKey = key;
-                }
-            }
-        }
+            InsightsModel.CalloutData callout, Callbacks callbacks) {
+        labelView.setText(callout.label());
+        bodyView.setText(callout.body());
         int rippleColor = (theme.ink() & 0x00FFFFFF) | 0x1A000000;
         var cardBg = ThemeAttrs.rounded(context, theme.surface(), ThemeTokens.CARD_RADIUS, theme.divider());
-
-        if (subKey != null && subAmount.signum() > 0) {
-            final String targetCategory = subKey;
-            labelView.setText("Worth a Look");
-            bodyView.setText(MoneyFormat.whole(subAmount) + " a month is "
-                + MoneyFormat.whole(subAmount.multiply(BigDecimal.valueOf(12)))
-                + " a year. Worth a look at your subscriptions?");
-            card.setBackground(new RippleDrawable(ColorStateList.valueOf(rippleColor), cardBg, null));
-            card.setClickable(true);
-            card.setFocusable(true);
-            card.setOnClickListener(v -> callbacks.openCategory(targetCategory));
-            return;
-        }
-
-        if (prior != null && !prior.isEmpty() && !totals.isEmpty()
-                && SpendingLedger.labelCoverageShare(totals) >= 0.70
-                && SpendingLedger.labelCoverageShare(prior) >= 0.70) {
-            BigDecimal curTotal = Ledger.total(totals);
-            BigDecimal prevTotal = Ledger.total(prior);
-            if (curTotal.signum() > 0 && prevTotal.signum() > 0) {
-                BigDecimal diff = curTotal.subtract(prevTotal);
-                int pct = diff.abs().multiply(BigDecimal.valueOf(100)).divide(prevTotal, 0, RoundingMode.HALF_UP).intValue();
-                labelView.setText("Month on Month");
-                String prevName = month.minusMonths(1).format(FULL_FMT);
-                if (pct < 3) {
-                    bodyView.setText("Spending is right in line with " + prevName + ".");
-                } else {
-                    bodyView.setText(MoneyFormat.whole(diff.abs())
-                        + (diff.signum() > 0 ? " higher than " : " lower than ")
-                        + prevName + " (" + pct + "%).");
-                }
+        switch (callout.action()) {
+            case CATEGORY -> {
+                card.setBackground(new RippleDrawable(ColorStateList.valueOf(rippleColor), cardBg, null));
+                card.setClickable(true);
+                card.setFocusable(true);
+                card.setOnClickListener(v -> callbacks.openCategory(callout.categoryTarget()));
+            }
+            case PAUSE_BEFORE_BUYING -> {
+                card.setBackground(new RippleDrawable(ColorStateList.valueOf(rippleColor), cardBg, null));
+                card.setClickable(true);
+                card.setFocusable(true);
+                card.setOnClickListener(v -> callbacks.openPauseBeforeBuying());
+            }
+            case SAVINGS_WHAT_IF -> {
+                card.setBackground(new RippleDrawable(ColorStateList.valueOf(rippleColor), cardBg, null));
+                card.setClickable(true);
+                card.setFocusable(true);
+                card.setOnClickListener(v -> callbacks.openSavingsWhatIf());
+            }
+            default -> {
                 card.setClickable(false);
                 card.setFocusable(false);
                 card.setOnClickListener(null);
-                return;
             }
         }
-
-        if (skippedPaise > 0) {
-            labelView.setText("Saved by Waiting");
-            bodyView.setText(MoneyFormat.whole(CategorySplit.rupees(skippedPaise))
-                + " stayed with you because you paused before buying.");
-            card.setBackground(new RippleDrawable(ColorStateList.valueOf(rippleColor), cardBg, null));
-            card.setClickable(true);
-            card.setFocusable(true);
-            card.setOnClickListener(v -> callbacks.openPauseBeforeBuying());
-            return;
-        }
-
-        if (derivedRows != null && !derivedRows.isEmpty()) {
-            String habit = DerivedInsights.habitTimeInsight(derivedRows, month.atDay(1), zone);
-            if (!habit.isEmpty()) {
-                labelView.setText("Spending Rhythm");
-                bodyView.setText(habit + ".");
-                card.setClickable(false);
-                card.setFocusable(false);
-                card.setOnClickListener(null);
-                return;
-            }
-        }
-
-        labelView.setText("Explore Your Cushion");
-        bodyView.setText("See how trimming a category shifts your monthly savings with What-If.");
-        card.setBackground(new RippleDrawable(ColorStateList.valueOf(rippleColor), cardBg, null));
-        card.setClickable(true);
-        card.setFocusable(true);
-        card.setOnClickListener(v -> callbacks.openSavingsWhatIf());
-    }
-
-    private static String dominantGenericName(SpendingReport report, DailyLedger daily) {
-        for (var e : report.ranked) {
-            if (e.getValue() != null && e.getValue().signum() > 0 && SpendingLedger.isGenericCategory(e.getKey())) {
-                return daily.displayName(e.getKey());
-            }
-        }
-        return "Payments";
     }
 }
