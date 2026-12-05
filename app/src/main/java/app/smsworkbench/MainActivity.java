@@ -338,18 +338,23 @@ public final class MainActivity extends GateActivity {
             var result = bundle.inbox();
             setInbox(result);
             if (bundle.revision() == WorkbenchStore.revision() && bundle.demoMode() == demo) {
-                long ver = tabDataVersion;
+                syncExternalDirtyDelta();
+                LocalDate today = LocalDate.now(zone);
                 if (bundle.today() != null) {
-                    putPrepared(CACHE_TODAY, null, bundle.revision(), ver, bundle.demoMode(), zone, bundle.today().computedAt(), bundle.today());
+                    putPrepared(CACHE_TODAY, null, bundle.revision(), scopeEpoch(CACHE_TODAY, null),
+                        bundle.demoMode(), zone, today, bundle.today().computedAt(), bundle.today());
                 }
                 if (bundle.plan() != null) {
-                    putPrepared(CACHE_PLAN, bundle.targetMonth(), bundle.revision(), ver, bundle.demoMode(), zone, bundle.plan().computedAt(), bundle.plan());
+                    putPrepared(CACHE_PLAN, bundle.targetMonth(), bundle.revision(), scopeEpoch(CACHE_PLAN, bundle.targetMonth()),
+                        bundle.demoMode(), zone, today, bundle.plan().computedAt(), bundle.plan());
                 }
                 if (bundle.activity() != null) {
-                    putPrepared(CACHE_ACTIVITY, null, bundle.revision(), ver, bundle.demoMode(), zone, bundle.activity().computedAt(), bundle.activity());
+                    putPrepared(CACHE_ACTIVITY, null, bundle.revision(), scopeEpoch(CACHE_ACTIVITY, null),
+                        bundle.demoMode(), zone, today, bundle.activity().computedAt(), bundle.activity());
                 }
                 if (bundle.insights() != null) {
-                    putPrepared(CACHE_INSIGHTS, bundle.targetMonth(), bundle.revision(), ver, bundle.demoMode(), zone, bundle.insights().computedAt(), bundle.insights());
+                    putPrepared(CACHE_INSIGHTS, bundle.targetMonth(), bundle.revision(), scopeEpoch(CACHE_INSIGHTS, bundle.targetMonth()),
+                        bundle.demoMode(), zone, today, bundle.insights().computedAt(), bundle.insights());
                 }
             }
             archiveReady = true;
@@ -932,29 +937,120 @@ public final class MainActivity extends GateActivity {
 
     private long cardSettingsVersion;
 
-    private record PreparedEntry<T>(T value, long revision, long version, boolean demoMode, ZoneId zone, long computedAt) {
-        boolean isCurrent(long rev, long ver, boolean preview, ZoneId z) {
-            return revision == rev && version == ver && demoMode == preview && Objects.equals(zone, z);
+    private record PreparedEntry<T>(T value, long revision, long version, boolean demoMode, ZoneId zone,
+                                    LocalDate computedDate, long computedAt) {
+        boolean isCurrent(long rev, long scopeEpoch, boolean preview, ZoneId z, LocalDate today) {
+            return (revision == rev || version == scopeEpoch)
+                && version == scopeEpoch
+                && demoMode == preview
+                && Objects.equals(zone, z)
+                && Objects.equals(computedDate, today);
         }
     }
 
     private final PreparedCache<PreparedCache.Key, PreparedEntry<?>> preparedCache = new PreparedCache<>(3);
-    private long tabDataVersion;
+    private long observedStoreRevision = WorkbenchStore.revision();
+    private long todayEpoch;
+    private long planEpoch;
+    private long activityEpoch;
+    private long deductionsEpoch;
+    private long accountsEpoch;
+    private long balanceHistoryEpoch;
+    private long insightsGlobalEpoch;
+    private final Map<YearMonth, Long> insightsMonthEpochs = new HashMap<>();
+    private LocalDate lastCacheDay;
+    private ZoneId lastCacheZone;
+
+    private void dropStaleDateOrZoneEntries(LocalDate today, ZoneId currentZone) {
+        if (Objects.equals(lastCacheDay, today) && Objects.equals(lastCacheZone, currentZone)) return;
+        lastCacheDay = today;
+        lastCacheZone = currentZone;
+        preparedCache.removeEntriesIf((k, e) -> !Objects.equals(e.zone(), currentZone) || !Objects.equals(e.computedDate(), today));
+    }
+
+    private void syncExternalDirtyDelta() {
+        long currentRev = WorkbenchStore.revision();
+        if (currentRev == observedStoreRevision) return;
+        var delta = WorkbenchStore.dirtyDeltaSince(observedStoreRevision);
+        observedStoreRevision = currentRev;
+        invalidateForDelta(delta);
+    }
+
+    private void invalidateForDelta(WorkbenchStore.DirtyDelta delta) {
+        if (delta == null || delta.isEmpty()) return;
+        if (delta.globalReset()) {
+            insightsGlobalEpoch++;
+            todayEpoch++;
+            planEpoch++;
+            activityEpoch++;
+            deductionsEpoch++;
+            accountsEpoch++;
+            balanceHistoryEpoch++;
+            return;
+        }
+        if (!delta.months().isEmpty()) {
+            for (var m : delta.months()) {
+                insightsMonthEpochs.merge(m, 1L, Long::sum);
+                insightsMonthEpochs.merge(m.plusMonths(1), 1L, Long::sum);
+            }
+            activityEpoch++;
+            todayEpoch++;
+            planEpoch++;
+            deductionsEpoch++;
+        }
+        if (delta.touchesDaily()) {
+            todayEpoch++;
+            planEpoch++;
+            deductionsEpoch++;
+            activityEpoch++;
+        }
+        if (delta.touchesBalances()) {
+            accountsEpoch++;
+            balanceHistoryEpoch++;
+            todayEpoch++;
+            planEpoch++;
+            deductionsEpoch++;
+        }
+        if (delta.touchesCards()) {
+            accountsEpoch++;
+            deductionsEpoch++;
+        }
+    }
+
+    private long monthEpoch(YearMonth targetMonth) {
+        return targetMonth == null ? 0L : insightsMonthEpochs.getOrDefault(targetMonth, 0L);
+    }
+
+    private long scopeEpoch(String screen, YearMonth targetMonth) {
+        if (CACHE_INSIGHTS.equals(screen)) return insightsGlobalEpoch + monthEpoch(targetMonth);
+        if (CACHE_PLAN.equals(screen)) return planEpoch + insightsGlobalEpoch + monthEpoch(targetMonth);
+        if (CACHE_TODAY.equals(screen)) return todayEpoch + insightsGlobalEpoch;
+        if (CACHE_ACTIVITY.equals(screen)) return activityEpoch + insightsGlobalEpoch;
+        if (CACHE_DEDUCTIONS.equals(screen)) return deductionsEpoch + cardSettingsVersion + insightsGlobalEpoch;
+        if (CACHE_ACCOUNTS.equals(screen)) return accountsEpoch + cardSettingsVersion + insightsGlobalEpoch;
+        if (CACHE_BALANCE_HISTORY.equals(screen)) return balanceHistoryEpoch + insightsGlobalEpoch;
+        return insightsGlobalEpoch;
+    }
 
     @SuppressWarnings("unchecked")
     private <T> PreparedEntry<T> cachedEntry(String screen, YearMonth targetMonth, Class<T> type) {
+        syncExternalDirtyDelta();
+        LocalDate today = LocalDate.now(zone);
+        dropStaleDateOrZoneEntries(today, zone);
         long rev = WorkbenchStore.revision();
+        long expectedEpoch = scopeEpoch(screen, targetMonth);
         var exactKey = new PreparedCache.Key(screen, targetMonth, demo, rev, zone);
         PreparedEntry<?> exact = preparedCache.get(exactKey);
         if (exact != null && type.isInstance(exact.value())
-                && exact.version() == tabDataVersion && exact.demoMode() == demo && Objects.equals(exact.zone(), zone)) {
+                && exact.isCurrent(rev, expectedEpoch, demo, zone, today)) {
             return (PreparedEntry<T>) exact;
         }
         PreparedEntry<?> latest = preparedCache.latestMatching(k ->
             Objects.equals(screen, k.screen()) && Objects.equals(targetMonth, k.month())
                 && k.demo() == demo && Objects.equals(zone, k.zone()));
         if (latest != null && type.isInstance(latest.value())
-                && latest.demoMode() == demo && Objects.equals(latest.zone(), zone)) {
+                && latest.demoMode() == demo && Objects.equals(latest.zone(), zone)
+                && Objects.equals(latest.computedDate(), today)) {
             return (PreparedEntry<T>) latest;
         }
         return null;
@@ -965,18 +1061,12 @@ public final class MainActivity extends GateActivity {
         return entry == null ? null : entry.value();
     }
 
-    private <T> void putPrepared(String screen, YearMonth targetMonth, long rev, long ver,
-                                 boolean preview, ZoneId z, long computedAt, T value) {
+    private <T> void putPrepared(String screen, YearMonth targetMonth, long rev, long scopeEpoch,
+                                 boolean preview, ZoneId z, LocalDate computedDate, long computedAt, T value) {
         if (value == null) return;
-        preparedCache.put(
-            new PreparedCache.Key(screen, targetMonth, preview, rev, z),
-            new PreparedEntry<>(value, rev, ver, preview, z, computedAt)
-        );
-    }
-
-    private boolean isFreshTabData(long computedAt, long now) {
-        return now - computedAt < 60_000
-            && Instant.ofEpochMilli(computedAt).atZone(zone).toLocalDate().equals(LocalDate.now(zone));
+        var key = new PreparedCache.Key(screen, targetMonth, preview, rev, z);
+        preparedCache.removeIf(k -> k.sameScope(key));
+        preparedCache.put(key, new PreparedEntry<>(value, rev, scopeEpoch, preview, z, computedDate, computedAt));
     }
 
     @Override protected void onLockCleared() {
@@ -997,12 +1087,15 @@ public final class MainActivity extends GateActivity {
     }
 
     private void prepareTodayInBackground() {
+        syncExternalDirtyDelta();
         long now = System.currentTimeMillis();
+        LocalDate today = LocalDate.now(zone);
+        dropStaleDateOrZoneEntries(today, zone);
         long revision = WorkbenchStore.revision();
-        long version = tabDataVersion;
+        long scope = scopeEpoch(CACHE_TODAY, null);
         if (preparingToday || (!archiveReady && !summaryReady && !demo) || now - todayPrepareFailedAt < 10_000) return;
         var hit = cachedEntry(CACHE_TODAY, null, TodayScreenBinder.Prepared.class);
-        if (hit != null && hit.isCurrent(revision, version, demo, zone) && isFreshTabData(hit.computedAt(), now)) return;
+        if (hit != null && hit.isCurrent(revision, scope, demo, zone, today)) return;
         var rows = financialInput(messages);
         var journal = daily;
         var adjusted = adjustments;
@@ -1031,9 +1124,11 @@ public final class MainActivity extends GateActivity {
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 preparingToday = false;
+                syncExternalDirtyDelta();
+                LocalDate curDay = LocalDate.now(zone);
                 if (out == null) todayPrepareFailedAt = System.currentTimeMillis();
-                else if (revision == WorkbenchStore.revision() && version == tabDataVersion && preview == demo) {
-                    putPrepared(CACHE_TODAY, null, revision, version, preview, z, out.computedAt(), out);
+                else if (scope == scopeEpoch(CACHE_TODAY, null) && preview == demo && Objects.equals(z, zone)) {
+                    putPrepared(CACHE_TODAY, null, WorkbenchStore.revision(), scope, preview, z, curDay, out.computedAt(), out);
                 }
                 if ("Today".equals(page) || "Home".equals(page)) render();
             });
@@ -1044,13 +1139,16 @@ public final class MainActivity extends GateActivity {
     private long planPrepareFailedAt;
 
     private void preparePlanInBackground() {
+        syncExternalDirtyDelta();
         long now = System.currentTimeMillis();
+        LocalDate today = LocalDate.now(zone);
+        dropStaleDateOrZoneEntries(today, zone);
         long revision = WorkbenchStore.revision();
         YearMonth targetMonth = month;
-        long version = tabDataVersion;
+        long scope = scopeEpoch(CACHE_PLAN, targetMonth);
         if (preparingPlan || (!archiveReady && !demo) || now - planPrepareFailedAt < 10_000) return;
         var hit = cachedEntry(CACHE_PLAN, targetMonth, PlanScreenBinder.Prepared.class);
-        if (hit != null && hit.isCurrent(revision, version, demo, zone) && isFreshTabData(hit.computedAt(), now)) return;
+        if (hit != null && hit.isCurrent(revision, scope, demo, zone, today)) return;
         var rows = financialInput(messages);
         var journal = daily;
         var adjusted = adjustments;
@@ -1072,9 +1170,11 @@ public final class MainActivity extends GateActivity {
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 preparingPlan = false;
+                syncExternalDirtyDelta();
+                LocalDate curDay = LocalDate.now(zone);
                 if (out == null) planPrepareFailedAt = System.currentTimeMillis();
-                else if (revision == WorkbenchStore.revision() && version == tabDataVersion && preview == demo) {
-                    putPrepared(CACHE_PLAN, targetMonth, revision, version, preview, z, out.computedAt(), out);
+                else if (scope == scopeEpoch(CACHE_PLAN, targetMonth) && preview == demo && Objects.equals(z, zone)) {
+                    putPrepared(CACHE_PLAN, targetMonth, WorkbenchStore.revision(), scope, preview, z, curDay, out.computedAt(), out);
                 }
                 if ("Plan".equals(page)) render();
             });
@@ -1085,13 +1185,16 @@ public final class MainActivity extends GateActivity {
     private long insightsPrepareFailedAt;
 
     private void prepareInsightsInBackground() {
+        syncExternalDirtyDelta();
         long now = System.currentTimeMillis();
+        LocalDate today = LocalDate.now(zone);
+        dropStaleDateOrZoneEntries(today, zone);
         long revision = WorkbenchStore.revision();
         YearMonth targetMonth = month;
-        long version = tabDataVersion;
-        if (preparingInsights || (!archiveReady && !demo) || now - insightsPrepareFailedAt < 10_000) return;
+        long scope = scopeEpoch(CACHE_INSIGHTS, targetMonth);
+        if (preparingInsights || (!archiveReady && !summaryReady && !demo) || now - insightsPrepareFailedAt < 10_000) return;
         var hit = cachedEntry(CACHE_INSIGHTS, targetMonth, InsightsScreenBinder.Prepared.class);
-        if (hit != null && hit.isCurrent(revision, version, demo, zone) && isFreshTabData(hit.computedAt(), now)) return;
+        if (hit != null && hit.isCurrent(revision, scope, demo, zone, today)) return;
         var totalsSnapshot = spendingByMonth;
         var cachedLedger = cachedSpendingLedger;
         var rows = financialInput(messages);
@@ -1099,17 +1202,44 @@ public final class MainActivity extends GateActivity {
         var journal = daily;
         var adjusted = adjustments;
         var activeStore = store;
+        boolean full = archiveReady;
         boolean preview = demo;
         ZoneId z = zone;
         preparingInsights = true;
         tabWorker.execute(() -> {
             InsightsScreenBinder.Prepared prepared = null;
             try {
-                var rules = activeStore != null && !preview ? activeStore.allPayeeRules() : PayeeRule.fromDaily(journal);
                 long skippedPaise = WaitListStore.skippedTotalPaise(this);
-                prepared = InsightsScreenBinder.prepare(
-                    targetMonth, totalsSnapshot, cachedLedger, rows, derivedSnapshot,
-                    journal, adjusted, rules, skippedPaise, z, System.currentTimeMillis());
+                if (!preview && activeStore != null && activeStore.hasFreshTransactionIndex(journal, adjusted)) {
+                    long nowMs = System.currentTimeMillis();
+                    var summary = activeStore.monthSpendSummary(targetMonth, z);
+                    var priorSummary = activeStore.monthSpendSummary(targetMonth.minusMonths(1), z);
+                    boolean personalShares = activeStore.monthHasPersonalShares(targetMonth, z);
+                    boolean hasAny = !summary.totals().isEmpty() || !priorSummary.totals().isEmpty()
+                        || activeStore.hasAnySpend(nowMs);
+                    String habit = derivedSnapshot != null && !derivedSnapshot.isEmpty()
+                        ? DerivedInsights.habitTimeInsight(derivedSnapshot, targetMonth.atDay(1), z)
+                        : DerivedInsights.habitTimeInsightFromTimestamps(activeStore.spendTimestamps(nowMs), z);
+                    prepared = InsightsScreenBinder.prepareFromAggregates(
+                        targetMonth,
+                        summary.totals(),
+                        summary.categoryCounts(),
+                        summary.expenseCount(),
+                        personalShares,
+                        priorSummary.totals().isEmpty() ? null : priorSummary.totals(),
+                        hasAny,
+                        habit,
+                        journal,
+                        skippedPaise,
+                        z,
+                        nowMs
+                    );
+                } else if (full || preview) {
+                    var rules = activeStore != null && !preview ? activeStore.allPayeeRules() : PayeeRule.fromDaily(journal);
+                    prepared = InsightsScreenBinder.prepare(
+                        targetMonth, totalsSnapshot, cachedLedger, rows, derivedSnapshot,
+                        journal, adjusted, rules, skippedPaise, z, System.currentTimeMillis());
+                }
             } catch (Exception unavailable) {
                 SafeLog.failure("MainActivity-prepare-insights", unavailable);
             }
@@ -1117,9 +1247,11 @@ public final class MainActivity extends GateActivity {
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 preparingInsights = false;
+                syncExternalDirtyDelta();
+                LocalDate curDay = LocalDate.now(zone);
                 if (out == null) insightsPrepareFailedAt = System.currentTimeMillis();
-                else if (revision == WorkbenchStore.revision() && version == tabDataVersion && preview == demo) {
-                    putPrepared(CACHE_INSIGHTS, targetMonth, revision, version, preview, z, out.computedAt(), out);
+                else if (scope == scopeEpoch(CACHE_INSIGHTS, targetMonth) && preview == demo && Objects.equals(z, zone)) {
+                    putPrepared(CACHE_INSIGHTS, targetMonth, WorkbenchStore.revision(), scope, preview, z, curDay, out.computedAt(), out);
                 }
                 if ("Insights".equals(page) || "Analytics".equals(page) || "Spending".equals(page)) render();
             });
@@ -1130,12 +1262,15 @@ public final class MainActivity extends GateActivity {
     private long activityPrepareFailedAt;
 
     private void prepareActivityInBackground() {
+        syncExternalDirtyDelta();
         long now = System.currentTimeMillis();
+        LocalDate today = LocalDate.now(zone);
+        dropStaleDateOrZoneEntries(today, zone);
         long revision = WorkbenchStore.revision();
-        long version = tabDataVersion;
+        long scope = scopeEpoch(CACHE_ACTIVITY, null);
         if (preparingActivity || (!archiveReady && !demo) || now - activityPrepareFailedAt < 10_000) return;
         var hit = cachedEntry(CACHE_ACTIVITY, null, ActivityScreenBinder.Prepared.class);
-        if (hit != null && hit.isCurrent(revision, version, demo, zone) && isFreshTabData(hit.computedAt(), now)) return;
+        if (hit != null && hit.isCurrent(revision, scope, demo, zone, today)) return;
         var rows = financialInput(messages);
         var journal = daily;
         var adjusted = adjustments;
@@ -1156,9 +1291,11 @@ public final class MainActivity extends GateActivity {
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 preparingActivity = false;
+                syncExternalDirtyDelta();
+                LocalDate curDay = LocalDate.now(zone);
                 if (out == null) activityPrepareFailedAt = System.currentTimeMillis();
-                else if (revision == WorkbenchStore.revision() && version == tabDataVersion && preview == demo) {
-                    putPrepared(CACHE_ACTIVITY, null, revision, version, preview, z, out.computedAt(), out);
+                else if (scope == scopeEpoch(CACHE_ACTIVITY, null) && preview == demo && Objects.equals(z, zone)) {
+                    putPrepared(CACHE_ACTIVITY, null, WorkbenchStore.revision(), scope, preview, z, curDay, out.computedAt(), out);
                 }
                 if ("Activity".equals(page) || "Daily".equals(page) || "Transactions".equals(page)) render();
             });
@@ -1170,13 +1307,16 @@ public final class MainActivity extends GateActivity {
     private long deductionsPrepareFailedAt;
 
     private void prepareDeductionsInBackground(boolean forceRefresh) {
+        syncExternalDirtyDelta();
         long now = System.currentTimeMillis();
+        LocalDate today = LocalDate.now(zone);
+        dropStaleDateOrZoneEntries(today, zone);
         long revision = WorkbenchStore.revision();
-        long version = tabDataVersion + cardSettingsVersion;
+        long scope = scopeEpoch(CACHE_DEDUCTIONS, null);
         if (preparingDeductions) return;
         if (!forceRefresh && now - deductionsPrepareFailedAt < 10_000) return;
         var hit = cachedEntry(CACHE_DEDUCTIONS, null, DeductionsModel.Prepared.class);
-        if (!forceRefresh && hit != null && hit.isCurrent(revision, version, demo, zone) && isFreshTabData(hit.computedAt(), now)) {
+        if (!forceRefresh && hit != null && hit.isCurrent(revision, scope, demo, zone, today)) {
             return;
         }
         var rows = financialInput(messages);
@@ -1187,7 +1327,6 @@ public final class MainActivity extends GateActivity {
         boolean preview = demo;
         boolean full = archiveReady;
         ZoneId z = zone;
-        LocalDate today = LocalDate.now(z);
         preparingDeductions = true;
         deductionsRefreshing = forceRefresh;
         tabWorker.execute(() -> {
@@ -1222,11 +1361,13 @@ public final class MainActivity extends GateActivity {
                 if (isDestroyed()) return;
                 preparingDeductions = false;
                 deductionsRefreshing = false;
+                syncExternalDirtyDelta();
+                LocalDate curDay = LocalDate.now(zone);
                 if (out == null) {
                     deductionsPrepareFailedAt = System.currentTimeMillis();
                     if (forceRefresh) toast("Couldn't Refresh; Keeping Last Saved Data");
-                } else if (revision == WorkbenchStore.revision() && version == tabDataVersion + cardSettingsVersion && preview == demo) {
-                    putPrepared(CACHE_DEDUCTIONS, null, revision, version, preview, z, out.computedAt(), out);
+                } else if (scope == scopeEpoch(CACHE_DEDUCTIONS, null) && preview == demo && Objects.equals(z, zone)) {
+                    putPrepared(CACHE_DEDUCTIONS, null, WorkbenchStore.revision(), scope, preview, z, curDay, out.computedAt(), out);
                     if (forceRefresh) {
                         toast("Updated Balance After Commitments");
                         if (!preview) WidgetUpdater.update(this, WidgetType.PLAN_4X2);
@@ -1253,12 +1394,15 @@ public final class MainActivity extends GateActivity {
     }
 
     private void prepareAccountsInBackground() {
+        syncExternalDirtyDelta();
         long now = System.currentTimeMillis();
+        LocalDate today = LocalDate.now(zone);
+        dropStaleDateOrZoneEntries(today, zone);
         long revision = WorkbenchStore.revision();
-        long version = tabDataVersion + cardSettingsVersion;
+        long scope = scopeEpoch(CACHE_ACCOUNTS, null);
         if (preparingAccounts || (!archiveReady && !demo) || now - accountsPrepareFailedAt < 10_000) return;
         var hit = cachedEntry(CACHE_ACCOUNTS, null, AccountsModel.AccountsPrepared.class);
-        if (hit != null && hit.isCurrent(revision, version, demo, zone) && isFreshTabData(hit.computedAt(), now)) return;
+        if (hit != null && hit.isCurrent(revision, scope, demo, zone, today)) return;
         var balances = bankBalances;
         var cards = cardAccounts;
         var rows = financialInput(messages);
@@ -1268,7 +1412,6 @@ public final class MainActivity extends GateActivity {
         var contacts = contactNames;
         boolean preview = demo;
         ZoneId z = zone;
-        LocalDate today = LocalDate.now(z);
         preparingAccounts = true;
         tabWorker.execute(() -> {
             AccountsModel.AccountsPrepared prepared = null;
@@ -1282,9 +1425,11 @@ public final class MainActivity extends GateActivity {
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 preparingAccounts = false;
+                syncExternalDirtyDelta();
+                LocalDate curDay = LocalDate.now(zone);
                 if (out == null) accountsPrepareFailedAt = System.currentTimeMillis();
-                else if (revision == WorkbenchStore.revision() && version == tabDataVersion + cardSettingsVersion && preview == demo) {
-                    putPrepared(CACHE_ACCOUNTS, null, revision, version, preview, z, out.computedAt(), out);
+                else if (scope == scopeEpoch(CACHE_ACCOUNTS, null) && preview == demo && Objects.equals(z, zone)) {
+                    putPrepared(CACHE_ACCOUNTS, null, WorkbenchStore.revision(), scope, preview, z, curDay, out.computedAt(), out);
                 }
                 if ("Accounts".equals(page)) render();
             });
@@ -1295,13 +1440,16 @@ public final class MainActivity extends GateActivity {
     private long balanceHistoryPrepareFailedAt;
 
     private void prepareBalanceHistoryInBackground() {
+        syncExternalDirtyDelta();
         long now = System.currentTimeMillis();
+        LocalDate today = LocalDate.now(zone);
+        dropStaleDateOrZoneEntries(today, zone);
         long revision = WorkbenchStore.revision();
         YearMonth targetMonth = month;
-        long version = tabDataVersion;
+        long scope = scopeEpoch(CACHE_BALANCE_HISTORY, targetMonth);
         if (preparingBalanceHistory || (!archiveReady && !demo) || now - balanceHistoryPrepareFailedAt < 10_000) return;
         var hit = cachedEntry(CACHE_BALANCE_HISTORY, targetMonth, AccountsModel.BalanceHistoryPrepared.class);
-        if (hit != null && hit.isCurrent(revision, version, demo, zone) && isFreshTabData(hit.computedAt(), now)) return;
+        if (hit != null && hit.isCurrent(revision, scope, demo, zone, today)) return;
         var balances = bankBalances;
         boolean preview = demo;
         ZoneId z = zone;
@@ -1317,9 +1465,11 @@ public final class MainActivity extends GateActivity {
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 preparingBalanceHistory = false;
+                syncExternalDirtyDelta();
+                LocalDate curDay = LocalDate.now(zone);
                 if (out == null) balanceHistoryPrepareFailedAt = System.currentTimeMillis();
-                else if (revision == WorkbenchStore.revision() && version == tabDataVersion && preview == demo) {
-                    putPrepared(CACHE_BALANCE_HISTORY, targetMonth, revision, version, preview, z, out.computedAt(), out);
+                else if (scope == scopeEpoch(CACHE_BALANCE_HISTORY, targetMonth) && preview == demo && Objects.equals(z, zone)) {
+                    putPrepared(CACHE_BALANCE_HISTORY, targetMonth, WorkbenchStore.revision(), scope, preview, z, curDay, out.computedAt(), out);
                 }
                 if ("Balance history".equals(page)) render();
             });
@@ -1341,7 +1491,7 @@ public final class MainActivity extends GateActivity {
         boolean fresh = weeklyAllowanceState != null && weeklyAllowanceState.revision() == WorkbenchStore.revision()
             && weeklyAllowanceState.snapshot().start().equals(WeeklyAllowance.start(today))
             && weeklyAllowanceLoadedAt >= WeeklyAllowanceNotifications.changedAt(this)
-            && now - weeklyAllowanceLoadedAt < 60_000;
+            && Instant.ofEpochMilli(weeklyAllowanceLoadedAt).atZone(zone).toLocalDate().equals(today);
         if (fresh) {
             var weekly = weeklyAllowanceState.snapshot();
             if (weekly.enabled()) {
@@ -1605,10 +1755,11 @@ public final class MainActivity extends GateActivity {
         var activeInsights = cachedPreparedValue(CACHE_INSIGHTS, month, InsightsScreenBinder.Prepared.class);
         InsightsScreenBinder.Prepared prepared = activeInsights != null && month.equals(activeInsights.month())
             ? activeInsights : null;
-        boolean effectiveArchiveReady = prepared != null && (archiveReady || demo);
+        boolean effectiveArchiveReady = prepared != null;
+        boolean emptyInbox = demo ? messages.isEmpty() : (summaryReady ? summaryMessageCount == 0 : messages.isEmpty());
         boolean canConnect = !demo && (!BuildConfig.FINANCE_ONLY || canReadSms());
         View view = InsightsScreenBinder.inflateAndBind(
-            this, content, theme, effectiveArchiveReady, month, zone, messages.isEmpty(), canConnect, prepared,
+            this, content, theme, effectiveArchiveReady, month, zone, emptyInbox, canConnect, prepared,
             new InsightsScreenBinder.Callbacks() {
                 @Override public void openMonthTransactions(YearMonth m) {
                     dailyScreen().results(
@@ -5787,22 +5938,19 @@ public final class MainActivity extends GateActivity {
                 archiveReady = true;
                 setInbox(result.inbox());
             } else if (result.summary() != null) {
-                tabDataVersion++;
                 applyHomeSummary(result.summary());
             } else {
+                syncExternalDirtyDelta();
                 daily = result.journal();
                 var changedKeys = new HashSet<>(previousJournal.keys());
                 changedKeys.addAll(daily.keys());
                 boolean onlyLimits = changedKeys.stream().allMatch(key -> key.startsWith("plan:weekly:")
                     || key.startsWith("budget:") || previousJournal.get(key).equals(daily.get(key)));
-                tabDataVersion++;
-                if (!onlyLimits) {
-                    preparedCache.removeIf(k -> CACHE_ACTIVITY.equals(k.screen()));
-                }
                 long revNow = WorkbenchStore.revision();
-                long dedVer = tabDataVersion + cardSettingsVersion;
+                LocalDate curDay = LocalDate.now(zone);
                 if (result.deductions() != null) {
-                    putPrepared(CACHE_DEDUCTIONS, null, revNow, dedVer, demo, zone, result.deductions().computedAt(), result.deductions());
+                    putPrepared(CACHE_DEDUCTIONS, null, revNow, scopeEpoch(CACHE_DEDUCTIONS, null),
+                        demo, zone, curDay, result.deductions().computedAt(), result.deductions());
                 } else {
                     preparedCache.removeIf(k -> CACHE_DEDUCTIONS.equals(k.screen()));
                 }
@@ -5811,7 +5959,8 @@ public final class MainActivity extends GateActivity {
                     var updatedToday = new TodayScreenBinder.Prepared(prevToday.messages(), daily, prevToday.adjustments(),
                         prevToday.spending(), prevToday.pace(), prevToday.needs(),
                         prevToday.nextBill(), prevToday.nextBillReady(), prevToday.computedAt());
-                    putPrepared(CACHE_TODAY, null, revNow, tabDataVersion, demo, zone, updatedToday.computedAt(), updatedToday);
+                    putPrepared(CACHE_TODAY, null, revNow, scopeEpoch(CACHE_TODAY, null),
+                        demo, zone, curDay, updatedToday.computedAt(), updatedToday);
                 } else {
                     preparedCache.removeIf(k -> CACHE_TODAY.equals(k.screen()));
                 }
@@ -5877,6 +6026,7 @@ public final class MainActivity extends GateActivity {
     }
 
     private void applyHomeSummary(HomeSummaryCodec.Summary s) {
+        syncExternalDirtyDelta();
         spendingByMonth = s.totals();
         analytics = s.analytics();
         bankBalances = s.balances();
@@ -5923,9 +6073,11 @@ public final class MainActivity extends GateActivity {
     }
 
     private void setInbox(InboxData data) {
-        tabDataVersion++;
         if (data.items.isEmpty() || demo) {
             preparedCache.clear();
+            invalidateForDelta(WorkbenchStore.DirtyDelta.GLOBAL);
+        } else {
+            syncExternalDirtyDelta();
         }
         appliedInboxRevision = WorkbenchStore.inboxRevision();
         messages = data.items;

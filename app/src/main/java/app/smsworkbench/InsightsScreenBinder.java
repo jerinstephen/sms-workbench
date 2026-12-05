@@ -85,6 +85,27 @@ final class InsightsScreenBinder {
         return new Prepared(month, model, nowMs);
     }
 
+    static Prepared prepareFromAggregates(
+            YearMonth month,
+            Map<String, BigDecimal> roomMonthTotals,
+            Map<String, Integer> roomCategoryCounts,
+            int roomExpenseCount,
+            boolean personalShares,
+            Map<String, BigDecimal> priorMonthTotals,
+            boolean hasAnyHistory,
+            String habitInsight,
+            DailyLedger daily,
+            long skippedPaise,
+            ZoneId zone,
+            long nowMs
+    ) {
+        var model = InsightsModel.prepareFromAggregates(
+            month, roomMonthTotals, roomCategoryCounts, roomExpenseCount, personalShares,
+            priorMonthTotals, hasAnyHistory, habitInsight, daily, skippedPaise, zone, nowMs
+        );
+        return new Prepared(month, model, nowMs);
+    }
+
     static View createMonthPill(Context context, ThemeTokens theme, YearMonth month, Runnable onClick) {
         var pill = new LinearLayout(context);
         pill.setOrientation(LinearLayout.HORIZONTAL);

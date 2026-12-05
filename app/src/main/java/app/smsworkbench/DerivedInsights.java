@@ -110,13 +110,39 @@ final class DerivedInsights {
         int[] buckets = new int[4];
         for (var r : financialRows) {
             if (!r.countsAsSpend(nowMs)) continue;
+            long ts = r.date();
             count++;
-            if (r.date() < minTs) minTs = r.date();
-            if (r.date() > maxTs) maxTs = r.date();
-            int hour = Instant.ofEpochMilli(r.date()).atZone(zone).getHour();
-            int idx = hour < 12 ? 0 : hour < 17 ? 1 : hour < 21 ? 2 : 3;
-            buckets[idx]++;
+            if (ts < minTs) minTs = ts;
+            if (ts > maxTs) maxTs = ts;
+            tallyHabitHour(ts, zone, buckets);
         }
+        return formatHabitInsight(count, minTs, maxTs, buckets);
+    }
+
+    static String habitTimeInsightFromTimestamps(List<Long> spendTimestamps, ZoneId zone) {
+        if (spendTimestamps == null || spendTimestamps.isEmpty()) return "";
+        long minTs = Long.MAX_VALUE;
+        long maxTs = Long.MIN_VALUE;
+        int count = 0;
+        int[] buckets = new int[4];
+        for (Long tsObj : spendTimestamps) {
+            if (tsObj == null) continue;
+            long ts = tsObj;
+            count++;
+            if (ts < minTs) minTs = ts;
+            if (ts > maxTs) maxTs = ts;
+            tallyHabitHour(ts, zone, buckets);
+        }
+        return formatHabitInsight(count, minTs, maxTs, buckets);
+    }
+
+    private static void tallyHabitHour(long timestampMs, ZoneId zone, int[] buckets) {
+        int hour = Instant.ofEpochMilli(timestampMs).atZone(zone).getHour();
+        int idx = hour < 12 ? 0 : hour < 17 ? 1 : hour < 21 ? 2 : 3;
+        buckets[idx]++;
+    }
+
+    private static String formatHabitInsight(int count, long minTs, long maxTs, int[] buckets) {
         if (count < 10 || maxTs - minTs < 30L * 86_400_000L) return "";
         int best = 0;
         for (int i = 1; i < 4; i++) if (buckets[i] > buckets[best]) best = i;

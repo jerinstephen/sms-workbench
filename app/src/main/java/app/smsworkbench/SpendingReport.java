@@ -60,6 +60,21 @@ final class SpendingReport {
         this.personalShares = splitWithPeople;
     }
 
+    SpendingReport(YearMonth month, Map<String, BigDecimal> totals, Map<String, Integer> precomputedCounts,
+                   int expenseCount, boolean personalShares, BigDecimal previousTotal) {
+        this.month = month;
+        this.totals = totals;
+        this.total = Ledger.total(totals);
+        this.previousTotal = previousTotal;
+        this.ranked = new ArrayList<>(totals.entrySet());
+        ranked.sort(Map.Entry.<String, BigDecimal>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey()));
+        if (precomputedCounts != null) {
+            this.counts.putAll(precomputedCounts);
+        }
+        this.expenseCount = expenseCount;
+        this.personalShares = personalShares;
+    }
+
     private static SpendingLedger buildSpending(Iterable<Ledger.Message> messages, DailyLedger daily,
                                                 FinanceAdjustments adjustments, ZoneId zone) {
         DailyLedger safeDaily = daily == null ? DailyLedger.EMPTY : daily;

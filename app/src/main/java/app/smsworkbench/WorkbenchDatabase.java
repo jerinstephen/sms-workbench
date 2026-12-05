@@ -234,6 +234,18 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
         @Query("SELECT * FROM transactions WHERE is_financial = 1 AND flow_type IN (:flows) AND timestamp >= :startMs AND timestamp < :endMs ORDER BY timestamp DESC, fingerprint ASC")
         List<TransactionRow> activityRowsByFlow(long startMs, long endMs, List<String> flows);
 
+        @Query("SELECT timestamp FROM transactions WHERE fingerprint = :fp LIMIT 1")
+        Long timestampFor(String fp);
+
+        @Query("SELECT fingerprint FROM spend_transactions WHERE timestamp >= :startMs AND timestamp < :endMs AND (held_until IS NULL OR held_until <= :nowMs)")
+        List<String> spendFingerprintsBetween(long startMs, long endMs, long nowMs);
+
+        @Query("SELECT timestamp FROM spend_transactions WHERE held_until IS NULL OR held_until <= :nowMs")
+        List<Long> spendTimestamps(long nowMs);
+
+        @Query("SELECT EXISTS(SELECT 1 FROM spend_transactions WHERE held_until IS NULL OR held_until <= :nowMs LIMIT 1)")
+        boolean hasAnySpend(long nowMs);
+
         @Query("SELECT * FROM transactions WHERE flow_type_source = 'USER'")
         List<TransactionRow> userFlowRows();
 
