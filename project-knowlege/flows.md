@@ -113,3 +113,7 @@ flowchart LR
     DEF --> SET
     SET --> EXP["Export PDF / Plain Text / Share UPI Request"]
 ```
+
+## Isolated Credit Card Programme
+
+See docs/credit-card-programme.md for baseline ownership and phase status. MainActivity.buildShell owns shell lifetime; showPage binds destination content and retains scroll by page/month. The original worktree is not changed.

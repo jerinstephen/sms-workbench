@@ -53,6 +53,21 @@ public final class TabNavigationTest {
             String oldInsightsTotal = viewText(activity, R.id.insights_hero_total);
             tapTab(activity, "Today");
 
+            Object shell = field(activity, "root");
+            Object scroll = field(activity, "currentScroll");
+            tapTab(activity, "Activity");
+            instrumentation.runOnMainSync(() -> ((android.widget.ScrollView) scroll).scrollTo(0, 240));
+            instrumentation.waitForIdleSync();
+            int activityScroll = ((android.widget.ScrollView) scroll).getScrollY();
+            assertTrue("Activity has scrollable content", activityScroll > 0);
+            tapTab(activity, "Plan");
+            instrumentation.waitForIdleSync();
+            tapTab(activity, "Activity");
+            instrumentation.waitForIdleSync();
+            assertEquals("Returning restores Activity scroll", activityScroll,
+                ((android.widget.ScrollView) scroll).getScrollY());
+            tapTab(activity, "Today");
+
             ExecutorService workers = (ExecutorService) field(activity, "tabWorker");
             Runnable holdWorker = () -> {
                 workersBlocked.countDown();
@@ -85,6 +100,8 @@ public final class TabNavigationTest {
                 assertTrue("Insights keeps its report", shown(activity, R.id.insights_loaded_container));
                 assertEquals(oldInsightsTotal, viewText(activity, R.id.insights_hero_total));
                 tapTab(activity, "Today");
+                assertSame("Tabs share one shell", shell, field(activity, "root"));
+                assertSame("Tabs share one scroll host", scroll, field(activity, "currentScroll"));
             }
 
             releaseRefresh.countDown();

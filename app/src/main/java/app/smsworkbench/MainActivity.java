@@ -662,32 +662,10 @@ public final class MainActivity extends GateActivity {
             | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
     }
 
-    private void render() {
-        resolveTheme();
-        if (page.isEmpty()) page = homePageName();
-        String destination = page + ":" + (messagePage() ? Objects.toString(threadSender, "")
-            : ("Spending".equals(page) || "Insights".equals(page) || "Daily".equals(page) || "Activity".equals(page)) ? month.toString() : "");
-        if (root != null && "Today".equals(page) && destination.equals(renderedDestination) && content != null && currentScroll != null) {
-            int previousY = currentScroll.getScrollY();
-            content.removeAllViews();
-            todayShellScreen();
-            updateBusyBar();
-            if (previousY != 0) currentScroll.post(() -> currentScroll.scrollTo(0, previousY));
-            return;
-        }
-        int previousY = currentScroll != null && destination.equals(renderedDestination) ? currentScroll.getScrollY() : 0;
-        renderedDestination = destination;
-        inboxRows = null;
-        inboxCount = null;
-        selectionCount = null;
-        deleteSelected = null;
-        selectShown = null;
-        busyBar = null;
-        busyStatus = null;
+    private final Map<String, Integer> pageScrollPositions = new HashMap<>();
 
-        int themeSig = Objects.hash(PAPER, SURFACE, INK, PINE, theme.dark());
-        boolean reuseShell = root != null && renderedThemeHash == themeSig && currentScroll != null && content != null;
-        if (!reuseShell) {
+    private void buildShell(int themeSig) {
+        if (root == null || renderedThemeHash != themeSig) {
             renderedThemeHash = themeSig;
             root = (LinearLayout) getLayoutInflater().inflate(R.layout.shell_main, null);
             root.setBackgroundColor(PAPER);
@@ -699,8 +677,44 @@ public final class MainActivity extends GateActivity {
                 }
                 return insets;
             });
+            content = null;
             setContentView(root);
         }
+    }
+
+    private void render() {
+        resolveTheme();
+        showPage(page);
+    }
+
+    private void showPage(String requestedPage) {
+        page = requestedPage;
+        if (page.isEmpty()) page = homePageName();
+        String destination = page + ":" + (messagePage() ? Objects.toString(threadSender, "")
+            : ("Spending".equals(page) || "Insights".equals(page) || "Daily".equals(page) || "Activity".equals(page)) ? month.toString() : "");
+        int themeSig = Objects.hash(PAPER, SURFACE, INK, PINE, theme.dark());
+        if (root != null && renderedThemeHash == themeSig && "Today".equals(page) && destination.equals(renderedDestination) && content != null && currentScroll != null) {
+            int previousY = currentScroll.getScrollY();
+            content.removeAllViews();
+            todayShellScreen();
+            updateBusyBar();
+            if (previousY != 0) currentScroll.post(() -> currentScroll.scrollTo(0, previousY));
+            return;
+        }
+        if (currentScroll != null && renderedDestination != null) {
+            pageScrollPositions.put(renderedDestination, currentScroll.getScrollY());
+        }
+        int previousY = pageScrollPositions.getOrDefault(destination, 0);
+        renderedDestination = destination;
+        inboxRows = null;
+        inboxCount = null;
+        selectionCount = null;
+        deleteSelected = null;
+        selectShown = null;
+        busyBar = null;
+        busyStatus = null;
+
+        buildShell(themeSig);
         LinearLayout header = root.findViewById(R.id.shell_header);
         header.removeAllViews();
         busyBar = root.findViewById(R.id.shell_busy_bar);
@@ -732,7 +746,6 @@ public final class MainActivity extends GateActivity {
         screenTitle.setPadding(0, 0, 0, 0);
         if (android.os.Build.VERSION.SDK_INT >= 28) screenTitle.setAccessibilityHeading(true);
         if ("Plan".equals(page)) {
-            preparePlanInBackground();
             var plan = cachedPreparedValue(CACHE_PLAN, month, PlanScreenBinder.Prepared.class);
             String planSubtitle = plan != null ? plan.subtitle() : PlanScreenBinder.quickSubtitle(daily, zone);
             text(title, planSubtitle, 14, MUTED, false)
@@ -787,7 +800,7 @@ public final class MainActivity extends GateActivity {
 
         updateBusyBar();
         currentScroll = scroll;
-        if (!reuseShell || content == null) {
+        if (content == null) {
             content = new LinearLayout(this) {
                 @Override protected void onMeasure(int widthSpec, int heightSpec) {
                     int width = Math.min(View.MeasureSpec.getSize(widthSpec), dp(680));
@@ -1071,6 +1084,7 @@ public final class MainActivity extends GateActivity {
 
     @Override protected void onLockCleared() {
         renderedDestination = null;
+        pageScrollPositions.clear();
         if (content != null) content.removeAllViews();
     }
 

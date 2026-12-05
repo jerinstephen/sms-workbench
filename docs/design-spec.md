@@ -46,3 +46,7 @@ Exact layout tokens derived from the Home, Loading, Settings, and Widget mockups
 - **Init Caps** (e.g., `"Save Changes"`, `"Edit Payday Plan"`, `"Safe To Spend"`, `"Add Credit-Card Widget"`) is required for all screen titles, card headings, buttons, pills, tabs, and short status labels.
 - **Sentence case** is kept for long helper descriptions and multi-word row subtitles.
 - Proper nouns (`UPI`, `OTP`, `SMS`, `HDFC`, `PIN`, `AMOLED`, `FASTag`, `EMI`), currency symbols (`₹`), and units (`8d`, `10d`) remain unchanged.
+
+## Navigation Shell
+
+Use one shell per active theme. Swap the header actions and page content while retaining each tab/month scroll position. Clear navigation memory when PIN engages. Theme changes apply to Today immediately.

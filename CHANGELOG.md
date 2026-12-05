@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased - Credit Card Programme Phase 0(d)
+
+- Separate shell construction from page binding, retain tab/month scroll, and apply theme changes on Today.
+- Add shell reuse and scroll restoration coverage to the synthetic 30,000-SMS navigation test.
+- Record the inherited caching work and remaining programme gates in docs/credit-card-programme.md.
+
 ## Unreleased — Code Review Fixes
 
 - Move the SMS provider checkpoint into Room and make sync restart safely after interruption without duplicating stored messages.
