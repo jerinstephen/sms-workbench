@@ -2,6 +2,7 @@ package app.smsworkbench;
 
 import android.content.*;
 import android.util.Base64;
+import app.smsworkbench.core.security.PinHash;
 
 /** Synthetic-only checks use a separate preference file, preserving the user's app lock. */
 public final class PinRegressionReceiver extends BroadcastReceiver {

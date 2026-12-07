@@ -1,4 +1,5 @@
 package app.smsworkbench;
+import app.smsworkbench.core.logging.SafeLog;
 
 import java.math.BigDecimal;
 import java.time.Instant;

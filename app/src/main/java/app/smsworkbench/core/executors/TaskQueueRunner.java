@@ -1,4 +1,4 @@
-package app.smsworkbench;
+package app.smsworkbench.core.executors;
 
 import java.util.ArrayDeque;
 import java.util.function.Consumer;
@@ -6,13 +6,13 @@ import java.util.function.Consumer;
 /**
  * Pure-JVM serial task queue coordinating user-initiated busy indicators and background work.
  */
-final class TaskQueueRunner {
+public final class TaskQueueRunner {
     @FunctionalInterface
-    interface Task<T> {
+    public interface Task<T> {
         T run() throws Exception;
     }
 
-    interface Host {
+    public interface Host {
         boolean isDestroyed();
         void executeBackground(Runnable action);
         void runOnUi(Runnable action);
@@ -26,11 +26,11 @@ final class TaskQueueRunner {
     private final ArrayDeque<QueuedTask> queue = new ArrayDeque<>();
     private boolean running;
 
-    TaskQueueRunner(Host host) {
+    public TaskQueueRunner(Host host) {
         this.host = host;
     }
 
-    <T> void enqueue(String label, boolean userInitiated, Task<T> task, Consumer<T> done) {
+    public <T> void enqueue(String label, boolean userInitiated, Task<T> task, Consumer<T> done) {
         queue.addLast(new QueuedTask(label, userInitiated, () -> host.executeBackground(() -> {
             try {
                 T value = task.run();
@@ -54,7 +54,7 @@ final class TaskQueueRunner {
         drain();
     }
 
-    void drain() {
+    public void drain() {
         if (running || queue.isEmpty() || host.isDestroyed()) return;
         var next = queue.removeFirst();
         running = true;
@@ -62,14 +62,14 @@ final class TaskQueueRunner {
         next.execute().run();
     }
 
-    boolean hasPendingUserTask() {
+    public boolean hasPendingUserTask() {
         for (var queued : queue) {
             if (queued.userInitiated()) return true;
         }
         return false;
     }
 
-    void clear() {
+    public void clear() {
         queue.clear();
     }
 }

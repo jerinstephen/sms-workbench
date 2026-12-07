@@ -1,4 +1,5 @@
 package app.smsworkbench;
+import app.smsworkbench.core.logging.SafeLog;
 import android.os.Bundle;import android.content.*;import android.widget.*;import java.util.concurrent.*;
 /** Explicit local review. Raw samples never enter display or export. */
 public final class ParsingCoverageActivity extends GateActivity {

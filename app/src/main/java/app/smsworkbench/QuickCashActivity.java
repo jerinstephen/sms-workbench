@@ -1,4 +1,5 @@
 package app.smsworkbench;
+import app.smsworkbench.core.logging.SafeLog;
 
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;

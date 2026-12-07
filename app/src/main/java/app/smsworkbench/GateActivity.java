@@ -1,4 +1,6 @@
 package app.smsworkbench;
+import app.smsworkbench.core.security.PinHash;
+import app.smsworkbench.core.logging.SafeLog;
 
 import android.app.*;
 import android.content.Context;

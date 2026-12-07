@@ -1,4 +1,5 @@
 package app.smsworkbench;
+import app.smsworkbench.core.logging.SafeLog;
 
 import android.content.BroadcastReceiver;
 import android.os.Handler;

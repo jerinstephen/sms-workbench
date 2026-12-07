@@ -30,7 +30,7 @@ class CommitmentsWidgetTest(unittest.TestCase):
             "LedgerQueryRepository.java",
             "JournalMutationCoordinator.java",
         }
-        java_files = sorted(str(p) for p in Path("app/src/main/java/app/smsworkbench").glob("*.java"))
+        java_files = sorted(str(p) for p in Path("app/src/main/java/app/smsworkbench").rglob("*.java"))
         pure_files = [
             p for p in java_files
             if Path(p).name not in excluded
