@@ -12,6 +12,7 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public final class MainThreadSafetyCheck {
     public static void main(String[] args) throws Exception {
+        testApi26MultiChunkAutoCategorizerAndCardPaymentPlan();
         testColdFallbackAndCopyIsolation();
         testConcurrentReadersDuringWritesNeverFail();
         testPreparedCacheBoundsThreadSafetyAndClear();
@@ -314,5 +315,55 @@ public final class MainThreadSafetyCheck {
         var d1 = DeductionsModel.prepare(snap1, msgs, now1);
         var d2 = DeductionsModel.prepare(snap2, msgs, now2);
         assert d1.contentSignature() == d2.contentSignature() : "DeductionsModel signature must ignore updatedAtMs and computedAt";
+    }
+
+    private static void testApi26MultiChunkAutoCategorizerAndCardPaymentPlan() throws Exception {
+        byte[] rawBytes = java.nio.file.Files.readAllBytes(java.nio.file.Path.of("app/src/main/assets/merchants.json"));
+        byte[] jsonBytes = new byte[Math.max(rawBytes.length, 5000)];
+        System.arraycopy(rawBytes, 0, jsonBytes, 0, rawBytes.length);
+        Arrays.fill(jsonBytes, rawBytes.length, jsonBytes.length, (byte) ' ');
+        assert rawBytes.length > 313 && jsonBytes.length > 4096 : "Expected multi-chunk merchants.json fixture";
+        var trickleStream = new java.io.InputStream() {
+            int pos = 0;
+            @Override public int read() { return pos < jsonBytes.length ? (jsonBytes[pos++] & 0xff) : -1; }
+            @Override public int read(byte[] b, int off, int len) {
+                if (pos >= jsonBytes.length) return -1;
+                int step = Math.min(313, Math.min(len, jsonBytes.length - pos));
+                System.arraycopy(jsonBytes, pos, b, off, step);
+                pos += step;
+                return step;
+            }
+        };
+        var loaded = AutoCategorizer.loadDictionary(trickleStream);
+        assert loaded.containsKey("swiggy") && "Food".equals(loaded.get("swiggy")) : "Chunked dictionary read must parse swiggy";
+
+        ZoneId ist = ZoneId.of("Asia/Kolkata");
+        java.time.LocalDate today = java.time.LocalDate.of(2026, 12, 5);
+        long txMs = today.minusDays(2).atTime(10, 0).atZone(ist).toInstant().toEpochMilli();
+        var msg = new Ledger.Message("HDFCBK", "A/c XX1234 debited for INR 500.00 on 03-Dec-26. Avl Bal INR 25,000.00", txMs, 1, false);
+        var balances = BankBalances.history(List.of(msg), ist, DailyLedger.EMPTY);
+        assert !balances.isEmpty() : "Expected BankBalances.history to find reported balance";
+        var h = balances.get(0).latest();
+        var hint = h.bank() + "|" + h.account();
+        var c = new CommitmentModels.CommitmentRecord(
+            "c1", CommitmentModels.CommitmentCategory.UTILITY, "Broadband", "broadband",
+            99900L, today.plusDays(3), hint, "Auto",
+            CommitmentModels.CommitmentRecurrence.MONTHLY, CommitmentModels.CommitmentStatus.CONFIRMED,
+            List.of(), 0L, 99900L, false, false, false, true, "Monthly Bill", List.of()
+        );
+        var snap = new CommitmentModels.CommitmentsSnapshot(
+            java.time.YearMonth.from(today), "Dec 2026", true, CommitmentModels.BalanceSourceKind.REPORTED,
+            2_500_000L, 0L, 0L, 99900L, 0L, 99900L, 2_400_100L, false, false, "",
+            System.currentTimeMillis(), List.of(), List.of(), List.of(c), List.of(), Map.of(),
+            new CommitmentModels.SalaryEstimate(false, 1, 0L, 0)
+        );
+        var plan = CardPaymentPlan.prepare(balances, snap, today, today.plusDays(10));
+        assert !plan.accounts().isEmpty() && !plan.accounts().get(0).commitments().isEmpty()
+            : "CardPaymentPlan must preserve matching unmodifiable commitments";
+        try {
+            plan.accounts().get(0).commitments().add(c);
+            assert false : "Expected unmodifiable commitments list";
+        } catch (UnsupportedOperationException expected) {
+        }
     }
 }

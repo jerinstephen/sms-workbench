@@ -26,7 +26,7 @@ jobs:
       - name: Verify and build
         run: |
           python3 checks/run_all.py --gradle
-          bash gradlew --no-daemon :app:assembleSideloadDebug :app:assembleSideloadRelease :app:bundlePlayRelease :app:bundlePlayManualRelease
+          bash gradlew --no-daemon :app:lintSideloadDebug :app:assembleSideloadDebug :app:assembleSideloadRelease :app:bundlePlayRelease :app:bundlePlayManualRelease
           python3 checks/check_play_manifests.py
       - name: Package versioned candidates
         id: package
@@ -48,6 +48,6 @@ jobs:
           script: |
             adb install app/build/outputs/apk/sideload/debug/app-sideload-debug.apk
             python3 checks/smoke_android.py
-            bash gradlew :app:connectedSideloadDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.syntheticInbox=true
+            bash gradlew :app:connectedSideloadDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.syntheticInbox=true -Pandroid.testInstrumentationRunnerArguments.tabNavigationInbox=true
             adb install -r -g app/build/outputs/apk/sideload/debug/app-sideload-debug.apk
             python3 checks/device_review.py --serial "$(adb get-serialno)"

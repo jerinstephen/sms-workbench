@@ -58,3 +58,11 @@ class ReportCheck(unittest.TestCase):
              "content": [{"type": "output_text", "text": "Reduce discretionary spending."}]},
         ]}
         self.assertEqual(unpack_report(data), "Reduce discretionary spending.")
+
+    def test_handler_socket_timeout_exceeds_upstream_timeout(self):
+        from pathlib import Path
+        import re
+        src = Path("server/report_server.py").read_text(encoding="utf-8")
+        client_t = int(re.search(r"self\.request\.settimeout\((\d+)\)", src)[1])
+        upstream_t = int(re.search(r"urlopen\(request,\s*timeout=(\d+)\)", src)[1])
+        self.assertGreater(client_t, upstream_t)
