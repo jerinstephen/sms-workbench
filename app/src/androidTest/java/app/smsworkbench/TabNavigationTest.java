@@ -313,6 +313,52 @@ public final class TabNavigationTest {
         }
     }
 
+    @Test public void accountsHideBalancesAlsoHidesCycleAllowance() throws Exception {
+        var context = instrumentation.getTargetContext();
+        var store = new WorkbenchStore(context);
+        var original = store.read();
+        var prefs = context.getSharedPreferences("card_settings", android.content.Context.MODE_PRIVATE);
+        var card = new CardAccounts.Id("HDFC Bank", "7831");
+        String closingDay = "close:" + card;
+        String limit = "limit:" + card;
+        int originalClosingDay = prefs.getInt(closingDay, -1);
+        String originalLimit = prefs.getString(limit, null);
+        MainActivity opened = null;
+        try {
+            prefs.edit().putInt(closingDay, 19).putString(limit, "50000").apply();
+            var statement = new Ledger.Message("HDFCBK",
+                "Your HDFC Credit Card XX7831 statement has been generated. Total Amount Due INR 12,400.00",
+                System.currentTimeMillis(), 1, false);
+            store.putInbox(new Archive.State(List.of(statement), Collections.emptySet()));
+            new HomeSummaryController().refresh(store, ZoneId.systemDefault());
+            opened = (MainActivity) instrumentation.startActivitySync(new Intent(context, MainActivity.class)
+                .putExtra(MainActivity.TAB_EXTRA, "Accounts").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            MainActivity activity = opened;
+            await(() -> findText(activity, "Daily Cycle Allowance") != null);
+
+            instrumentation.runOnMainSync(() -> {
+                View allowance = findText(activity, "Daily Cycle Allowance");
+                View hide = findText(activity, "Hide Balances");
+                assertNotNull(hide);
+                hide.performClick();
+                assertFalse("The daily allowance and credit limit must be hidden", allowance.isShown());
+                View show = findText(activity, "Show Balances");
+                assertNotNull(show);
+                show.performClick();
+                assertSame("The same allowance row must be shown again", allowance,
+                    findText(activity, "Daily Cycle Allowance"));
+            });
+        } finally {
+            if (opened != null) instrumentation.runOnMainSync(opened::finish);
+            store.putInbox(original.inbox());
+            store.putDailyOnly(ignored -> original.daily());
+            var restore = prefs.edit();
+            if (originalClosingDay == -1) restore.remove(closingDay);
+            else restore.putInt(closingDay, originalClosingDay);
+            restore.putString(limit, originalLimit).apply();
+        }
+    }
+
     private View findText(MainActivity activity, String exact) {
         final View[] found = new View[1];
         Runnable scan = () -> found[0] = findTextInTree(activity.getWindow().getDecorView(), exact, false);
