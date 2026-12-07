@@ -12,6 +12,7 @@ public final class ReviewRegressionReceiver extends BroadcastReceiver {
         var pending = goAsync();
         new Thread(() -> {
             try {
+                PhoneSmsConsent.setConnected(context, true);
                 var store = new WorkbenchStore(context);
                 if (intent.getBooleanExtra("schedule_job", false)) {
                     SmsSyncJob.schedule(context);

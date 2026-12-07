@@ -35,11 +35,15 @@ public final class TabNavigationTest {
                 && Build.MODEL.startsWith("sdk_gphone"));
         var context = instrumentation.getTargetContext();
         var store = new WorkbenchStore(context);
-        var original = store.read().inbox();
+        var originalData = store.read();
+        var original = originalData.inbox();
+        var originalDaily = originalData.daily();
+        boolean originalHideAmounts = WidgetPrivacy.hideAmountsSetting(context);
         var workersBlocked = new CountDownLatch(2);
         var releaseRefresh = new CountDownLatch(1);
         MainActivity opened = null;
         try {
+            WidgetPrivacy.setHideAmounts(context, false);
             var messages = SyntheticInboxGenerator.generate(30_000, System.currentTimeMillis());
             store.putInbox(new Archive.State(messages, Collections.emptySet()));
             assertEquals(30_000, store.read().inbox().messages().size());
@@ -104,7 +108,202 @@ public final class TabNavigationTest {
             releaseRefresh.countDown();
             if (opened != null) instrumentation.runOnMainSync(opened::finish);
             store.putInbox(original);
+            store.putDailyOnly(ignored -> originalDaily);
+            WidgetPrivacy.setHideAmounts(context, originalHideAmounts);
         }
+    }
+
+    @Test public void accountsOpensFastShowsCorrectNumbersAndTogglesInPlace30k() throws Exception {
+        assumeTrue("Requires a dedicated synthetic emulator",
+            "true".equals(InstrumentationRegistry.getArguments().getString("tabNavigationInbox"))
+                && Build.MODEL.startsWith("sdk_gphone"));
+        var context = instrumentation.getTargetContext();
+        var store = new WorkbenchStore(context);
+        var originalData = store.read();
+        var original = originalData.inbox();
+        var originalDaily = originalData.daily();
+        boolean originalHideAmounts = WidgetPrivacy.hideAmountsSetting(context);
+        MainActivity openedSummary = null;
+        MainActivity openedCold = null;
+        try {
+            WidgetPrivacy.setHideAmounts(context, false);
+            long now = System.currentTimeMillis();
+            var zone = ZoneId.systemDefault();
+            var base = new java.util.ArrayList<>(SyntheticInboxGenerator.generate(30_000, now));
+            base.add(new Ledger.Message("HDFCBK",
+                "A/c XX1234 debited for INR 500.00 on 02-Dec-26. Avl Bal INR 45,500.00",
+                now - 5L * 86_400_000L, 1, false));
+            base.add(new Ledger.Message("HDFCBK",
+                "Your HDFC Credit Card XX9876 statement has been generated. Total Amount Due INR 12,400.00 Avl Limit INR 87,600.00",
+                now - 4L * 86_400_000L, 1, false));
+            base.add(new Ledger.Message("HDFCBK",
+                "INR 1,250.00 spent on HDFC Credit Card XX9876 at AMAZON on 05-Dec-26. Avl Lmt INR 86,350.00",
+                now - 3L * 86_400_000L, 1, false));
+            base.add(new Ledger.Message("HDFCBK",
+                "A/c XX1234 debited for INR 2,000.00 to BIGBASKET on 10-Dec-26. Avl Bal INR 43,500.00",
+                now - 2L * 86_400_000L, 1, false));
+            base.add(new Ledger.Message("ICICIB",
+                "ICICI Bank A/c XX5678 debited for INR 900.00 on 11-Dec-26. Avl Bal INR 21,000.00",
+                now - 86_400_000L, 1, false));
+
+            store.putInbox(new Archive.State(base, Collections.emptySet()));
+            var fullData = store.read();
+            new HomeSummaryController().refresh(store, zone);
+            WorkbenchStore.clearCacheForBenchmark();
+
+            var prefReader = new AccountsModel.CardPrefReader() {
+                @Override public boolean hidden(CardAccounts.Id id) { return false; }
+                @Override public boolean configured(CardAccounts.Id id) { return false; }
+                @Override public int closeDay(CardAccounts.Id id) { return 19; }
+                @Override public int dueDay(CardAccounts.Id id) { return 8; }
+                @Override public String limit(CardAccounts.Id id) { return ""; }
+                @Override public String budget(CardAccounts.Id id) { return ""; }
+            };
+            var refPrepared = AccountsModel.prepareAccounts(
+                BankBalances.history(fullData.inbox().messages(), zone, fullData.daily()),
+                CardAccounts.index(fullData.inbox().messages(), zone, fullData.adjustments()),
+                ParsedSmsIndex.filterFinancial(fullData.inbox().messages()),
+                fullData.daily(), fullData.adjustments(), prefReader, a -> null, true, zone, LocalDate.now(zone), now);
+            String expectedHdfcBal = refPrepared.bankCards().stream()
+                .filter(b -> b.title().contains("1234")).findFirst().orElseThrow().estimateAmountText();
+            assertEquals("₹43,500", expectedHdfcBal);
+
+            // 1. Warm saved summary -> open Accounts immediately without archiveReady
+            openedSummary = (MainActivity) instrumentation.startActivitySync(
+                new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            MainActivity activity = openedSummary;
+            await(() -> summaryReady(activity) || archiveReady(activity));
+
+            Method navigate = MainActivity.class.getDeclaredMethod("navigate", String.class);
+            navigate.setAccessible(true);
+            final long[] navClickMs = new long[1];
+            long startWarm = SystemClock.uptimeMillis();
+            instrumentation.runOnMainSync(() -> {
+                long t0 = SystemClock.uptimeMillis();
+                try { navigate.invoke(activity, "Accounts"); }
+                catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+                navClickMs[0] = SystemClock.uptimeMillis() - t0;
+            });
+            await(() -> findText(activity, expectedHdfcBal) != null);
+            long warmReadyMs = SystemClock.uptimeMillis() - startWarm;
+            android.util.Log.i("Accounts30kTest", "warm_summary_open_ms=" + warmReadyMs
+                + " click_ui_ms=" + navClickMs[0] + " archive_ready=" + archiveReady(activity));
+
+            // 2. Wait for full archive & indexed lookup, then verify in-place toggles + zero recomputation
+            await(() -> archiveReady(activity) && findText(activity, "Balance & Transaction History") != null);
+            var contentView = (android.view.ViewGroup) field(activity, "content");
+            final View[] bankCardIdentity = new View[1];
+            instrumentation.runOnMainSync(() -> {
+                assertTrue(contentView.getChildCount() >= 2);
+                bankCardIdentity[0] = contentView.getChildAt(1);
+            });
+
+            final long[] expandUiMs = new long[1];
+            instrumentation.runOnMainSync(() -> {
+                long t0 = SystemClock.uptimeMillis();
+                View histBtn = findText(activity, "Balance & Transaction History");
+                assertNotNull(histBtn);
+                histBtn.performClick();
+                expandUiMs[0] = SystemClock.uptimeMillis() - t0;
+                assertSame("Expand must update in place without rebuilding content",
+                    bankCardIdentity[0], contentView.getChildAt(1));
+                assertNotNull("Hide History label must appear", findText(activity, "Hide History"));
+                assertNotNull("Indexed recent transactions must populate", findText(activity, "Recent Matched Transactions"));
+            });
+            assertNotNull("BIGBASKET matched tx must appear", findTextStarting(activity, "Bigbasket") != null
+                ? findTextStarting(activity, "Bigbasket") : findTextStarting(activity, "BIGBASKET"));
+
+            final long[] hideUiMs = new long[1];
+            instrumentation.runOnMainSync(() -> {
+                long t0 = SystemClock.uptimeMillis();
+                View toggleBtn = findText(activity, "Hide Balances");
+                assertNotNull(toggleBtn);
+                toggleBtn.performClick();
+                hideUiMs[0] = SystemClock.uptimeMillis() - t0;
+                assertSame("Hide Balances must update in place", bankCardIdentity[0], contentView.getChildAt(1));
+                assertNotNull("Masked balance must appear", findText(activity, "₹ ••••••"));
+                assertNull("Actual HDFC balance must be masked", findText(activity, expectedHdfcBal));
+                View showBtn = findText(activity, "Show Balances");
+                assertNotNull(showBtn);
+                showBtn.performClick();
+                assertNotNull("Restored balance must appear in place", findText(activity, expectedHdfcBal));
+            });
+
+            long epochBefore = ((Number) field(activity, "accountsEpoch")).longValue();
+            tapTab(activity, "Today");
+            final long[] warmReopenUiMs = new long[1];
+            long tReopen = SystemClock.uptimeMillis();
+            instrumentation.runOnMainSync(() -> {
+                long t0 = SystemClock.uptimeMillis();
+                try { navigate.invoke(activity, "Accounts"); }
+                catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+                warmReopenUiMs[0] = SystemClock.uptimeMillis() - t0;
+            });
+            await(() -> findText(activity, expectedHdfcBal) != null);
+            long reopenReadyMs = SystemClock.uptimeMillis() - tReopen;
+            long epochAfter = ((Number) field(activity, "accountsEpoch")).longValue();
+            assertEquals("Zero recomputation expected when nothing changed", epochBefore, epochAfter);
+            android.util.Log.i("Accounts30kTest", "expand_ui_ms=" + expandUiMs[0]
+                + " toggle_hide_ui_ms=" + hideUiMs[0]
+                + " warm_reopen_ms=" + reopenReadyMs + " reopen_ui_ms=" + warmReopenUiMs[0]);
+            instrumentation.runOnMainSync(openedSummary::finish);
+            openedSummary = null;
+
+            // 3. No saved summary -> first visit uses fast BalanceCardProjection instead of full InboxData
+            WorkbenchDatabase.open(context).parts().clearHomeSummary();
+            WorkbenchStore.clearCacheForBenchmark();
+            openedCold = (MainActivity) instrumentation.startActivitySync(
+                new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            MainActivity coldActivity = openedCold;
+            await(() -> field(coldActivity, "content") != null);
+            long startCold = SystemClock.uptimeMillis();
+            instrumentation.runOnMainSync(() -> {
+                try { navigate.invoke(coldActivity, "Accounts"); }
+                catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+            });
+            await(() -> findText(coldActivity, expectedHdfcBal) != null);
+            long coldNoSummaryMs = SystemClock.uptimeMillis() - startCold;
+            android.util.Log.i("Accounts30kTest", "cold_no_summary_open_ms=" + coldNoSummaryMs);
+        } finally {
+            if (openedSummary != null) instrumentation.runOnMainSync(openedSummary::finish);
+            if (openedCold != null) instrumentation.runOnMainSync(openedCold::finish);
+            store.putInbox(original);
+            store.putDailyOnly(ignored -> originalDaily);
+            WidgetPrivacy.setHideAmounts(context, originalHideAmounts);
+        }
+    }
+
+    private View findText(MainActivity activity, String exact) {
+        final View[] found = new View[1];
+        Runnable scan = () -> found[0] = findTextInTree(activity.getWindow().getDecorView(), exact, false);
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) scan.run();
+        else instrumentation.runOnMainSync(scan);
+        return found[0];
+    }
+
+    private View findTextStarting(MainActivity activity, String prefix) {
+        final View[] found = new View[1];
+        Runnable scan = () -> found[0] = findTextInTree(activity.getWindow().getDecorView(), prefix, true);
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) scan.run();
+        else instrumentation.runOnMainSync(scan);
+        return found[0];
+    }
+
+    private static View findTextInTree(View view, String query, boolean prefix) {
+        if (view instanceof TextView tv && tv.isShown()) {
+            String txt = tv.getText().toString();
+            if (prefix ? txt.toLowerCase(java.util.Locale.ENGLISH).startsWith(query.toLowerCase(java.util.Locale.ENGLISH))
+                       : txt.equals(query)) {
+                return view;
+            }
+        }
+        if (view instanceof android.view.ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View hit = findTextInTree(group.getChildAt(i), query, prefix);
+                if (hit != null) return hit;
+            }
+        }
+        return null;
     }
 
     @Test public void roomAggregatesDirtyDeltaAndActivityMonthParity() throws Exception {
