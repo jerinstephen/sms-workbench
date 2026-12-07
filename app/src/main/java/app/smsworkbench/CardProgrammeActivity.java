@@ -149,8 +149,9 @@ public final class CardProgrammeActivity extends GateActivity {
             var bank=data.payment().accounts().get(idx);var estimate=CardPaymentPlan.project(data.payment(),bank,value);
             row(output,"Estimated Balance",money(bank.balance()));row(output,"After Paying The Card",money(estimate.afterPayment()));
             text(output,"Coming Up Before "+card.paymentDate(),16,true);
-            for(var c:data.payment().commitments())row(output,c.title()+" \u00b7 "+c.dueDate(),money(CategorySplit.rupees(c.remainingUnpaidPaise())));
+            for(var c:bank.commitments())row(output,c.title()+" \u00b7 "+c.dueDate(),money(CategorySplit.rupees(c.remainingUnpaidPaise())));
             row(output,"Left After Commitments",money(estimate.leftAfterCommitments()));
+            if(data.payment().hasUnassignedCommitments())note(output,"Includes unassigned commitments conservatively. Known commitments on another account are shown with that account.");
             if(estimate.shortfall())warning(output,"Worth a look. This payment and the upcoming commitments exceed the estimated balance. You can choose another account or amount.");
             note(output,"Estimated from SMS. Check your bank for the live balance. Already posted payments are not deducted again.");
         };

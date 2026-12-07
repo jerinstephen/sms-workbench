@@ -961,6 +961,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
 
     FinanceState readFinanceState() throws Exception {
         synchronized (LOCK) {
+            TeachingRuleStore.load(db);
             if (cachedFinanceState != null && cachedFinanceRevision == revision()
                     && !parsedIndexNeedsRebuild(cachedFinanceState.data().daily(), cachedFinanceState.data().adjustments(), cachedFinanceState.messageCount()))
                 return cachedFinanceState;
@@ -1088,6 +1089,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
     }
 
     private WorkbenchData readLocked() throws Exception {
+        TeachingRuleStore.load(db);
         if (cached != null) return cached;
         if (!db.parts().exists("order")) {
             var legacy = readLegacy();
@@ -1318,6 +1320,11 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         }
     }
 
+    WorkbenchData teachFuture(Ledger.Message sample,FinanceSms.Kind kind) throws Exception {return teachFuture(sample,kind,0);}
+    WorkbenchData teachFuture(Ledger.Message sample,FinanceSms.Kind kind,long observedAfter) throws Exception {
+        synchronized(LOCK){var previous=readLocked();long after=Math.max(System.currentTimeMillis(),observedAfter);for(var m:previous.inbox().messages())after=Math.max(after,m.date);var rule=TeachingRules.create(sample,kind,after);if(TeachingRules.from(previous.daily()).size()>=200)throw new IllegalArgumentException("Rule limit");return write(previous,new WorkbenchData(previous.inbox(),previous.trips(),previous.daily().with("teach-rule:"+rule.id(),TeachingRules.encode(rule))));}
+    }
+
     WorkbenchData putDaily(java.util.function.UnaryOperator<DailyLedger> update) throws Exception {
         synchronized (LOCK) {
             var previous = readLocked();
@@ -1333,11 +1340,13 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
             var priorFinance = cachedFinanceRevision == revision() ? cachedFinanceState : null;
             db.runInTransaction(() -> {
                 db.put("daily", next.encode());
+                TeachingRuleStore.persist(db,next);
                 db.put("summary/dirty", new byte[]{1});
                 db.put("summary/all", new byte[]{1});
                 syncPayeeRulesToRoomLocked(next, loadPayeeRulesLocked());
                 return next;
             });
+            TeachingRules.install(TeachingRules.from(next));
             if (cached != null) {
                 cached = new WorkbenchData(cached.inbox(), cached.trips(), next);
                 var adjusted = cached.adjustments();
@@ -1682,6 +1691,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         final DirtyDelta[] writtenDelta = {DirtyDelta.NONE};
         db.runInTransaction(() -> {
             if (providerId != null) checkSyncInterrupted();
+            TeachingRuleStore.persist(db,next.daily());
             writtenDelta[0] = writeSections(previous, next, progress);
             // Roll back archive and checkpoint together on cancellation during persistence.
             if (providerId != null) checkSyncInterrupted();
@@ -1690,6 +1700,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
             if (providerId != null) saveProviderId(providerId);
             return next;
         });
+        TeachingRules.install(TeachingRules.from(next.daily()));
         if (previous != null && previous.daily() != next.daily() && previous.inbox() == next.inbox()) {
             rebuildParsedIndex(next.inbox().messages(), next.daily(), next.adjustments(), java.time.ZoneId.systemDefault());
         }

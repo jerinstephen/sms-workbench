@@ -7,8 +7,8 @@
     <string name="widget_pin_hidden">Amounts hidden while the Workbench PIN is enabled.</string>
     <string name="widget_no_activity">No spending detected this month.</string>
     <string name="widget_unavailable">Couldn’t load totals. Tap to open Workbench.</string>
-    <string name="widget_hide_amounts">Hide Amounts on Widgets</string>
-    <string name="widget_hide_amounts_summary">Mask rupee amounts as •••• on home-screen widgets. Bars and rings still draw.</string>
+    <string name="widget_hide_amounts">Hide Amounts Everywhere</string>
+    <string name="widget_hide_amounts_summary">Hide monetary amounts on screens, dialogs, widgets and financial notifications.</string>
     <string name="widget_show_amounts">Show amounts on home-screen widgets</string>
     <string name="widget_privacy">Shows spending totals from saved data. Anyone viewing your home screen can see them.</string>
     <string name="widget_add">Add Monthly Spending Widget</string>

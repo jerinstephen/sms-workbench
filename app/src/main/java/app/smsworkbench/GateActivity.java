@@ -65,7 +65,7 @@ abstract class GateActivity extends Activity {
     };
     private final ScreenAmountPrivacy amountPrivacy = new ScreenAmountPrivacy();
     private final android.view.ViewTreeObserver.OnGlobalLayoutListener amountLayout = () ->
-        amountPrivacy.apply(getWindow().getDecorView(), WidgetPrivacy.hideAmountsSetting(this));
+        amountPrivacy.apply(getWindow().getDecorView(), !isUiUnlocked() || WidgetPrivacy.hideAmountsSetting(this));
     private PinUnlockView gate;
     private boolean resumed;
     private final java.util.ArrayDeque<Runnable> afterUnlock = new java.util.ArrayDeque<>();
@@ -90,6 +90,15 @@ abstract class GateActivity extends Activity {
         if (screenshotsAllowed()) getWindow().clearFlags(secure);
         else getWindow().addFlags(secure);
     }
+
+    private final java.util.Set<Dialog> privateDialogs=java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+    final void protectPrivateDialog(Dialog dialog){
+        privateDialogs.add(dialog);var root=dialog.getWindow().getDecorView();var masking=new ScreenAmountPrivacy();
+        root.getViewTreeObserver().addOnGlobalLayoutListener(()->masking.apply(root,!isUiUnlocked()||WidgetPrivacy.hideAmountsSetting(this)));
+        if(!screenshotsAllowed())dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+    }
+    final Dialog privateDialog(){return new Dialog(this,ThemeAttrs.themeResId(this)){private boolean protectedOnce;@Override public void show(){if(!protectedOnce){protectPrivateDialog(this);protectedOnce=true;}super.show();}};}
+    private void dismissPrivateDialogs(){for(var d:new java.util.ArrayList<>(privateDialogs))if(d.isShowing())d.dismiss();privateDialogs.clear();}
 
     final Context dialogContext() {
         return new android.view.ContextThemeWrapper(this, themeTokens().dark()
@@ -116,6 +125,7 @@ abstract class GateActivity extends Activity {
             if (enabled()) {
                 PreparedCache.clearAll();
                 amountPrivacy.clear();
+                dismissPrivateDialogs();
                 onLockCleared();
             }
             clock.postDelayed(lock, 400);
@@ -172,6 +182,7 @@ abstract class GateActivity extends Activity {
         if (!enabled() || unlocked || isFinishing()) return;
         PreparedCache.clearAll();
         amountPrivacy.clear();
+        dismissPrivateDialogs();
         onLockCleared();
         var content = findViewById(android.R.id.content);
         content.setVisibility(View.INVISIBLE);

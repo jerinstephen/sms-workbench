@@ -32,6 +32,8 @@ final class CardProgrammeWidget {
         for(int id:new int[]{R.id.card_widget_title,R.id.card_widget_subtitle,R.id.card_widget_bill,R.id.card_widget_left})v.setTextColor(id,theme.muted());
         for(int id:new int[]{R.id.card_widget_value,R.id.card_widget_outstanding})v.setTextColor(id,theme.ink());
         v.setTextColor(R.id.card_widget_status,theme.income());
+        v.setTextColor(R.id.card_widget_plan,ThemeTokens.accessible(theme.ink(),0xFF262B35,4.5));
+        v.setInt(R.id.card_widget_check,"setColorFilter",theme.accent());
         String card=data==null?"":data.id();
         v.setOnClickPendingIntent(R.id.widget_root,tap(c,card,"detail",880));
         v.setOnClickPendingIntent(R.id.card_widget_check,tap(c,card,"buy",881));

@@ -28,8 +28,10 @@ public final class CardProgrammeIntegrationTest {
             var cards=CardAccounts.index(rows,ZoneId.systemDefault(),FinanceAdjustments.EMPTY,DailyLedger.EMPTY);
             for(var c:cards)prefs.edit().putInt("close:"+c.id(),28).putInt("due:"+c.id(),18).putString("limit:"+c.id(),"150000").putString("budget:"+c.id(),"30000").commit();
             WidgetPrivacy.setHideAmounts(context,false);
+            long started=SystemClock.uptimeMillis();
             opened=(CardProgrammeActivity)instrument.startActivitySync(CardProgrammeActivity.intent(context,cards.get(0).id().toString(),"detail").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             var activity=opened;await(instrument,()->texts(activity).contains("Total Due"));
+            android.util.Log.i("CardProgrammeTest","Prepared screen ms="+(SystemClock.uptimeMillis()-started));
             assertTrue(texts(activity).contains("Minimum Due"));assertTrue(texts(activity).contains("Total Outstanding"));
             click(instrument,activity,"Plan Payment");await(instrument,()->texts(activity).contains("How Much To Pay"));
             assertTrue(texts(activity).contains("Left After Commitments")||texts(activity).stream().anyMatch(t->t.startsWith("No reliable bank balance")));
@@ -52,14 +54,17 @@ public final class CardProgrammeIntegrationTest {
     private void matrix(android.app.Instrumentation instrument,Context c) {
         for(String theme:List.of("light","dark","amoled")){
             new ThemePreferences(c).setMode(theme);
-            for(int state=0;state<6;state++)for(int[] size:new int[][]{{130,155},{280,60},{280,180},{280,340}}){
+            for(int state=0;state<6;state++)for(int[] size:new int[][]{{130,155},{280,60},{240,155},{280,180},{280,340}}){
                 int kind=state;instrument.runOnMainSync(()->{
-                    boolean due=kind==1;var data=new CardWidgetPresentation("fixture","HDFC \u2022\u20229084",new BigDecimal("420"),new BigDecimal("612"),new BigDecimal("192"),new BigDecimal("15920"),new BigDecimal("14080"),new BigDecimal(due?"40260":"42380"),new BigDecimal(due?"2120":"0"),new BigDecimal("42380"),new BigDecimal(due?"56180":"58300"),due?2L:13L,LocalDate.now().plusDays(due?2:13),kind!=2,false);
+                    boolean due=kind==1;var data=new CardWidgetPresentation("fixture","HDFC \u2022\u20229084",new BigDecimal(kind==5?"-100":"420"),new BigDecimal("612"),new BigDecimal(kind==5?"712":"192"),new BigDecimal("15920"),new BigDecimal("14080"),new BigDecimal(due?"40260":"42380"),new BigDecimal(due?"2120":"0"),new BigDecimal("42380"),new BigDecimal(due?"56180":"58300"),due?2L:13L,LocalDate.now().plusDays(due?2:13),kind!=2,false);
                     int privacy=kind==3?R.string.widget_pin_hidden:kind==4?R.string.widget_card_hidden:0;
                     String layout=size[1]<100?"compact":size[0]<220?"ring":"wide";
                     var remote=CardProgrammeWidget.render(c,data,privacy,layout);var host=new FrameLayout(c);var view=remote.apply(c,host);
                     float d=c.getResources().getDisplayMetrics().density;view.measure(View.MeasureSpec.makeMeasureSpec(Math.round(size[0]*d),View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(Math.round(size[1]*d),View.MeasureSpec.EXACTLY));view.layout(0,0,view.getMeasuredWidth(),view.getMeasuredHeight());
-                    assertTrue(view.getMeasuredHeight()>0);var labels=new ArrayList<String>();collect(view,labels);
+                    assertTrue(view.getMeasuredHeight()>0);
+                    if("wide".equals(layout)){for(int id:new int[]{R.id.card_widget_left,R.id.card_widget_bill,R.id.card_widget_outstanding}){var field=view.findViewById(id);if(field.getVisibility()==View.VISIBLE)assertTrue("Widget content clipped at "+size[1]+"dp",field.getBottom()<=view.getHeight()-view.getPaddingBottom());}}
+                    if(theme.equals("dark")&&(kind==0||kind==1||kind==3)&&size[1]!=340){try{var bitmap=android.graphics.Bitmap.createBitmap(view.getWidth(),view.getHeight(),android.graphics.Bitmap.Config.ARGB_8888);view.draw(new android.graphics.Canvas(bitmap));try(var out=new java.io.FileOutputStream(new java.io.File(c.getFilesDir(),"fixture-card-"+kind+"-"+size[0]+"x"+size[1]+".png"))){bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out);}bitmap.recycle();}catch(java.io.IOException e){throw new AssertionError(e);}}
+var labels=new ArrayList<String>();collect(view,labels);
                     if(kind==3||kind==4){assertFalse(labels.stream().anyMatch(t->t.contains("9084")||t.contains("58,300")||t.contains("56,180")));}
                     else if(kind!=2)assertTrue(labels.stream().anyMatch(t->t.contains("Outstanding")));
                     android.util.Log.i("CardProgrammeTest",theme+" state="+kind+" size="+size[0]+"x"+size[1]+" rendered");

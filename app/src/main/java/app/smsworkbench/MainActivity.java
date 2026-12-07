@@ -487,7 +487,7 @@ public final class MainActivity extends GateActivity {
 
     private void notificationCategory(Ledger.Message message, String suggested) {
         if (message.hasSplit() || message.hasPeople()) { editCategory(message); return; }
-        var dialog = new android.app.Dialog(dialogContext());
+        var dialog = privateDialog();
         var panel = column();
         panel.setPadding(dp(20),dp(12),dp(20),dp(24));
         panel.setBackground(shape(SURFACE,20));
@@ -1939,6 +1939,7 @@ public final class MainActivity extends GateActivity {
         text(tools,"Mindful Spending",18,INK,true);
         text(tools,"Review Small Purchases, Autopays And Savings Goals",14,MUTED,false);
         button(tools,"Open Spending Tools",()->startActivity(MindfulProgrammeActivity.intent(this)));
+        if(BuildConfig.PHONE_SMS)button(tools,"Parsing Coverage",()->startActivity(ParsingCoverageActivity.intent(this)));
         View view = InsightsScreenBinder.inflateAndBind(
             this, content, theme, effectiveArchiveReady, month, zone, emptyInbox, canConnect, prepared,
             new InsightsScreenBinder.Callbacks() {
@@ -4454,6 +4455,7 @@ public final class MainActivity extends GateActivity {
 
         var mindfulGroup = card(content, SURFACE);
         text(mindfulGroup, "Mindful Spending", 16, theme.accentSurface(), true);
+        if(BuildConfig.PHONE_SMS)settingsRow(mindfulGroup,R.drawable.nav_spending,"Parsing Coverage","Review masked bank SMS templates and teach future matches locally.",()->startActivity(ParsingCoverageActivity.intent(this)));
         settingsRow(mindfulGroup, R.drawable.nav_spending, "Price In Goal Terms", "Confirm work hours, income and review waiting purchases.", () -> startActivity(MindfulProgrammeActivity.intent(this)));
         var mindfulness = new NotificationPreferences(this);
         settingsRow(mindfulGroup, R.drawable.nav_spending, "Weekly Allowance",

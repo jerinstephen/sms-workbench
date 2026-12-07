@@ -228,6 +228,7 @@ final class NotificationFactory {
     static void privacy(Context c,Notification.Builder builder,String label,boolean otp) {
         if (!otp && WidgetPrivacy.hideAmounts(c)) builder.setContentTitle(label).setContentText("Amounts are hidden")
             .setSubText(null).setTicker(null).setStyle(null).setCustomContentView(null).setCustomBigContentView(null).setCustomHeadsUpContentView(null);
+        if(!otp&&WidgetPrivacy.hideAmounts(c)){for(String key:new String[]{Notification.EXTRA_BIG_TEXT,Notification.EXTRA_TEXT_LINES,Notification.EXTRA_SUMMARY_TEXT,Notification.EXTRA_SUB_TEXT})builder.getExtras().remove(key);}
         String mode=new NotificationPreferences(c).privacy();
         if (otp) mode="all";
         if (GateActivity.pinEnabled(c) && "show".equals(mode)) mode="amounts";

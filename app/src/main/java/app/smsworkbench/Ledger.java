@@ -62,6 +62,7 @@ final class Ledger {
             if (cachedMerchant == null && value != null) cachedMerchant = value;
         }
         private final FinanceSms.Transaction financial;
+        private volatile FinanceSms.Transaction taught;
         final String categoryOverride;
         final boolean toll;
         final java.util.List<CategorySplit.Part> split;
@@ -98,7 +99,7 @@ final class Ledger {
             if (people != null) PeopleSplit.validate(people, expense(this), date);
         }
 
-        FinanceSms.Transaction transaction() { return financial; }
+        FinanceSms.Transaction transaction() { if(financial!=null)return financial;if(taught==null)taught=FinanceSms.parseUnrecognized(type,sender,body,date);return taught; }
 
         boolean hasSplit() { return split != null && !split.isEmpty(); }
 

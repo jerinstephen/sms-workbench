@@ -84,6 +84,8 @@ class WidgetActionReceiver {
   static int calls;
   static void handleAuthenticatedAction(Context context, Object intent, Runnable finished) { calls++; finished.run(); }
 }
+class AppTasks { static boolean execute(Runnable work) { work.run(); return true; } }
+class FinanceAlerts { static int privacyRefreshes; static void refreshPrivacy(Context context) { privacyRefreshes++; } }
 class WidgetUpdater {
   static void updateAll(Context context) {}
   static void update(Context context, WidgetType type) {}
@@ -111,6 +113,8 @@ public class WidgetSecurityCheck {
       check(WidgetPrivacy.hideAmountsSetting(context) == expected, "migration runs once");
       WidgetPrivacy.setHideAmounts(context, false);
       check(!WidgetPrivacy.hideAmountsSetting(context), "new explicit choice wins");
+      WidgetPrivacy.setHideAmounts(context, true);
+      check(FinanceAlerts.privacyRefreshes > 0, "hiding refreshes active notices");
       GateActivity.pin = true;
       check(WidgetPrivacy.hideAmounts(context), "PIN always masks amounts");
       GateActivity.pin = false;

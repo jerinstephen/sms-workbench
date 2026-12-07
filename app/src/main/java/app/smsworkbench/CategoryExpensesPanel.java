@@ -493,7 +493,7 @@ final class CategoryExpensesPanel {
         var itemsToMove = new ArrayList<>(selected);
         BigDecimal sum = selectedTotal;
 
-        var sheet = new Dialog(host.dialogContext());
+        var sheet = host.privateDialog();
         sheet.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         var root = screen.column();
         root.setBackgroundColor(screen.theme.surface());

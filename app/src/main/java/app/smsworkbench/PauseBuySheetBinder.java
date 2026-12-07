@@ -40,7 +40,7 @@ final class PauseBuySheetBinder {
             PriceInTerms.Config terms,
             Callbacks cb
     ) {
-        var dialog = new Dialog(activity, ThemeAttrs.themeResId(activity));
+        var dialog = activity.privateDialog();
         dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
 
         View root = LayoutInflater.from(activity).inflate(R.layout.sheet_pause_buy, null, false);

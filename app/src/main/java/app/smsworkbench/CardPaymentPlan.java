@@ -5,7 +5,9 @@ import java.util.*;
 
 /** New planning projection; does not modify posted payments, spending or bank estimates. */
 final class CardPaymentPlan {
-    record Account(String key, String title, BigDecimal balance, BigDecimal reserved) {}
+    record Account(String key, String title, BigDecimal balance, BigDecimal reserved,List<CommitmentModels.CommitmentRecord> commitments) {
+        Account(String key,String title,BigDecimal balance,BigDecimal reserved){this(key,title,balance,reserved,List.of());}
+    }
     record Prepared(List<Account> accounts, List<CommitmentModels.CommitmentRecord> commitments,
                     BigDecimal commitmentsTotal, LocalDate due, boolean hasUnassignedCommitments) {}
     record Projection(BigDecimal afterPayment, BigDecimal leftAfterCommitments, boolean shortfall) {}
@@ -25,10 +27,11 @@ final class CardPaymentPlan {
         }
         var resolved = new ArrayList<Account>();
         for (var account : accounts) {
-            var amount = rows.stream().filter(c -> c.accountHint() == null || c.accountHint().isEmpty()
+            var matching = rows.stream().filter(c -> c.accountHint() == null || c.accountHint().isEmpty()
                     || account.key().equals(c.accountHint()) || account.title().equals(c.accountHint()))
-                .map(c -> CategorySplit.rupees(c.remainingUnpaidPaise())).reduce(BigDecimal.ZERO, BigDecimal::add);
-            resolved.add(new Account(account.key(), account.title(), account.balance(), amount));
+                .toList();
+            var amount=matching.stream().map(c -> CategorySplit.rupees(c.remainingUnpaidPaise())).reduce(BigDecimal.ZERO,BigDecimal::add);
+            resolved.add(new Account(account.key(), account.title(), account.balance(), amount,matching));
         }
         return new Prepared(List.copyOf(resolved), List.copyOf(rows), reserve, due, unassigned);
     }

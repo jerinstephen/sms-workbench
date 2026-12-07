@@ -33,6 +33,10 @@ public final class CardProgrammeCheck {
             assert view.partPaid() && view.aboveMarker();
             assert !view.minimumDue().equals("Unavailable");
         }
+        assert CardChargeInsights.explicitPostedFee("Annual fee INR 500 debited on your credit card");
+        assert CardChargeInsights.explicitPostedFee("INR 180 GST charged on your credit card");
+        assert !CardChargeInsights.explicitPostedFee("INR 500 spent at CAFE including GST");
+        assert !CardChargeInsights.explicitPostedFee("INR 500 EMI 1 of 12 interest charged");
         realBankFormatsAndInvariants(zone,today);
         reminderPrivacyAndBackup(zone,today);
         System.out.println("CardProgrammeCheck: ALL PASSED");

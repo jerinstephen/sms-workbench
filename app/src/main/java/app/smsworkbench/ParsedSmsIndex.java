@@ -4,7 +4,7 @@ import java.time.ZoneId;
 import java.util.*;
 
 final class ParsedSmsIndex {
-    static final int PARSER_VERSION = 5;
+    static final int PARSER_VERSION = 6;
 
     record Row(String fingerprint, long date, int type, boolean financial, int parserVersion, int rulesVersion,
                int kind, long amountPaise, String method, String bank, String cardLast4, boolean creditCard,
@@ -76,7 +76,7 @@ final class ParsedSmsIndex {
         hash = 31 * hash + (autoEnabled ? 1 : 0);
         if (daily != null) {
             for (var key : new TreeSet<>(daily.keys())) {
-                if (key.startsWith("merchant:") || key.startsWith("category:") || key.startsWith("merchantdate:")
+                if (key.startsWith("teach-rule:") || key.startsWith("merchant:") || key.startsWith("category:") || key.startsWith("merchantdate:")
                         || key.startsWith("split:") || key.startsWith("people:") || key.startsWith("exclude:")
                         || key.startsWith("cardpayacct:") || key.startsWith("flow:") || key.startsWith("flowsrc:")
                         || key.startsWith("flowpair:") || key.startsWith("flowdismiss:") || key.startsWith("payeerule:")

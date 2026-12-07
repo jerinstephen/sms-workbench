@@ -201,5 +201,6 @@
         <receiver android:name="app.smsworkbench.MoneyCopyReceiver" android:exported="false"/>
         <receiver android:name="app.smsworkbench.AlertActionReceiver" android:exported="false"/>
         <activity android:name=".MindfulProgrammeActivity" android:exported="false" />
+        <activity android:name=".ParsingCoverageActivity" android:exported="false" />
     </application>
 </manifest>
