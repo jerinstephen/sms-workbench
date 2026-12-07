@@ -103,8 +103,7 @@ final class AccountsModel {
         String openingAmountText,
         boolean hasOpening,
         List<CardEntry> repaymentsPreview,
-        List<CardEntry> allPayments,
-        List<CardEntry> recentCharges,
+        List<CardEntry> cardActivity,
         String closingText,
         boolean closingPositive
     ) {
@@ -115,7 +114,7 @@ final class AccountsModel {
                 outstanding, statement, statementLabel, paidSinceText, estRemainingText,
                 configuredDue, billDueText, hasEstCredit, estCreditAmountText, estCreditFromSnapshot,
                 available, openingAmountText, hasOpening,
-                repaymentsPreview, allPayments, recentCharges, closingText, closingPositive
+                repaymentsPreview, cardActivity, closingText, closingPositive
             );
         }
     }
@@ -496,14 +495,19 @@ final class AccountsModel {
             repPreview.add(new CardEntry(p.message(), "Payment Received", transactionWhen(p.message(), zone), "+" + MoneyFormat.compact(p.amount())));
         }
 
-        List<CardEntry> allPay = new ArrayList<>(paymentsAll.size());
-        for (var p : paymentsAll) {
-            allPay.add(new CardEntry(p.message(), "Payment Received", transactionWhen(p.message(), zone), "+" + MoneyFormat.compact(p.amount())));
-        }
-
-        List<CardEntry> charges = new ArrayList<>(cardAccount.recent().size());
-        for (var ch : cardAccount.recent()) {
-            charges.add(new CardEntry(ch.message(), DailyLedger.vendor(ch.message()), transactionWhen(ch.message(), zone), "−" + MoneyFormat.compact(ch.amount())));
+        List<CardEntry> activityList = new ArrayList<>();
+        int activityCount = 0;
+        for (var ev : cardAccount.events()) {
+            if (activityCount >= 15) break;
+            boolean isPositive = ev.amount().signum() > 0;
+            String prefix = isPositive ? "+" : "−";
+            String txTitle = DailyLedger.vendor(ev.message());
+            if (isPositive) {
+                var kind = ev.message().transaction().kind;
+                txTitle = kind == FinanceSms.Kind.REFUND ? "Refund Received" : "Payment Received";
+            }
+            activityList.add(new CardEntry(ev.message(), txTitle, transactionWhen(ev.message(), zone), prefix + MoneyFormat.compact(ev.amount().abs())));
+            activityCount++;
         }
 
         BigDecimal opening = cardAccount.statement() == null ? BigDecimal.ZERO : cardAccount.statement().amount();
@@ -519,8 +523,7 @@ final class AccountsModel {
             hasEstCredit, estCreditDetail, estCreditAmount, estFromSnap, cardAccount.available(),
             "−" + MoneyFormat.compact(opening), opening.signum() > 0,
             Collections.unmodifiableList(repPreview),
-            Collections.unmodifiableList(allPay),
-            Collections.unmodifiableList(charges),
+            Collections.unmodifiableList(activityList),
             closingText, closing.signum() > 0
         );
     }
