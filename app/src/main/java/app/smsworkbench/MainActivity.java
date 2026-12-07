@@ -443,7 +443,7 @@ public final class MainActivity extends GateActivity {
                 || WidgetType.ROUTE_WAITING.equals(action)) {
             whenUnlocked(this::checkBeforeYouBuy);
         } else if (WidgetType.ROUTE_BUDGETS.equals(action)) {
-            whenUnlocked(() -> dailyScreen().budgets());
+            whenUnlocked(() -> withFullArchive(() -> dailyScreen().budgets()));
         } else if (WidgetType.ROUTE_LABEL_SPENDING.equals(action)) {
             whenUnlocked(this::bulkReview);
         } else if (WidgetType.ROUTE_NEEDS_YOU.equals(action) && fp != null && !fp.isEmpty()) {
@@ -1896,7 +1896,7 @@ public final class MainActivity extends GateActivity {
                 @Override public void openReminderOptions(DueReminder bill) {
                     dailyScreen().reminderOptions(bill, () -> render());
                 }
-                @Override public void openReminderCalendar() { dailyScreen().reminders(); }
+                @Override public void openReminderCalendar() { withFullArchive(() -> dailyScreen().reminders()); }
                 @Override public void addManualReminder(String title, LocalDate date, long paise) {
                     saveDaily(d -> DueReminder.addManual(d, title, date, paise), () -> {
                         toast("Saved Reminder");
@@ -1909,7 +1909,7 @@ public final class MainActivity extends GateActivity {
                         render();
                     });
                 }
-                @Override public void openAllBudgets() { dailyScreen().budgets(); }
+                @Override public void openAllBudgets() { withFullArchive(() -> dailyScreen().budgets()); }
                 @Override public void openSavingsWhatIf() { savingsScenario(); }
                 @Override public void openTrips() { MainActivity.this.openTrips(); }
                 @Override public void openDeductions() { navigate("Deductions"); }
@@ -3021,8 +3021,8 @@ public final class MainActivity extends GateActivity {
                     showMessage(message, displayedAmount);
                 }
                 @Override public void openConnectSms() { connectSms(); }
-                @Override public void openSearchAll() { dailyScreen().search(); }
-                @Override public void openOriginalMessages() { dailyScreen().originalMessages(); }
+                @Override public void openSearchAll() { withFullArchive(() -> dailyScreen().search()); }
+                @Override public void openOriginalMessages() { withFullArchive(() -> dailyScreen().originalMessages()); }
             }
         );
         content.addView(view);
@@ -3565,8 +3565,8 @@ public final class MainActivity extends GateActivity {
     }
 
     private void paydayPlan() {
-        if (!archiveReady && store != null) {
-            runBackground(() -> new InboxData(store.read()), data -> { setInbox(data); archiveReady = true; paydayPlan(); });
+        if (!archiveReady && !demo && store != null) {
+            withFullArchive(this::paydayPlan);
             return;
         }
         var screen = new FinancePanel(this, "Set Your Pace");
@@ -3604,13 +3604,24 @@ public final class MainActivity extends GateActivity {
 
     private void checkBeforeYouBuy() {
         var today = LocalDate.now(zone);
+        var activeStore = store;
+        boolean full = archiveReady || demo || activeStore == null;
+        var currentMessages = messages;
+        var currentDaily = daily;
+        var currentAdjustments = adjustments;
+        var currentBalances = bankBalances;
+        ZoneId z = zone;
+        long sinceMs = recentWindowStartMs(currentDaily, today, YearMonth.from(today), z);
         run(() -> {
             long nowMs = System.currentTimeMillis();
-            var rules = store != null && !demo ? store.allPayeeRules() : PayeeRule.fromDaily(daily);
-            var spending = SpendingLedger.build(messages, daily, adjustments, rules, null, null, true, zone, nowMs);
-            var snap = PaydayPlan.pace(daily, spending, today, zone, bankBalances, null);
+            var rows = full
+                ? currentMessages
+                : activeStore.readFinancialMessagesInRange(sinceMs, nowMs + 86_400_000L);
+            var rules = activeStore != null && !demo ? activeStore.allPayeeRules() : PayeeRule.fromDaily(currentDaily);
+            var spending = SpendingLedger.build(rows, currentDaily, currentAdjustments, rules, null, null, true, z, nowMs);
+            var snap = PaydayPlan.pace(currentDaily, spending, today, z, currentBalances, null);
             var waiting = WaitListStore.waiting(this);
-            return new PauseSheetPrep(snap, waiting, PriceInTerms.config(daily, snap.hasPayday()?snap.pace():null));
+            return new PauseSheetPrep(snap, waiting, PriceInTerms.config(currentDaily, snap.hasPayday() ? snap.pace() : null));
         }, prep -> PauseBuySheetBinder.open(this, themeTokens(), prep.snap(), prep.waiting(), prep.terms(), new PauseBuySheetBinder.Callbacks() {
             @Override public void onRemindTomorrow(String name, long paise) {
                 worker.execute(() -> {
@@ -4522,7 +4533,7 @@ public final class MainActivity extends GateActivity {
         settingsRow(accountGroup, R.drawable.nav_backup, "Backup & Restore",
             "Export or restore encrypted .swb archives.", () -> { page = "Backup"; render(); });
         settingsRow(accountGroup, R.drawable.nav_spending, "Manage Categories",
-            "Create, rename, reassign, or merge spending categories.", () -> dailyScreen().manageCategories());
+            "Create, rename, reassign, or merge spending categories.", () -> withFullArchive(() -> dailyScreen().manageCategories()));
         settingsRow(accountGroup, R.drawable.nav_inbox, "Source Messages (SMS Inbox)",
             BuildConfig.FINANCE_ONLY ? "Inspect imported bank SMS messages." : "Inspect raw imported SMS messages.",
             () -> navigate("Inbox"));
@@ -4533,10 +4544,10 @@ public final class MainActivity extends GateActivity {
         }
         settingsRow(accountGroup, R.drawable.finance_search, "Search All Expenses",
             "Filter expenses across months, tags, amounts, and payment methods.",
-            () -> dailyScreen().search());
+            () -> withFullArchive(() -> dailyScreen().search()));
         settingsRow(accountGroup, R.drawable.nav_inbox, "Original Expense SMS",
             "Inspect source bank messages grouped by detected expense.",
-            () -> dailyScreen().originalMessages());
+            () -> withFullArchive(() -> dailyScreen().originalMessages()));
         if (BuildConfig.FINANCE_ONLY) {
             settingsRow(accountGroup, R.drawable.nav_inbox, "Clear Imported Bank SMS",
                 "Remove imported bank alerts and alert history.", this::clearBankSms);
@@ -6266,6 +6277,19 @@ public final class MainActivity extends GateActivity {
         return false;
     }
 
+
+    private void withFullArchive(Runnable action) {
+        if (archiveReady || demo || store == null) {
+            action.run();
+            return;
+        }
+        var activeStore = store;
+        runBackground(() -> new InboxData(activeStore.read()), data -> {
+            setInbox(data);
+            archiveReady = true;
+            action.run();
+        });
+    }
 
     DailyScreen dailyScreen() { return new DailyScreen(this, zone, month, messages, adjustments, daily); }
 

@@ -42,8 +42,8 @@ final class ProBilling implements PurchasesUpdatedListener {
     }
     private void options() {
         if (host.isDestroyed()) {client.endConnection(); return;}
-        new AlertDialog.Builder(host).setTitle(enabled(host) ? "Workbench Pro · active" : "Workbench Pro")
-            .setItems(new String[]{"View subscription offer","Restore purchases","Manage or cancel subscription"}, (d,i)->{
+        new AlertDialog.Builder(host).setTitle(enabled(host) ? "Workbench Pro · Active" : "Workbench Pro")
+            .setItems(new String[]{"View Subscription Offer","Restore Purchases","Manage or Cancel Subscription"}, (d,i)->{
                 if (i==0) offer();
                 else if (i==1) client.queryPurchasesAsync(QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.SUBS).build(),this::onPurchasesUpdated);
                 else {
@@ -55,6 +55,10 @@ final class ProBilling implements PurchasesUpdatedListener {
     private void offer() {
         var item=QueryProductDetailsParams.Product.newBuilder().setProductId(PRODUCT).setProductType(BillingClient.ProductType.SUBS).build();
         client.queryProductDetailsAsync(QueryProductDetailsParams.newBuilder().setProductList(Collections.singletonList(item)).build(),(result,data)->{
+            if (result.getResponseCode() != BillingClient.BillingResponseCode.OK || data == null) {
+                finish("Google Play Product Details Unavailable.");
+                return;
+            }
             for (var product:data.getProductDetailsList()) {
                 var offers=product.getSubscriptionOfferDetails();
                 if (offers==null) continue;
@@ -64,7 +68,7 @@ final class ProBilling implements PurchasesUpdatedListener {
                     if (phases.size()!=2 || phases.get(0).getPriceAmountMicros()!=0 || !"P1M".equals(phases.get(0).getBillingPeriod())
                         || !"P1M".equals(phases.get(1).getBillingPeriod()) || phases.get(1).getPriceAmountMicros()!=50000000
                         || !"INR".equals(phases.get(1).getPriceCurrencyCode())) continue;
-                    host.runOnUiThread(()->new AlertDialog.Builder(host).setTitle("One month free")
+                    host.runOnUiThread(()->new AlertDialog.Builder(host).setTitle("One Month Free")
                         .setMessage("Automated spending review. Then "+phases.get(1).getFormattedPrice()+" per month, renewing automatically. Cancel in Google Play → Payments & subscriptions before renewal to avoid a charge.")
                         .setNegativeButton("Later",(d,w)->client.endConnection()).setOnCancelListener(d->client.endConnection())
                         .setPositiveButton("Continue to Google Play",(d,w)->{
@@ -101,8 +105,8 @@ final class ProBilling implements PurchasesUpdatedListener {
                 until=new JSONObject(reader.readLine()).getLong("until");
             }
             host.getSharedPreferences("play_entitlement",0).edit().putLong("until",Math.min(until,System.currentTimeMillis()+86400000L)).apply();
-            finish(until>System.currentTimeMillis() ? "Pro restored." : "Subscription expired.");
-        } catch(Exception e){finish("Verification unavailable. Retry Restore purchases.");}
+            finish(until>System.currentTimeMillis() ? "Pro Restored." : "Subscription Expired.");
+        } catch(Exception e){finish("Verification Unavailable. Retry Restore Purchases.");}
         finally{if(c!=null)c.disconnect();}
     }
     private void finish(String message){host.runOnUiThread(()->{client.endConnection(); if(!host.isDestroyed()) Toast.makeText(host,message,Toast.LENGTH_LONG).show();});}

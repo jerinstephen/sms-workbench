@@ -16,10 +16,12 @@ import java.math.BigDecimal;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /** Small translucent bottom-sheet Activity for entering custom cash spend from W8 Log Cash widget. */
 public final class QuickCashActivity extends GateActivity {
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         // GateActivity applies the app theme; retain the widget's translucent sheet window.
@@ -166,7 +168,7 @@ public final class QuickCashActivity extends GateActivity {
             String note = noteInput.getText().toString().trim();
             long finalPaise = paise;
             String cat = chosenCat[0];
-            Executors.newSingleThreadExecutor().execute(() -> {
+            worker.execute(() -> {
                 boolean ok = false;
                 try {
                     new WorkbenchStore(getApplicationContext())
@@ -175,6 +177,7 @@ public final class QuickCashActivity extends GateActivity {
                 } catch (Exception failure) { SafeLog.failure("QuickCashActivity-site-175", failure);}
                 boolean saved = ok;
                 runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing()) return;
                     if (saved) {
                         WidgetUpdater.updateAll(getApplicationContext());
                         Toast.makeText(getApplicationContext(),
@@ -191,5 +194,10 @@ public final class QuickCashActivity extends GateActivity {
         outer.addView(sheet, new LinearLayout.LayoutParams(-1, -2));
         setContentView(outer);
         amountInput.requestFocus();
+    }
+
+    @Override protected void onDestroy() {
+        worker.shutdown();
+        super.onDestroy();
     }
 }

@@ -369,7 +369,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
                 if (!allocBatch.isEmpty()) db.spending().saveAllocations(allocBatch);
                 return null;
             });
-            pageCache.clear();
+            clearPageCache();
         }
         return messages.size();
     }

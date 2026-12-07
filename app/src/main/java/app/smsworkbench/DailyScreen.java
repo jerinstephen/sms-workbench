@@ -67,40 +67,48 @@ final class DailyScreen {
         new OriginalExpenses(host, zone, messages, reconciled, data).open(month);
     }
 
+    private record PreparedResults(List<Ledger.Message> matched, String[] rows, int start, int end) {}
+
     void results(DailyLedger.Query query, int page) {
-        var matched = new ArrayList<Ledger.Message>();
-        for (var item : messages) if (query.matches(data, reconciled, item, zone)) matched.add(item);
-        if (matched.isEmpty()) { notice("SMS-detected transactions", "No matching expenses."); return; }
-        int start = page * 35;
-        int end = Math.min(matched.size(), start + 35);
-        Map<String, String> loaded;
-        try { loaded = AutoCategorizer.loadDictionary(host.getAssets().open("merchants.json")); }
-        catch (Exception failure) { SafeLog.failure("DailyScreen-site-78", failure); loaded = AutoCategorizer.loadDictionary(null); }
-        final var autoMap = loaded;
-        String[] rows = matched.subList(start, end).stream().map(item -> {
-            var auto = AutoCategorizer.classify(item, data, autoMap, true);
-            String tag = auto.applied() && AutoCategorizer.CONF_MEDIUM.equals(auto.confidence()) ? " · [Auto: " + auto.category() + "]" : "";
-            return DailyLedger.vendor(item) + tag + "\n"
-                + Trip.money(CategorySplit.paise(Ledger.total(data.allocations(reconciled, item)))) + " · "
-                + day(item) + " · " + reconciled.method(item).label;
-        }).toArray(String[]::new);
-        var dialog = PrivacyDialog.builder(host).setTitle("SMS-detected · " + matched.size() + " expenses")
-            .setItems(rows, (opened, index) -> { edit(matched.get(start + index)); }).setNeutralButton("Close", null);
-        if (page > 0) dialog.setNegativeButton("Previous", (opened, index) -> results(query, page - 1));
-        if (end < matched.size()) dialog.setPositiveButton("Next", (opened, index) -> results(query, page + 1));
-        dialog.show();
+        host.runOffMain(() -> {
+            var matched = new ArrayList<Ledger.Message>();
+            for (var item : messages) if (query.matches(data, reconciled, item, zone)) matched.add(item);
+            if (matched.isEmpty()) return new PreparedResults(matched, new String[0], 0, 0);
+            int start = page * 35;
+            int end = Math.min(matched.size(), start + 35);
+            Map<String, String> loaded;
+            try { loaded = AutoCategorizer.loadDictionary(host.getAssets().open("merchants.json")); }
+            catch (Exception failure) { SafeLog.failure("DailyScreen-site-78", failure); loaded = AutoCategorizer.loadDictionary(null); }
+            final var autoMap = loaded;
+            String[] rows = matched.subList(start, end).stream().map(item -> {
+                var auto = AutoCategorizer.classify(item, data, autoMap, true);
+                String tag = auto.applied() && AutoCategorizer.CONF_MEDIUM.equals(auto.confidence()) ? " · [Auto: " + auto.category() + "]" : "";
+                return DailyLedger.vendor(item) + tag + "\n"
+                    + Trip.money(CategorySplit.paise(Ledger.total(data.allocations(reconciled, item)))) + " · "
+                    + day(item) + " · " + reconciled.method(item).label;
+            }).toArray(String[]::new);
+            return new PreparedResults(matched, rows, start, end);
+        }, prepared -> {
+            if (prepared.matched().isEmpty()) { notice("SMS-Detected Transactions", "No Matching Expenses."); return; }
+            var dialog = PrivacyDialog.builder(host).setTitle("SMS-Detected · " + prepared.matched().size() + " Expenses")
+                .setItems(prepared.rows(), (opened, index) -> edit(prepared.matched().get(prepared.start() + index)))
+                .setNeutralButton("Close", null);
+            if (page > 0) dialog.setNegativeButton("Previous", (opened, index) -> results(query, page - 1));
+            if (prepared.end() < prepared.matched().size()) dialog.setPositiveButton("Next", (opened, index) -> results(query, page + 1));
+            dialog.show();
+        });
     }
 
     void edit(Ledger.Message message) {
         var panel = form();
         var source = new android.widget.Button(host);
-        source.setText("View original SMS");
+        source.setText("View Original SMS");
         source.setOnClickListener(view -> host.showMessage(message));
         panel.addView(source);
-        var note = field(panel, "Private note", data.note(message), false);
-        var tags = field(panel, "Tags, separated by commas", data.tags(message), false);
+        var note = field(panel, "Private Note", data.note(message), false);
+        var tags = field(panel, "Tags (Comma-Separated)", data.tags(message), false);
         var choices = new ArrayList<>(data.categories());
-        choices.add(0, "Use existing category");
+        choices.add(0, "Use Existing Category");
         var category = select(panel, "Category", choices, Math.max(0, choices.indexOf(data.category(message))));
         var dialog = dialog(DailyLedger.vendor(message), panel, "Save");
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
@@ -110,7 +118,7 @@ final class DailyScreen {
     }
 
     void budgets() {
-        var screen = new FinancePanel(host, "Monthly budgets");
+        var screen = new FinancePanel(host, "Monthly Budgets");
         var scroll = screen.scroll();
         renderBudgets(screen, scroll, month);
         screen.show();
@@ -140,10 +148,10 @@ final class DailyScreen {
         }
 
         var overview = screen.card(body, screen.theme.hero());
-        screen.text(overview, "Budget overview", 14, screen.theme.onHero(), true);
+        screen.text(overview, "Budget Overview", 14, screen.theme.onHero(), true);
         screen.gap(overview, 4);
         if (configured.isEmpty()) {
-            screen.text(overview, "Set your first budget", 22, screen.theme.onHero(), true);
+            screen.text(overview, "Set Your First Budget", 22, screen.theme.onHero(), true);
             screen.text(overview, "Choose a category below to set its monthly limit.", 14, screen.theme.onHero(), false);
         } else {
             screen.text(overview, funds(used), 26, screen.theme.onHero(), true);
@@ -153,7 +161,7 @@ final class DailyScreen {
         var actions = screen.row();
         screen.gap(body, 8);
         body.addView(actions);
-        screen.text(actions, "SMS-detected spending", 13, screen.theme.muted(), true)
+        screen.text(actions, "SMS-Detected Spending", 13, screen.theme.muted(), true)
             .setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         Runnable refresh = () -> {
             int position = scroll.getScrollY();
@@ -161,7 +169,7 @@ final class DailyScreen {
             scroll.post(() -> scroll.scrollTo(0, position));
         };
         var plan = screen.card(body, screen.theme.surface());
-        screen.text(plan, "Savings plan", 18, screen.theme.ink(), true);
+        screen.text(plan, "Savings Plan", 18, screen.theme.ink(), true);
         String prefix = "plan:" + period + ":";
         String income = data.get(prefix + "income");
         String goal = data.get(prefix + "goal");
@@ -241,11 +249,11 @@ final class DailyScreen {
         screen.gap(card, 6);
         var controls = screen.row();
         card.addView(controls);
-        var edit = screen.action(controls, configured ? "Edit budget" : "Set budget", () -> editBudget(period, category, refresh));
+        var edit = screen.action(controls, configured ? "Edit Budget" : "Set Budget", () -> editBudget(period, category, refresh));
         var placement = new LinearLayout.LayoutParams(0, -2, 1);
         placement.setMarginEnd(screen.dp(6));
         edit.setLayoutParams(placement);
-        screen.action(controls, "View expenses", () -> results(new DailyLedger.Query("", period.atDay(1), period.atEndOfMonth(),
+        screen.action(controls, "View Expenses", () -> results(new DailyLedger.Query("", period.atDay(1), period.atEndOfMonth(),
             null, null, null, category, ""), 0)).setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
     }
 
