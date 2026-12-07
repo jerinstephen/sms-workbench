@@ -87,12 +87,11 @@ final class ParsedSmsIndex {
                 }
             }
         }
-        if (adjusted != null) {
-            hash = 31 * hash + adjusted.repayments().hashCode();
-            hash = 31 * hash + adjusted.duplicates().hashCode();
-            hash = 31 * hash + adjusted.refunds().hashCode();
-            hash = 31 * hash + adjusted.paymentMethods().hashCode();
-        }
+        var safeAdj = adjusted != null ? adjusted : FinanceAdjustments.EMPTY;
+        hash = 31 * hash + safeAdj.repayments().hashCode();
+        hash = 31 * hash + safeAdj.duplicates().hashCode();
+        hash = 31 * hash + safeAdj.refunds().hashCode();
+        hash = 31 * hash + safeAdj.paymentMethods().hashCode();
         return hash;
     }
 

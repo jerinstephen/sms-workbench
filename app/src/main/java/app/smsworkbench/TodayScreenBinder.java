@@ -45,23 +45,38 @@ final class TodayScreenBinder {
 
     record Prepared(List<Ledger.Message> messages, DailyLedger daily, FinanceAdjustments adjustments,
                     SpendingLedger spending, PaydayPlan.PaceSnapshot pace, NeedsYouResolver.PendingItem needs,
-                    DueReminder nextBill, boolean nextBillReady, long computedAt) {
+                    DueReminder nextBill, boolean nextBillReady, boolean hasHistoryBeforeToday,
+                    long skippedPaise, long computedAt) {
         Prepared(List<Ledger.Message> messages, DailyLedger daily, FinanceAdjustments adjustments,
                  SpendingLedger spending, PaydayPlan.PaceSnapshot pace, NeedsYouResolver.PendingItem needs,
                  long computedAt) {
-            this(messages, daily, adjustments, spending, pace, needs, null, false, computedAt);
+            this(messages, daily, adjustments, spending, pace, needs, null, false, false, 0L, computedAt);
+        }
+
+        Prepared(List<Ledger.Message> messages, DailyLedger daily, FinanceAdjustments adjustments,
+                 SpendingLedger spending, PaydayPlan.PaceSnapshot pace, NeedsYouResolver.PendingItem needs,
+                 DueReminder nextBill, boolean nextBillReady, long computedAt) {
+            this(messages, daily, adjustments, spending, pace, needs, nextBill, nextBillReady, false, 0L, computedAt);
         }
 
         long contentSignature() {
+            int needsSig = needs == null ? 0 : Objects.hash(
+                needs.kind(), needs.fingerprint(), needs.amount(), needs.payeeName(),
+                needs.categoryName(), needs.reason(), needs.pairedCreditFingerprint(),
+                needs.shortfall(), needs.matchCount());
+            int billSig = nextBill == null ? 0 : Objects.hash(
+                nextBill.id(), nextBill.label(), nextBill.paise(), nextBill.at());
             return Objects.hash(
                 messages == null ? 0 : messages.size(),
                 daily == null ? 0 : daily.contentHash(),
                 adjustments,
                 spending == null ? 0 : spending.allRows().size(),
                 pace,
-                needs,
-                nextBill,
-                nextBillReady
+                needsSig,
+                billSig,
+                nextBillReady,
+                hasHistoryBeforeToday,
+                skippedPaise
             );
         }
     }
@@ -80,6 +95,13 @@ final class TodayScreenBinder {
     static Prepared prepare(List<Ledger.Message> messages, DailyLedger daily, FinanceAdjustments adjustments,
                             Map<String, PayeeRule> payeeRules, SpendingLedger prebuiltSpending,
                             List<BankBalances.History> prebuiltBalances, ZoneId zone, long nowMs) {
+        return prepare(messages, daily, adjustments, payeeRules, prebuiltSpending, prebuiltBalances, null, 0L, zone, nowMs);
+    }
+
+    static Prepared prepare(List<Ledger.Message> messages, DailyLedger daily, FinanceAdjustments adjustments,
+                            Map<String, PayeeRule> payeeRules, SpendingLedger prebuiltSpending,
+                            List<BankBalances.History> prebuiltBalances, Boolean knownHistoryBeforeToday,
+                            long skippedPaise, ZoneId zone, long nowMs) {
         var rows = ParsedSmsIndex.filterFinancial(messages);
         var today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate();
         var rules = payeeRules != null ? payeeRules : PayeeRule.fromDaily(daily);
@@ -90,7 +112,22 @@ final class TodayScreenBinder {
         var pace = PaydayPlan.pace(daily, spending, today, zone, balances, null);
         var needs = NeedsYouResolver.resolveForApp(rows, daily, spending, pace, today, zone, nowMs);
         var nextBill = pickNextBill(rows, daily, today);
-        return new Prepared(rows, daily, adjustments, spending, pace, needs, nextBill, true, nowMs);
+        boolean hasHistoryBeforeToday;
+        if (knownHistoryBeforeToday != null) {
+            hasHistoryBeforeToday = knownHistoryBeforeToday;
+        } else {
+            long todayStartMs = today.atStartOfDay(zone).toInstant().toEpochMilli();
+            boolean prior = false;
+            for (var r : rows) {
+                if (r.date < todayStartMs) {
+                    prior = true;
+                    break;
+                }
+            }
+            hasHistoryBeforeToday = prior;
+        }
+        return new Prepared(rows, daily, adjustments, spending, pace, needs, nextBill, true,
+            hasHistoryBeforeToday, skippedPaise, nowMs);
     }
 
     private static DueReminder pickNextBill(List<Ledger.Message> messages, DailyLedger daily, LocalDate today) {
@@ -340,8 +377,7 @@ final class TodayScreenBinder {
             paceSpent.setText(MoneyFormat.whole(snap.spentToday()) + " spent so far");
             paceSpent.setTextColor(theme.muted());
 
-            boolean hasHistoryBeforeToday = messages.stream().anyMatch(m ->
-                Instant.ofEpochMilli(m.date).atZone(zone).toLocalDate().isBefore(todayDate));
+            boolean hasHistoryBeforeToday = prepared.hasHistoryBeforeToday();
             if (snap.leftToday().signum() < 0) {
                 paceStatusNote.setVisibility(View.VISIBLE);
                 paceStatusNote.setText(MoneyFormat.whole(snap.leftToday().abs()) + " past today's pace · Tomorrow resets.");
@@ -374,7 +410,7 @@ final class TodayScreenBinder {
         pauseCard.setOnClickListener(v -> cb.openPauseBeforeBuying());
 
         // Saved by waiting line (shown only when > 0)
-        long skippedPaise = WaitListStore.skippedTotalPaise(activity);
+        long skippedPaise = prepared.skippedPaise();
         if (skippedPaise > 0) {
             savedCard.setVisibility(View.VISIBLE);
             savedAmount.setWhole(CategorySplit.rupees(skippedPaise));

@@ -50,7 +50,13 @@ final class PlanScreenBinder {
         long computedAt
     ) {
         long contentSignature() {
-            return Objects.hash(month, subtitle, pace, upcomingBills, monthCategorySpend);
+            long billsSig = 1L;
+            if (upcomingBills != null) {
+                for (var b : upcomingBills) {
+                    billsSig = 31L * billsSig + Objects.hash(b.id(), b.label(), b.paise(), b.at());
+                }
+            }
+            return Objects.hash(month, subtitle, pace, billsSig, monthCategorySpend);
         }
     }
 
