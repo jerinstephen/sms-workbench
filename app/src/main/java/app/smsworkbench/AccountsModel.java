@@ -435,7 +435,7 @@ final class AccountsModel {
     ) {
         var id = cardAccount.id();
         String title = id.issuer() + " · •••• " + id.lastFour();
-        String typeSub = cardAccount.credit() ? "Credit card" : "Payment card";
+        String typeSub = cardAccount.credit() ? "Credit Card" : "Payment Card";
         boolean configured = prefs.configured(id);
         int closeDay = prefs.closeDay(id);
         int dueDay = prefs.dueDay(id);
@@ -444,14 +444,14 @@ final class AccountsModel {
         var cycle = billing.cycle();
         String period = cycle == null ? YearMonth.from(today).format(MONTH_TITLE)
             : cycle.start().format(MESSAGE_DATE) + " – " + cycle.end().format(MESSAGE_DATE);
-        String detectedPeriodText = "Detected spending · " + period;
+        String detectedPeriodText = "Detected Spending · " + period;
         BigDecimal spendAmt = billing.spending();
         String detectedSpendText = (spendAmt.signum() > 0 ? "−" : "") + MoneyFormat.compact(spendAmt);
 
         boolean hasAllowance = billing.ccSafeToSpend() != null;
-        String allowanceVal = hasAllowance ? MoneyFormat.compact(billing.ccSafeToSpend()) + " / day" : "";
+        String allowanceVal = hasAllowance ? MoneyFormat.compact(billing.ccSafeToSpend()) + " / Day" : "";
         String allowanceDetail = hasAllowance
-            ? billing.daysLeftInCycle() + " days left in cycle · Max limit " + MoneyFormat.compact(billing.limit()) : "";
+            ? billing.daysLeftInCycle() + " Days Left in Cycle · Max Limit " + MoneyFormat.compact(billing.limit()) : "";
 
         boolean noReported = cardAccount.available() == null && cardAccount.outstanding() == null && cardAccount.statement() == null;
 
@@ -482,7 +482,7 @@ final class AccountsModel {
             var estimate = CardAccounts.estimate(cardAccount, new BigDecimal(limitStr), closeDay, zone, today);
             hasEstCredit = true;
             estCreditDetail = "Calculated " + LocalDateTime.ofInstant(Instant.ofEpochMilli(nowMs), zone).format(TRANSACTION_TIME)
-                + " · assumed close " + estimate.closing();
+                + " · Assumed Close " + estimate.closing();
             estCreditAmount = MoneyFormat.compact(estimate.available());
             estFromSnap = estimate.fromSnapshot();
         }
@@ -492,7 +492,7 @@ final class AccountsModel {
         int previewCount = Math.min(10, paymentsAll.size());
         for (int i = 0; i < previewCount; i++) {
             var p = paymentsAll.get(i);
-            repPreview.add(new CardEntry(p.message(), "Payment received", transactionWhen(p.message(), zone), "+" + MoneyFormat.compact(p.amount())));
+            repPreview.add(new CardEntry(p.message(), "Payment Received", transactionWhen(p.message(), zone), "+" + MoneyFormat.compact(p.amount())));
         }
 
         List<CardEntry> allPay = new ArrayList<>(paymentsAll.size());
@@ -546,14 +546,14 @@ final class AccountsModel {
             var rows = new ArrayList<TrendPointRow>(points.size());
             BankBalances.Point prior = beforeMonth;
             for (var point : points) {
-                String detail = "First reported balance";
+                String detail = "First Reported Balance";
                 if (prior != null) {
                     var change = point.snapshot().amount().subtract(prior.snapshot().amount());
-                    String period = prior.day().equals(point.day().minusDays(1)) ? "since yesterday"
-                        : "since " + prior.day().format(MESSAGE_DATE);
+                    String period = prior.day().equals(point.day().minusDays(1)) ? "Since Yesterday"
+                        : "Since " + prior.day().format(MESSAGE_DATE);
                     detail = (change.signum() < 0 ? "Down " + MoneyFormat.compact(change.abs())
                         : change.signum() > 0 ? "Up " + MoneyFormat.compact(change)
-                        : "No change") + " " + period;
+                        : "No Change") + " " + period;
                 }
                 rows.add(new TrendPointRow(
                     point.day().format(MESSAGE_DATE),
@@ -572,38 +572,37 @@ final class AccountsModel {
     }
 
     static String formatCardBalanceWhen(CardAccounts.Balance balance, ZoneId zone) {
-        return "SMS received " + TRANSACTION_TIME.format(Instant.ofEpochMilli(balance.source().date).atZone(zone));
+        return "SMS Received " + TRANSACTION_TIME.format(Instant.ofEpochMilli(balance.source().date).atZone(zone));
     }
 
     private static String balanceTimestamp(BankBalances.Snapshot balance, ZoneId zone) {
         return balance.asOf() != null
-            ? "Balance as of " + balance.asOf().format(AS_OF_FMT)
-            : "SMS received " + TRANSACTION_TIME.format(Instant.ofEpochMilli(balance.received()).atZone(zone));
+            ? "Balance As Of " + balance.asOf().format(AS_OF_FMT)
+            : "SMS Received " + TRANSACTION_TIME.format(Instant.ofEpochMilli(balance.received()).atZone(zone));
     }
 
     private static String currentBalanceTimestamp(BankBalances.History history, ZoneId zone) {
         var estimate = history.estimate();
         if (estimate.movements() == 0) return balanceTimestamp(history.latest(), zone);
-        return "From " + estimate.movements() + (estimate.movements() == 1 ? " transaction SMS" : " transaction SMS messages")
-            + " after the bank balance · "
+        return "From " + estimate.movements() + " Transaction SMS After Bank Balance · "
             + TRANSACTION_TIME.format(Instant.ofEpochMilli(estimate.updated()).atZone(zone));
     }
 
     private static String transactionWhen(Ledger.Message message, ZoneId zone) {
         var time = Trip.time(message, zone);
-        return (time.received() ? "SMS received " : "") + TRANSACTION_TIME.format(time.instant().atZone(zone));
+        return (time.received() ? "SMS Received " : "") + TRANSACTION_TIME.format(time.instant().atZone(zone));
     }
 
     private static String senderName(String address, Function<String, String> contactLookup) {
         String contact = contactLookup != null && address != null ? contactLookup.apply(address) : null;
         if (contact != null) return contact;
-        return address == null || address.isEmpty() ? "Unknown sender" : address;
+        return address == null || address.isEmpty() ? "Unknown Sender" : address;
     }
 
     private static String paymentMethod(Ledger.Message message, FinanceAdjustments adjustments) {
         var method = adjustments.method(message);
         if (method != Trip.Method.UNKNOWN) return method.label;
-        if (TRANSFER_METHOD.matcher(message.body).find()) return "Bank transfer";
+        if (TRANSFER_METHOD.matcher(message.body).find()) return "Bank Transfer";
         if (message.toll) return "FASTag";
         if (message.transaction() != null && TransactionParties.hasCardDetails(message.body)) return "Card";
         return "Unknown";

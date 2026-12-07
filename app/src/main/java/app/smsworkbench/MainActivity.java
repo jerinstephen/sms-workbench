@@ -792,12 +792,16 @@ public final class MainActivity extends GateActivity {
 
         shellHeader.removeAllViews();
         if (!Arrays.asList(TABS).contains(page)) {
-            inboxIcon(shellHeader, R.drawable.trip_back, "Back", false, () -> {
+            var backBtn = circularHeaderButton(R.drawable.trip_back, "Back", () -> {
                 if ("Balance history".equals(page)) navigate("Accounts");
                 else if ("Deductions".equals(page)) navigate("Plan");
                 else if ("Appearance".equals(page) || "Backup".equals(page) || "Inbox".equals(page)) navigate("Settings");
                 else navigate("Today");
             });
+            var backLp = new LinearLayout.LayoutParams(dp(ThemeTokens.TOUCH), dp(ThemeTokens.TOUCH));
+            backLp.setMarginEnd(dp(12));
+            backBtn.setLayoutParams(backLp);
+            shellHeader.addView(backBtn);
         }
         var title = column();
         shellHeader.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
@@ -808,6 +812,7 @@ public final class MainActivity extends GateActivity {
         if (demo) text(title, "Sample Data", 12, MINT_INK, true);
         String heading = !offersPage() && messagePage() && threadSender != null ? "Conversation"
             : "Inbox".equals(page) ? "Source Messages"
+            : "Balance history".equals(page) ? "Balance History"
             : page;
         var screenTitle = text(title, heading, 28, INK, true);
         screenTitle.setPadding(0, 0, 0, 0);

@@ -7,6 +7,7 @@
 - Add Room migration `11 -> 12` storing indexed `transactions.account_label` and composite index `(is_financial, account_label, timestamp DESC, fingerprint ASC)` for O(1) recent-transaction lookups.
 - Add SQL-indexed lock-free `HomeSummaryController.refreshBalancesAndCards` (`WorkbenchStore.readFastBalanceCardProjection`, `BankBalances.historyIndexed`, `CardAccounts.indexIndexed`) and `DeviceSecrets` `SecretKey` caching so cold visits without a saved `home_summary` open in ~105–126 ms on 30,000 SMS.
 - Move `Accounts` and `Balance History` view-model preparation off the main thread (`AccountsModel` / `AccountsScreenBinder`), invalidate per account/card slice via `DirtyDelta`, warm at low priority after Home's first frame, and make expand/collapse and `Hide/Show Balances` toggles update strictly in place without full `render()`.
+- Polish `Accounts` & subpage UI: align circular Back button with clean spacing before screen titles, surface Credit Card balance metrics immediately below detected spending above compact side-by-side `Card Detail` / `Billing Cycle` actions, and standardize Init Caps labels across `Accounts` and `Balance History`.
 - Fix `MainActivity.computeInsightsPrepared` when `totalsSnapshot`/`cachedLedger` is ready before `archiveReady`, and add 30,000-SMS golden parity and `MainThreadSafetyCheck` regressions.
 
 ## 0.29.37

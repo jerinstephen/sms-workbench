@@ -202,7 +202,18 @@ public final class TabNavigationTest {
                 assertNotNull("HDFC Bank balance must match golden", findText(activity, expectedHdfcBal));
                 assertNotNull("ICICI Bank balance must match golden", findText(activity, "₹21,000"));
                 assertNotNull("HDFC Credit Card must be shown", findText(activity, "HDFC Bank · •••• 9876"));
+                assertNotNull("Credit Card label must use Init Caps", findText(activity, "Credit Card"));
                 assertNotNull("Card Activity toggle must be enabled", findText(activity, "Card Activity"));
+                View detailBtn = findText(activity, "Card Detail");
+                View cycleBtn = findText(activity, "Billing Cycle");
+                assertNotNull("Card Detail action must be shown", detailBtn);
+                assertNotNull("Billing Cycle action must be shown", cycleBtn);
+                assertNotNull("Hide Card action must be shown", findText(activity, "Hide Card"));
+                var header = (android.view.ViewGroup) field(activity, "shellHeader");
+                View backBtn = header.getChildAt(0);
+                View titleCol = header.getChildAt(1);
+                assertTrue("Header Back button must have spacing before title",
+                    titleCol.getLeft() - backBtn.getRight() >= 8);
                 assertTrue(contentView.getChildCount() >= 2);
                 bankCardIdentity[0] = contentView.getChildAt(1);
             });
