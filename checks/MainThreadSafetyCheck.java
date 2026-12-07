@@ -309,8 +309,8 @@ public final class MainThreadSafetyCheck {
         assert !b1.accounts().isEmpty() : "BalanceHistoryPrepared must include bank accounts";
         assert b1.contentSignature() == b2.contentSignature() : "BalanceHistoryPrepared signature must ignore computedAt";
 
-        var snap1 = CommitmentEngine.compute(msgs, daily, FinanceAdjustments.EMPTY, Map.of(), balances, Set.of(), Map.of(), today, ist, now1);
-        var snap2 = CommitmentEngine.compute(msgs, daily, FinanceAdjustments.EMPTY, Map.of(), balances, Set.of(), Map.of(), today, ist, now2);
+        var snap1 = CommitmentEngine.compute(msgs, daily, FinanceAdjustments.EMPTY, Map.of(), balances, Set.of(), today, ist, now1);
+        var snap2 = CommitmentEngine.compute(msgs, daily, FinanceAdjustments.EMPTY, Map.of(), balances, Set.of(), today, ist, now2);
         var d1 = DeductionsModel.prepare(snap1, msgs, now1);
         var d2 = DeductionsModel.prepare(snap2, msgs, now2);
         assert d1.contentSignature() == d2.contentSignature() : "DeductionsModel signature must ignore updatedAtMs and computedAt";

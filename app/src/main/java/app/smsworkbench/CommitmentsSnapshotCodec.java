@@ -20,7 +20,7 @@ final class CommitmentsSnapshotCodec {
     record PersistedEnvelope(
         long dataRevision,
         long inboxRevision,
-        String cardPrefsSig,
+        String cacheKey,
         CommitmentModels.CommitmentsSnapshot snapshot
     ) {}
 
@@ -32,7 +32,7 @@ final class CommitmentsSnapshotCodec {
         try (var p = new DataOutputStream(payloadOut)) {
             p.writeLong(env.dataRevision());
             p.writeLong(env.inboxRevision());
-            writeStr(p, env.cardPrefsSig());
+            writeStr(p, env.cacheKey());
 
             var s = env.snapshot();
             writeStr(p, s.period().toString());

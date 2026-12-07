@@ -4,7 +4,6 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 import java.time.LocalDate;
-import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.*;
 
@@ -15,6 +14,7 @@ import java.util.*;
  */
 final class CommitmentsRepository {
     static final String PART_SNAPSHOT = "commitments/snapshot";
+    private static final int CALCULATION_VERSION = 2;
     private static final Object COMPUTE_LOCK = new Object();
 
     private static volatile CommitmentsSnapshotCodec.PersistedEnvelope memoryCache;
@@ -66,42 +66,40 @@ final class CommitmentsRepository {
         Context app = context.getApplicationContext();
         ZoneId z = zone == null ? ZoneId.systemDefault() : zone;
         LocalDate today = LocalDate.now(z);
-        YearMonth period = YearMonth.from(today);
-        String prefsSig = cardPrefsSignature(app);
+        Set<String> hiddenCards = hiddenCardKeys(app);
+        String cacheKey = snapshotCacheKey(today, z, hiddenCards);
         long rev = WorkbenchStore.revision();
 
         var existing = memoryCache;
         if (!forceRecompute && existing != null
                 && existing.dataRevision() == rev
-                && existing.snapshot().period().equals(period)
-                && Objects.equals(existing.cardPrefsSig(), prefsSig)) {
+                && existing.cacheKey().equals(cacheKey)) {
             return existing.snapshot();
         }
 
         synchronized (COMPUTE_LOCK) {
-            var recheck = memoryCache;
-            long currentRev = WorkbenchStore.revision();
-            if (!forceRecompute && recheck != null
-                    && recheck.dataRevision() == currentRev
-                    && recheck.snapshot().period().equals(period)
-                    && Objects.equals(recheck.cardPrefsSig(), prefsSig)) {
-                return recheck.snapshot();
-            }
-
-            if (!forceRecompute && recheck == null) {
-                CommitmentModels.CommitmentsSnapshot persisted = peekBest(app);
-                var loadedEnv = memoryCache;
-                if (persisted != null && loadedEnv != null
-                        && loadedEnv.dataRevision() == currentRev
-                        && persisted.period().equals(period)
-                        && Objects.equals(loadedEnv.cardPrefsSig(), prefsSig)) {
-                    lastRefreshFailed = false;
-                    return persisted;
-                }
-            }
-
             try {
                 WorkbenchStore activeStore = store != null ? store : new WorkbenchStore(app);
+                long currentRev = WorkbenchStore.revision();
+                long currentInboxRev = WorkbenchStore.inboxRevision();
+                var recheck = memoryCache;
+                if (!forceRecompute && recheck != null
+                        && recheck.dataRevision() == currentRev
+                        && recheck.cacheKey().equals(cacheKey)) {
+                    return recheck.snapshot();
+                }
+
+                if (!forceRecompute && recheck == null) {
+                    CommitmentModels.CommitmentsSnapshot persisted = peekBest(app);
+                    var loadedEnv = memoryCache;
+                    if (persisted != null && loadedEnv != null
+                            && loadedEnv.dataRevision() == currentRev
+                            && loadedEnv.cacheKey().equals(cacheKey)) {
+                        lastRefreshFailed = false;
+                        return persisted;
+                    }
+                }
+
                 var state = activeStore.readFinanceState();
                 var data = state == null ? null : state.data();
                 List<Ledger.Message> messages = data != null && data.inbox() != null
@@ -114,10 +112,10 @@ final class CommitmentsRepository {
 
                 var snapshot = CommitmentEngine.compute(
                     messages, daily, adjustments, rules, histories,
-                    hiddenCardKeys(app), cardSettingsByKey(app),
+                    hiddenCards,
                     today, z, System.currentTimeMillis()
                 );
-                persistEnvelope(app, WorkbenchStore.revision(), WorkbenchStore.inboxRevision(), prefsSig, snapshot);
+                persistEnvelope(app, currentRev, currentInboxRev, cacheKey, snapshot);
                 lastRefreshFailed = false;
                 return snapshot;
             } catch (Exception failed) {
@@ -141,15 +139,18 @@ final class CommitmentsRepository {
         Context app = context.getApplicationContext();
         ZoneId z = zone == null ? ZoneId.systemDefault() : zone;
         LocalDate today = LocalDate.now(z);
-        String prefsSig = cardPrefsSignature(app);
+        Set<String> hiddenCards = hiddenCardKeys(app);
+        String cacheKey = snapshotCacheKey(today, z, hiddenCards);
+        long currentRev = WorkbenchStore.revision();
+        long currentInboxRev = WorkbenchStore.inboxRevision();
         synchronized (COMPUTE_LOCK) {
             try {
                 var snapshot = CommitmentEngine.compute(
                     messages, daily, adjustments, rules, histories,
-                    hiddenCardKeys(app), cardSettingsByKey(app),
+                    hiddenCards,
                     today, z, System.currentTimeMillis()
                 );
-                persistEnvelope(app, WorkbenchStore.revision(), WorkbenchStore.inboxRevision(), prefsSig, snapshot);
+                persistEnvelope(app, currentRev, currentInboxRev, cacheKey, snapshot);
                 lastRefreshFailed = false;
                 return snapshot;
             } catch (Exception failed) {
@@ -163,10 +164,10 @@ final class CommitmentsRepository {
             Context app,
             long dataRevision,
             long inboxRevision,
-            String prefsSig,
+            String cacheKey,
             CommitmentModels.CommitmentsSnapshot snapshot
     ) {
-        var env = new CommitmentsSnapshotCodec.PersistedEnvelope(dataRevision, inboxRevision, prefsSig, snapshot);
+        var env = new CommitmentsSnapshotCodec.PersistedEnvelope(dataRevision, inboxRevision, cacheKey, snapshot);
         memoryCache = env;
         try {
             byte[] encoded = CommitmentsSnapshotCodec.encode(env);
@@ -176,9 +177,9 @@ final class CommitmentsRepository {
         }
     }
 
-    static Set<String> hiddenCardKeys(Context context) {
+    private static Set<String> hiddenCardKeys(Context context) {
         SharedPreferences prefs = context.getApplicationContext().getSharedPreferences("card_settings", Context.MODE_PRIVATE);
-        var hidden = new HashSet<String>();
+        var hidden = new TreeSet<String>();
         for (var entry : prefs.getAll().entrySet()) {
             if (entry.getKey().startsWith("hidden:") && Boolean.TRUE.equals(entry.getValue())) {
                 hidden.add(entry.getKey().substring("hidden:".length()));
@@ -187,22 +188,7 @@ final class CommitmentsRepository {
         return hidden;
     }
 
-    static Map<String, CommitmentEngine.CardSettings> cardSettingsByKey(Context context) {
-        SharedPreferences prefs = context.getApplicationContext().getSharedPreferences("card_settings", Context.MODE_PRIVATE);
-        var map = new HashMap<String, CommitmentEngine.CardSettings>();
-        for (String key : prefs.getAll().keySet()) {
-            if (!key.startsWith("close:")) continue;
-            String idKey = key.substring("close:".length());
-            int closeDay = prefs.getInt("close:" + idKey, 19);
-            int dueDay = prefs.getInt("due:" + idKey, 8);
-            map.put(idKey, new CommitmentEngine.CardSettings(true, closeDay, dueDay));
-        }
-        return map;
-    }
-
-    static String cardPrefsSignature(Context context) {
-        SharedPreferences prefs = context.getApplicationContext().getSharedPreferences("card_settings", Context.MODE_PRIVATE);
-        var sorted = new TreeMap<String, Object>(prefs.getAll());
-        return Integer.toHexString(sorted.toString().hashCode());
+    private static String snapshotCacheKey(LocalDate today, ZoneId zone, Set<String> hiddenCards) {
+        return CALCULATION_VERSION + "|" + today + "|" + zone.getId() + "|" + hiddenCards;
     }
 }

@@ -1570,7 +1570,7 @@ public final class MainActivity extends GateActivity {
                     var demoRules = PayeeRule.fromDaily(journal);
                     snap = CommitmentEngine.compute(
                         rows, journal, adjusted, demoRules, balances,
-                        Collections.emptySet(), Collections.emptyMap(),
+                        Collections.emptySet(),
                         today, z, System.currentTimeMillis()
                     );
                 } else if (full) {

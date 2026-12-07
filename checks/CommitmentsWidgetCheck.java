@@ -28,6 +28,7 @@ public final class CommitmentsWidgetCheck {
         testPaidAndPartialPaymentUpdates();
         testCardFinancedCommitmentNotDoubleDeducted();
         testCardRepaymentsRefundsAndOwnTransfers();
+        testCardDoesNotSubtractPaymentAlreadyInStatement();
         testSalaryHiddenAndNeverCountedTwice();
         testMissingBalanceAndEstimatedRecurring();
         testMonthRolloverKeepsOverdueAndGeneratesRecurringOnce();
@@ -64,7 +65,7 @@ public final class CommitmentsWidgetCheck {
 
         var snap = CommitmentEngine.compute(
             List.of(bankSms, cardStmt), daily, FinanceAdjustments.EMPTY,
-            Collections.emptyMap(), null, Collections.emptySet(), Collections.emptyMap(),
+            Collections.emptyMap(), null, Collections.emptySet(),
             today, ZONE, nowMs
         );
 
@@ -90,7 +91,7 @@ public final class CommitmentsWidgetCheck {
 
         var snap = CommitmentEngine.compute(
             List.of(bankSms, cardStmt), daily, FinanceAdjustments.EMPTY,
-            Collections.emptyMap(), null, Collections.emptySet(), Collections.emptyMap(),
+            Collections.emptyMap(), null, Collections.emptySet(),
             today, ZONE, nowMs
         );
 
@@ -113,7 +114,7 @@ public final class CommitmentsWidgetCheck {
         var snap = CommitmentEngine.compute(
             List.of(bankSms, emiBill1, emiBill2, postDebit1, postDebit2),
             DailyLedger.EMPTY, adj, Collections.emptyMap(), null,
-            Collections.emptySet(), Collections.emptyMap(), today, ZONE, nowMs
+            Collections.emptySet(), today, ZONE, nowMs
         );
 
         assertEq(snap.bankBalancePaise(), 48_000_00L, "Duplicate post-snapshot debit deducted only once (50k - 2k)");
@@ -139,7 +140,7 @@ public final class CommitmentsWidgetCheck {
 
         var snap = CommitmentEngine.compute(
             List.of(bankSms, bescomPaid, partEmiPaid), daily, FinanceAdjustments.EMPTY,
-            Collections.emptyMap(), null, Collections.emptySet(), Collections.emptyMap(),
+            Collections.emptyMap(), null, Collections.emptySet(),
             today, ZONE, nowMs
         );
 
@@ -165,7 +166,7 @@ public final class CommitmentsWidgetCheck {
 
         var snap = CommitmentEngine.compute(
             List.of(bankSms, cardOut, netflixOnCard), daily, FinanceAdjustments.EMPTY,
-            Collections.emptyMap(), null, Collections.emptySet(), Collections.emptyMap(),
+            Collections.emptyMap(), null, Collections.emptySet(),
             today, ZONE, nowMs
         );
 
@@ -192,13 +193,28 @@ public final class CommitmentsWidgetCheck {
         var snap = CommitmentEngine.compute(
             List.of(bankSms, stmt, cardRepay, cardRefund, newCharge, ownXferDebit),
             daily, FinanceAdjustments.EMPTY, Collections.emptyMap(), null,
-            Collections.emptySet(), Collections.emptyMap(), today, ZONE, nowMs
+            Collections.emptySet(), today, ZONE, nowMs
         );
 
         // Card: 15,000 - 5,000 (repayment) - 1,000 (refund) + 2,000 (new spend) = ₹11,000
         assertEq(snap.cardOutstandingPaise(), 11_000_00L, "Card liability reflects repayment, refund, and post-statement charge");
         assertEq(snap.bankBalancePaise(), 45_000_00L, "Own transfer before balance obs ignored; bank balance untouched");
         assertTrue(snap.excludedItems().stream().anyMatch(e -> e.reason().contains("Transfer")), "Own transfer surfaced in excluded list");
+    }
+
+    private static void testCardDoesNotSubtractPaymentAlreadyInStatement() {
+        var today = LocalDate.of(2026, 12, 10);
+        long nowMs = today.atTime(18, 0).atZone(ZONE).toInstant().toEpochMilli();
+        var bank = sms("HDFCBK", "HDFC Bank A/c XX6897: Avl bal is INR 50,000.00", today, 9, 0);
+        var payment = sms("HDFCBK", "Payment of INR 5,000.00 received towards your HDFC Credit Card XX4321 Ref 444555666", today.minusDays(2), 10, 0);
+        var statement = sms("HDFCBK", "HDFC Credit Card XX4321 statement generated: Bill amount INR 15,000.00 due 20-Dec-26", today.minusDays(1), 10, 0);
+
+        var snapshot = CommitmentEngine.compute(List.of(bank, payment, statement), DailyLedger.EMPTY,
+            FinanceAdjustments.EMPTY, Map.of(), null, Set.of(), today, ZONE, nowMs);
+        var widget = WidgetStateRepository.buildCommitmentsState(snapshot, false, false);
+
+        assertEq(widget.cardOutstandingPaise(), 15_000_00L, "Repayment already reflected in the card statement");
+        assertEq(widget.availablePaise(), 35_000_00L, "Widget subtracts the full outstanding statement balance");
     }
 
     private static void testSalaryHiddenAndNeverCountedTwice() {
@@ -213,7 +229,7 @@ public final class CommitmentsWidgetCheck {
         DailyLedger daily = SalaryDetector.setSalaryOverride(DailyLedger.EMPTY, decSalary, true);
         var snap = CommitmentEngine.compute(
             List.of(octCredit, novCredit, decSalary, nonSalaryCredit), daily, FinanceAdjustments.EMPTY,
-            Collections.emptyMap(), null, Collections.emptySet(), Collections.emptyMap(),
+            Collections.emptyMap(), null, Collections.emptySet(),
             today, ZONE, nowMs
         );
 
@@ -239,7 +255,7 @@ public final class CommitmentsWidgetCheck {
 
         var snap = CommitmentEngine.compute(
             List.of(octNet, novNet), DailyLedger.EMPTY, FinanceAdjustments.EMPTY,
-            Collections.emptyMap(), null, Collections.emptySet(), Collections.emptyMap(),
+            Collections.emptyMap(), null, Collections.emptySet(),
             today, ZONE, nowMs
         );
 
@@ -265,7 +281,7 @@ public final class CommitmentsWidgetCheck {
 
         var snap = CommitmentEngine.compute(
             List.of(bankSms), daily, FinanceAdjustments.EMPTY, Collections.emptyMap(),
-            null, Collections.emptySet(), Collections.emptyMap(), dec, ZONE, nowMs
+            null, Collections.emptySet(), dec, ZONE, nowMs
         );
 
         // Dec Bike EMI (5,000) + Overdue Nov Bike EMI (5,000) = 10,000 (future Jan annual plan excluded)
@@ -290,7 +306,7 @@ public final class CommitmentsWidgetCheck {
 
         var initialSnap = CommitmentEngine.compute(
             List.of(octSpot, novSpot, bankSms), daily, FinanceAdjustments.EMPTY,
-            Collections.emptyMap(), null, Collections.emptySet(), Collections.emptyMap(),
+            Collections.emptyMap(), null, Collections.emptySet(),
             today, ZONE, nowMs
         );
         var spotifyRec = initialSnap.commitments().stream()
@@ -315,7 +331,7 @@ public final class CommitmentsWidgetCheck {
 
         var afterRestoreSnap = CommitmentEngine.compute(
             mergedInbox, postPlayRestoreDaily, FinanceAdjustments.EMPTY,
-            Collections.emptyMap(), null, Collections.emptySet(), Collections.emptyMap(),
+            Collections.emptyMap(), null, Collections.emptySet(),
             today, ZONE, nowMs
         );
 
@@ -332,7 +348,7 @@ public final class CommitmentsWidgetCheck {
             10_000_00L, today.plusDays(2), CommitmentModels.CommitmentRecurrence.MONTHLY, "");
         var snap = CommitmentEngine.compute(
             List.of(bankSms), daily, FinanceAdjustments.EMPTY,
-            Collections.emptyMap(), null, Collections.emptySet(), Collections.emptyMap(),
+            Collections.emptyMap(), null, Collections.emptySet(),
             today, ZONE, nowMs
         );
 
@@ -361,7 +377,7 @@ public final class CommitmentsWidgetCheck {
 
         var snap = CommitmentEngine.compute(
             List.of(bankSms, ambiguousDebit), daily, FinanceAdjustments.EMPTY,
-            Collections.emptyMap(), null, Collections.emptySet(), Collections.emptyMap(),
+            Collections.emptyMap(), null, Collections.emptySet(),
             today, ZONE, nowMs
         );
 
@@ -392,7 +408,7 @@ public final class CommitmentsWidgetCheck {
         long t0 = System.nanoTime();
         var snap = CommitmentEngine.compute(
             messages, DailyLedger.EMPTY, FinanceAdjustments.EMPTY,
-            Collections.emptyMap(), null, Collections.emptySet(), Collections.emptyMap(),
+            Collections.emptyMap(), null, Collections.emptySet(),
             today, ZONE, nowMs
         );
         long elapsedMs = (System.nanoTime() - t0) / 1_000_000L;

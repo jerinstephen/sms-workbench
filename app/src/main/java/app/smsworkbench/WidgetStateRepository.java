@@ -250,7 +250,7 @@ final class WidgetStateRepository {
         CommitmentModels.CommitmentsSnapshot commSnap = input.commitmentsSnapshot() != null
             ? input.commitmentsSnapshot()
             : CommitmentEngine.compute(messages, daily, adjustments, rules, histories,
-                Collections.emptySet(), Collections.emptyMap(), today, zone, nowMs);
+                Collections.emptySet(), today, zone, nowMs);
         BalanceAfterCommitmentsState commitments = buildCommitmentsState(
             commSnap, input.commitmentsRefreshFailed(), hidden);
 

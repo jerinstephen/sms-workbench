@@ -38,7 +38,7 @@ final class CardProgrammeRepository {
         }
         var selectedCard = cards.stream().filter(c -> c.account().id().toString().equals(selected)).findFirst().orElse(cards.isEmpty() ? null : cards.get(0));
         var commitments = CommitmentEngine.compute(rows, source.daily(), source.adjustments(), store.allPayeeRules(), banks,
-            Collections.emptySet(), Collections.emptyMap(), day, zone, System.currentTimeMillis());
+            Collections.emptySet(), day, zone, System.currentTimeMillis());
         var charges = new LinkedHashMap<String,CardChargeInsights.Prepared>();
         for (var c : cards) charges.put(c.account().id().toString(),CardChargeInsights.prepare(c.account(),source.adjustments(),day,zone));
         var result = new Data(List.copyOf(cards), CardPaymentPlan.prepare(banks, commitments, day,

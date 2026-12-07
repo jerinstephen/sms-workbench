@@ -48,7 +48,6 @@ final class CommitmentEngine {
             Map<String, PayeeRule> payeeRules,
             List<BankBalances.History> rawHistories,
             Set<String> hiddenCardKeys,
-            Map<String, CardSettings> cardSettingsByKey,
             LocalDate today,
             ZoneId zone,
             long nowMs
@@ -144,8 +143,7 @@ final class CommitmentEngine {
         for (var card : cardAccounts) {
             if (!card.credit()) continue;
             if (isCardHidden(card.id(), hiddenCardKeys)) continue;
-            CardSettings cfg = findCardSettings(card.id(), cardSettingsByKey);
-            var liability = computeCardLiability(card, cfg, today, zone);
+            var liability = computeCardLiability(card);
             cards.add(liability);
             totalCardPaise += liability.totalLiabilityPaise();
             newestBalanceObsMs = Math.max(newestBalanceObsMs, liability.asOfMs());
@@ -258,28 +256,14 @@ final class CommitmentEngine {
         );
     }
 
-    // ---- Card Configuration & Liability Calculation ----
-
-    record CardSettings(boolean configured, int closeDay, int dueDay) {}
+    // ---- Card Liability Calculation ----
 
     private static boolean isCardHidden(CardAccounts.Id id, Set<String> hiddenKeys) {
         if (id == null || hiddenKeys == null || hiddenKeys.isEmpty()) return false;
         return hiddenKeys.contains(id.toString()) || hiddenKeys.contains(id.issuer() + "|" + id.lastFour());
     }
 
-    private static CardSettings findCardSettings(CardAccounts.Id id, Map<String, CardSettings> map) {
-        if (id == null || map == null) return null;
-        CardSettings direct = map.get(id.toString());
-        if (direct != null) return direct;
-        return map.get(id.issuer() + "|" + id.lastFour());
-    }
-
-    private static CommitmentModels.CardLiability computeCardLiability(
-            CardAccounts.Account card,
-            CardSettings cfg,
-            LocalDate today,
-            ZoneId zone
-    ) {
+    private static CommitmentModels.CardLiability computeCardLiability(CardAccounts.Account card) {
         String cardId = card.id().issuer() + "|" + card.id().lastFour();
         String label = card.id().issuer() + " · •••• " + card.id().lastFour();
 
@@ -334,14 +318,6 @@ final class CommitmentEngine {
                 postRefunds += absPaise;
             } else if (msg.transaction().kind == FinanceSms.Kind.EXPENSE) {
                 postCharges += absPaise;
-            }
-        }
-
-        // Also respect CardBillingSummary closing-day configured repayments when statement baseline predates closing payments.
-        if (stmt != null && out == null && cfg != null && cfg.configured() && postRepayments == 0L) {
-            var summary = CardBillingSummary.from(card, today, zone, true, cfg.closeDay(), cfg.dueDay());
-            if (summary.paid() != null && summary.paid().signum() > 0) {
-                postRepayments = Math.max(postRepayments, CategorySplit.paise(summary.paid()));
             }
         }
 
