@@ -34,8 +34,6 @@ import java.nio.charset.StandardCharsets;
 import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import javax.net.ssl.HttpsURLConnection;
 
 public final class MainActivity extends GateActivity {
@@ -70,12 +68,13 @@ public final class MainActivity extends GateActivity {
     private int ON_DEEP;
     private static final int CHART_MUTED = 0xFF7FAF9C;
     private int EXPENSE_BAR;
-    private final ExecutorService worker = Executors.newSingleThreadExecutor();
-    private final ExecutorService tabWorker = Executors.newFixedThreadPool(2);
-    private final ExecutorService homeCardWorker = Executors.newSingleThreadExecutor();
-    private final ExecutorService warmWorker = Executors.newSingleThreadExecutor();
-    private final ExecutorService maintenanceWorker = Executors.newSingleThreadExecutor();
-    private final ExecutorService smsExecutor = Executors.newSingleThreadExecutor();
+    private final AppExecutors.Scope executors = AppExecutors.newScope();
+    private final AppExecutors.Lane worker = executors.serial();
+    private final AppExecutors.Lane tabWorker = executors.bounded(2);
+    private final AppExecutors.Lane homeCardWorker = executors.serial();
+    private final AppExecutors.Lane warmWorker = executors.serial();
+    private final AppExecutors.Lane maintenanceWorker = executors.serial();
+    private final AppExecutors.Lane smsExecutor = executors.serial();
     private final ZoneId zone = ZoneId.systemDefault();
     List<Ledger.Message> messages = new ArrayList<>();
     private Map<YearMonth, Map<String, BigDecimal>> spendingByMonth = Collections.emptyMap();
@@ -1993,7 +1992,7 @@ public final class MainActivity extends GateActivity {
                 var amount = planAmount(allowance);
                 if (amount.signum() <= 0) throw new IllegalArgumentException();
                 String categories = String.join("\n", chosen);
-                if (busy || taskQueue.stream().anyMatch(QueuedTask::userInitiated)) {
+                if (busy || taskQueue.hasPendingUserTask()) {
                     toast("Finishing the previous change. Please wait.");
                     return;
                 }
@@ -6539,7 +6538,7 @@ public final class MainActivity extends GateActivity {
 
     private void saveDailyInternal(java.util.function.UnaryOperator<DailyLedger> update, Runnable done,
                                    boolean deferRender, Ledger.Message editedMessage) {
-        if (busy || taskQueue.stream().anyMatch(QueuedTask::userInitiated) || (!archiveReady && !summaryReady) || demo) {
+        if (busy || taskQueue.hasPendingUserTask() || (!archiveReady && !summaryReady) || demo) {
             toast("Open your Workbench inbox before saving finance details.");
             return;
         }
@@ -7009,9 +7008,29 @@ public final class MainActivity extends GateActivity {
     }
 
     interface Task<T> { T run() throws Exception; }
-    private record QueuedTask(String label, boolean userInitiated, Runnable execute) {}
-    private final ArrayDeque<QueuedTask> taskQueue = new ArrayDeque<>();
-    private boolean taskRunning;
+    private final TaskQueueRunner taskQueue = new TaskQueueRunner(new TaskQueueRunner.Host() {
+        @Override public boolean isDestroyed() { return MainActivity.this.isDestroyed(); }
+        @Override public void executeBackground(Runnable action) { worker.execute(action); }
+        @Override public void runOnUi(Runnable action) { runOnUiThread(action); }
+        @Override public void onBusyChanged(boolean active, String label) {
+            busy = active;
+            if (active) busyLabel = label;
+            updateBusyBar();
+        }
+        @Override public void onTaskFailed(boolean userInitiated, Exception error) {
+            loadingArchive = false;
+            freshnessState = "failed";
+            updateBusyBar();
+            render();
+            if (userInitiated) {
+                String detail = error instanceof javax.crypto.AEADBadTagException
+                    ? "Wrong passphrase or damaged backup."
+                    : error instanceof IOException ? error.getMessage() : "Check the file format or connection and retry.";
+                PrivacyDialog.builder(MainActivity.this).setTitle(R.string.ui_title_could_not_complete_the_operation_3673c7)
+                    .setMessage(detail).setPositiveButton(R.string.ui_button_close_7d9eb7, null).show();
+            }
+        }
+    });
 
     private <T> void run(Task<T> task, java.util.function.Consumer<T> done) {
         run("Working...", task, done);
@@ -7026,58 +7045,16 @@ public final class MainActivity extends GateActivity {
     }
 
     private <T> void enqueueTask(String label, boolean userInitiated, Task<T> task, java.util.function.Consumer<T> done) {
-        taskQueue.addLast(new QueuedTask(label, userInitiated, () -> {
-            worker.execute(() -> {
-                try {
-                    T value = task.run();
-                    runOnUiThread(() -> {
-                        taskRunning = false;
-                        busy = false;
-                        updateBusyBar();
-                        if (!isDestroyed()) done.accept(value);
-                        drainTaskQueue();
-                    });
-                } catch (Exception error) {
-                    runOnUiThread(() -> {
-                        taskRunning = false;
-                        busy = false;
-                        loadingArchive = false;
-                        freshnessState = "failed";
-                        updateBusyBar();
-                        if (!isDestroyed()) {
-                            render();
-                            if (userInitiated) {
-                                String detail = error instanceof javax.crypto.AEADBadTagException
-                                    ? "Wrong passphrase or damaged backup."
-                                    : error instanceof IOException ? error.getMessage() : "Check the file format or connection and retry.";
-                                PrivacyDialog.builder(this).setTitle(R.string.ui_title_could_not_complete_the_operation_3673c7)
-                                    .setMessage(detail).setPositiveButton(R.string.ui_button_close_7d9eb7, null).show();
-                            }
-                        }
-                        drainTaskQueue();
-                    });
-                }
-            });
-        }));
-        drainTaskQueue();
+        taskQueue.enqueue(label, userInitiated, task::run, done);
     }
 
     private void drainTaskQueue() {
-        if (taskRunning || taskQueue.isEmpty() || isDestroyed()) return;
-        var next = taskQueue.removeFirst();
-        taskRunning = true;
-        busy = next.userInitiated();
-        if (next.userInitiated()) busyLabel = next.label();
-        updateBusyBar();
-        next.execute().run();
+        taskQueue.drain();
     }
 
     @Override protected void onDestroy() {
-        worker.shutdown();
-        tabWorker.shutdown();
-        homeCardWorker.shutdown();
-        warmWorker.shutdown();
-        maintenanceWorker.shutdown();
+        taskQueue.clear();
+        executors.shutdownAll();
         smsExecutor.shutdownNow();
         super.onDestroy();
     }

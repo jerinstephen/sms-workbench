@@ -30,7 +30,6 @@ import java.time.ZonedDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
-import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 
 public final class TripActivity extends GateActivity {
@@ -43,7 +42,8 @@ public final class TripActivity extends GateActivity {
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("EEE, dd MMM yyyy", Locale.ENGLISH);
     private enum Screen { TRIPS, CREATE, OVERVIEW, REVIEW, SPLIT, SETTLE, REPORT }
 
-    private final java.util.concurrent.ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final AppExecutors.Scope executors = AppExecutors.newScope();
+    private final AppExecutors.Lane worker = executors.serial();
     private final Set<LocalDate> expanded = new HashSet<>();
     private Trip cachedTrip;
     private Trip.Scan cachedScan;
