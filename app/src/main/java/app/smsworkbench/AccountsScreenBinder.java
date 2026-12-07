@@ -282,21 +282,73 @@ final class AccountsScreenBinder {
             AccountsModel.BankCard bank,
             Callbacks cb
     ) {
-        addDivider(activity, historyBox, theme);
         activity.drawBalanceChart(historyBox, bank.chartPoints(), bank.chartFrom(), bank.chartUntil());
+        var chart = historyBox.getChildAt(historyBox.getChildCount() - 1);
+        if (chart != null && chart.getLayoutParams() instanceof LinearLayout.LayoutParams lp) {
+            lp.topMargin = activity.dp(8);
+        }
         for (var pt : bank.pointRows()) {
-            activity.financeRow(historyBox, pt.dayText(), "Reported Balance", pt.amountText());
+            detailRow(activity, historyBox, pt.dayText(), "Reported Balance", pt.amountText(), inkColor, mutedColor, 0);
         }
         addDivider(activity, historyBox, theme);
         activity.text(historyBox, "Recent Matched Transactions", 15, inkColor, true);
         if (bank.recentTransactions().isEmpty()) {
             activity.text(historyBox, "No Transactions Matched to This Account", 13, mutedColor, false);
         } else {
+            var tv = new android.util.TypedValue();
+            int selectableBg = activity.getTheme().resolveAttribute(android.R.attr.selectableItemBackground, tv, true)
+                ? tv.resourceId : 0;
             for (var tx : bank.recentTransactions()) {
-                var row = activity.financeRow(historyBox, tx.title(), tx.subtitle(), tx.amountText());
+                var row = detailRow(activity, historyBox, tx.title(), tx.subtitle(), tx.amountText(), inkColor, mutedColor, selectableBg);
                 row.setOnClickListener(view -> cb.onOpenMessage(tx.message()));
             }
         }
+    }
+
+    private static LinearLayout detailRow(
+            MainActivity activity,
+            LinearLayout host,
+            String title,
+            String detail,
+            String amount,
+            int inkColor,
+            int mutedColor,
+            int backgroundResId
+    ) {
+        var row = new LinearLayout(activity);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        int hPad = activity.dp(8);
+        int vPad = activity.dp(6);
+        row.setPadding(hPad, vPad, hPad, vPad);
+        row.setMinimumHeight(activity.dp(52));
+        if (backgroundResId != 0) row.setBackgroundResource(backgroundResId);
+        host.addView(row);
+        var labels = new LinearLayout(activity);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
+        addPlainText(activity, labels, title, 15, inkColor, true, 0);
+        addPlainText(activity, labels, detail, 12, mutedColor, false, 0);
+        addPlainText(activity, row, amount, 15, inkColor, true, hPad);
+        return row;
+    }
+
+    private static void addPlainText(
+            MainActivity activity,
+            LinearLayout host,
+            String value,
+            int sizeSp,
+            int color,
+            boolean bold,
+            int paddingStartPx
+    ) {
+        var view = new TextView(activity);
+        view.setText(value);
+        view.setTextSize(sizeSp);
+        view.setTextColor(color);
+        if (bold) view.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        int vPad = activity.dp(5);
+        view.setPadding(paddingStartPx, vPad, 0, vPad);
+        host.addView(view);
     }
 
     private static void bindCreditCard(

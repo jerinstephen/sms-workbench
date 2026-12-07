@@ -7095,7 +7095,7 @@ public final class MainActivity extends GateActivity {
         view.setText(value);
         view.setTextSize(size);
         view.setTextColor(color);
-        if (bold) view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        if (bold) view.setTypeface(Typeface.DEFAULT_BOLD);
         view.setPadding(0, dp(5), 0, dp(5));
         container.addView(view);
         return view;

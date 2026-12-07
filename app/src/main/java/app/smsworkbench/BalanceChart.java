@@ -32,9 +32,16 @@ final class BalanceChart extends View {
         this.accent = accent;
         this.grid = grid;
         this.select = select;
-        density = getResources().getDisplayMetrics().density;
-        min = points.stream().mapToDouble(p -> p.snapshot().amount().doubleValue()).min().orElse(0);
-        max = points.stream().mapToDouble(p -> p.snapshot().amount().doubleValue()).max().orElse(0);
+        density = context.getResources().getDisplayMetrics().density;
+        double minVal = Double.POSITIVE_INFINITY;
+        double maxVal = Double.NEGATIVE_INFINITY;
+        for (int i = 0, n = points.size(); i < n; i++) {
+            double v = points.get(i).snapshot().amount().doubleValue();
+            if (v < minVal) minVal = v;
+            if (v > maxVal) maxVal = v;
+        }
+        min = points.isEmpty() ? 0 : minVal;
+        max = points.isEmpty() ? 0 : maxVal;
         setClickable(select != null && !points.isEmpty());
         setContentDescription("Daily balance chart. Activate to read the selected reported balance.");
     }
