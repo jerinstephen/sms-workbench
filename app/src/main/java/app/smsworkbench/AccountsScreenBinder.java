@@ -382,7 +382,10 @@ final class AccountsScreenBinder {
         cardSpendView.setFontFeatureSettings("tnum");
         balanceUpdaters.add(show -> cardSpendView.setText(show ? item.detectedSpendText() : "₹ ••••••"));
         if (item.hasAllowance()) {
-            activity.financeRow(account, "Daily Cycle Allowance", item.allowanceValueText(), item.allowanceDetailText());
+            var allowance = activity.financeRow(account, "Daily Cycle Allowance",
+                item.allowanceValueText(), item.allowanceDetailText());
+            allowance.setVisibility(showState[0] ? View.VISIBLE : View.GONE);
+            balanceUpdaters.add(show -> allowance.setVisibility(show ? View.VISIBLE : View.GONE));
         }
 
         var detailsBox = new LinearLayout(activity);
