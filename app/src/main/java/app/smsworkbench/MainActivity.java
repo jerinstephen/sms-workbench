@@ -1935,6 +1935,10 @@ public final class MainActivity extends GateActivity {
         boolean effectiveArchiveReady = prepared != null;
         boolean emptyInbox = demo ? messages.isEmpty() : (summaryReady ? summaryMessageCount == 0 : messages.isEmpty());
         boolean canConnect = !demo && (!BuildConfig.FINANCE_ONLY || canReadSms());
+        var tools=card(content,SURFACE);
+        text(tools,"Mindful Spending",18,INK,true);
+        text(tools,"Review Small Purchases, Autopays And Savings Goals",14,MUTED,false);
+        button(tools,"Open Spending Tools",()->startActivity(MindfulProgrammeActivity.intent(this)));
         View view = InsightsScreenBinder.inflateAndBind(
             this, content, theme, effectiveArchiveReady, month, zone, emptyInbox, canConnect, prepared,
             new InsightsScreenBinder.Callbacks() {
@@ -4830,7 +4834,7 @@ public final class MainActivity extends GateActivity {
         var journal = daily;
         var adjusted = adjustments;
         run(() -> weekly ? MoneyInsights.weekly(rows,adjusted,journal,LocalDate.now(zone),zone) : MoneyInsights.recurring(rows,adjusted,zone), figures -> {
-            var panel = PrivacyDialog.builder(this).setTitle(weekly ? "Weekly Money Recap" : "Likely Recurring Charges");
+            var panel = PrivacyDialog.builder(this).setTitle(weekly ? "Weekly Money Recap" : "Likely Recurring Charges").setNeutralButton("Leaks, Autopays And Goals",(d,w)->startActivity(MindfulProgrammeActivity.intent(this)));
             if (figures.isEmpty()) panel.setMessage(R.string.ui_text_no_merchant_has_three_qualifying_monthly_47630d);
             else panel.setItems(figures.stream().map(f -> f.title()+" · "+money(f.amount())).toArray(String[]::new), (v,i) -> {
                 var evidence = figures.get(i).evidence();
