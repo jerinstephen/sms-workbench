@@ -183,11 +183,25 @@ class MainThreadSafetyCheck(unittest.TestCase):
         self.assertNotIn("WaitListStore.", insights_block)
         self.assertNotIn("InsightsScreenBinder.prepare(", insights_block)
 
-        accounts_block = main.split("private void accountsScreen()", 1)[1].split("private AccountsScreenBinder.Callbacks accountsCallbacks()", 1)[0]
+        accounts_block = main.split("private void accountsScreen()", 1)[1].split("private void toggleShowBalanceInPlace()", 1)[0]
         self.assertIn("prepareAccountsInBackground()", accounts_block)
         self.assertNotIn("CardBillingSummary.", accounts_block)
         self.assertNotIn("CardAccounts.estimate", accounts_block)
         self.assertNotIn("BankBalances.history", accounts_block)
+
+        toggle_block = main.split("private void toggleShowBalanceInPlace()", 1)[1].split("private AccountsScreenBinder.Callbacks accountsCallbacks()", 1)[0]
+        self.assertNotIn("render()", toggle_block)
+        self.assertNotIn("showPage(", toggle_block)
+
+        callbacks_head = main.split("private AccountsScreenBinder.Callbacks accountsCallbacks()", 1)[1].split("@Override public void onHideCard(", 1)[0]
+        self.assertNotIn("render()", callbacks_head)
+        self.assertNotIn("showPage(", callbacks_head)
+        select_acct_block = main.split("@Override public void onSelectBalanceAccount(", 1)[1].split("@Override public void bindBalanceVisibilityUpdater(", 1)[0]
+        self.assertNotIn("render()", select_acct_block)
+        self.assertNotIn("showPage(", select_acct_block)
+        accounts_header = show_block.split("\"Accounts\".equals(page)", 1)[1].split("if (messagePage() && archiveReady)", 1)[0]
+        self.assertNotIn("showPage(", accounts_header)
+        self.assertNotIn("render()", accounts_header)
 
         self.assertIn("prepareBalanceHistoryInBackground()", main)
 

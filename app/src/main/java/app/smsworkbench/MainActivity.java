@@ -164,6 +164,9 @@ public final class MainActivity extends GateActivity {
     private List<Ledger.Message> financialMessagesCache = Collections.emptyList();
     private volatile SpendingLedger cachedSpendingLedger;
     private int renderedThemeHash = Integer.MIN_VALUE;
+    private ImageButton accountsEyeButton;
+    private java.util.function.Consumer<Boolean> accountsBalanceUpdater;
+    private java.util.function.BiConsumer<Boolean, String> balanceHistoryUpdater;
 
     private static final class NavTabItem {
         final String destination;
@@ -783,6 +786,9 @@ public final class MainActivity extends GateActivity {
         selectionCount = null;
         deleteSelected = null;
         selectShown = null;
+        accountsEyeButton = null;
+        accountsBalanceUpdater = null;
+        balanceHistoryUpdater = null;
 
         shellHeader.removeAllViews();
         if (!Arrays.asList(TABS).contains(page)) {
@@ -846,11 +852,12 @@ public final class MainActivity extends GateActivity {
         } else if ("Insights".equals(page) || "Analytics".equals(page) || "Spending".equals(page)) {
             shellHeader.addView(InsightsScreenBinder.createMonthPill(this, theme, month, this::chooseInsightsMonth));
         } else if ("Accounts".equals(page)) {
-            shellHeader.addView(circularHeaderButton(
+            accountsEyeButton = circularHeaderButton(
                 showBalance ? R.drawable.balance_hide : R.drawable.balance_show,
                 showBalance ? "Hide Balances" : "Show Balances",
-                () -> { showBalance = !showBalance; showPage(page); }
-            ));
+                this::toggleShowBalanceInPlace
+            );
+            shellHeader.addView(accountsEyeButton);
         }
         if (messagePage() && archiveReady) {
             var overflow = control(shellHeader, "⋮", false, "chip", () -> {});
@@ -3397,14 +3404,33 @@ public final class MainActivity extends GateActivity {
         );
     }
 
+    private void toggleShowBalanceInPlace() {
+        showBalance = !showBalance;
+        if (accountsEyeButton != null) {
+            accountsEyeButton.setImageResource(showBalance ? R.drawable.balance_hide : R.drawable.balance_show);
+            accountsEyeButton.setContentDescription(showBalance ? "Hide Balances" : "Show Balances");
+        }
+        if ("Accounts".equals(page) && accountsBalanceUpdater != null) {
+            accountsBalanceUpdater.accept(showBalance);
+        } else if ("Balance history".equals(page) && balanceHistoryUpdater != null) {
+            balanceHistoryUpdater.accept(showBalance, selectedBalanceAccount);
+        }
+    }
+
     private AccountsScreenBinder.Callbacks accountsCallbacks() {
         return new AccountsScreenBinder.Callbacks() {
-            @Override public void onToggleShowBalance() { showBalance = !showBalance; render(); }
+            @Override public boolean onToggleShowBalance() {
+                toggleShowBalanceInPlace();
+                return showBalance;
+            }
             @Override public void onOpenBalanceHistory() { navigate("Balance history"); }
             @Override public void onConnectSms() { connectSms(); }
-            @Override public void onToggleExpanded(String key) {
-                if (!expandedAccounts.add(key)) expandedAccounts.remove(key);
-                render();
+            @Override public boolean onToggleExpanded(String key) {
+                if (!expandedAccounts.add(key)) {
+                    expandedAccounts.remove(key);
+                    return false;
+                }
+                return true;
             }
             @Override public void onOpenMessage(Ledger.Message message) { showMessage(message); }
             @Override public void onOpenMessageWithAmount(Ledger.Message message, BigDecimal amount) { showMessage(message, amount); }
@@ -3426,7 +3452,15 @@ public final class MainActivity extends GateActivity {
             }
             @Override public void onSelectBalanceAccount(String label) {
                 selectedBalanceAccount = label;
-                render();
+                if ("Balance history".equals(page) && balanceHistoryUpdater != null) {
+                    balanceHistoryUpdater.accept(showBalance, selectedBalanceAccount);
+                }
+            }
+            @Override public void bindBalanceVisibilityUpdater(java.util.function.Consumer<Boolean> updater) {
+                accountsBalanceUpdater = updater;
+            }
+            @Override public void bindBalanceHistoryUpdater(java.util.function.BiConsumer<Boolean, String> updater) {
+                balanceHistoryUpdater = updater;
             }
         };
     }

@@ -9,9 +9,12 @@ import android.widget.TextView;
 import java.math.BigDecimal;
 import java.time.YearMonth;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 /**
  * Pure UI binder for Accounts and Balance History screens.
@@ -19,10 +22,10 @@ import java.util.Set;
  */
 final class AccountsScreenBinder {
     interface Callbacks {
-        void onToggleShowBalance();
+        boolean onToggleShowBalance();
         void onOpenBalanceHistory();
         void onConnectSms();
-        void onToggleExpanded(String key);
+        boolean onToggleExpanded(String key);
         void onOpenMessage(Ledger.Message message);
         void onOpenMessageWithAmount(Ledger.Message message, BigDecimal amount);
         void onOpenBillingCycle(CardAccounts.Id id);
@@ -30,6 +33,8 @@ final class AccountsScreenBinder {
         void onHideCard(CardAccounts.Id id);
         void onRestoreHiddenCard(CardAccounts.Id id);
         void onSelectBalanceAccount(String label);
+        void bindBalanceVisibilityUpdater(Consumer<Boolean> updater);
+        void bindBalanceHistoryUpdater(BiConsumer<Boolean, String> updater);
     }
 
     private AccountsScreenBinder() {}
@@ -148,8 +153,11 @@ final class AccountsScreenBinder {
         var quickRow = new LinearLayout(activity);
         quickRow.setOrientation(LinearLayout.HORIZONTAL);
         content.addView(quickRow);
+        final boolean[] showState = {showBalance};
+        var balanceUpdaters = new ArrayList<Consumer<Boolean>>();
         var toggleBtn = activity.control(quickRow, showBalance ? "Hide Balances" : "Show Balances", false, "chip", cb::onToggleShowBalance);
         toggleBtn.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        balanceUpdaters.add(show -> toggleBtn.setText(show ? "Hide Balances" : "Show Balances"));
         if (!prepared.bankCards().isEmpty() && prepared.detailsReady()) {
             var trendLp = new LinearLayout.LayoutParams(0, -2, 1);
             trendLp.setMarginStart(activity.dp(8));
@@ -172,32 +180,45 @@ final class AccountsScreenBinder {
             if (bank.estimatedMovements()) activity.text(account, "Estimated Balance", 13, mutedColor, true);
             var balText = activity.text(account, showBalance ? bank.estimateAmountText() : "₹ ••••••", 28, inkColor, true);
             balText.setFontFeatureSettings("tnum");
+            balanceUpdaters.add(show -> balText.setText(show ? bank.estimateAmountText() : "₹ ••••••"));
             activity.text(account, bank.timestampText(), 13, mutedColor, false);
-            if (showBalance && bank.hasDelta()) {
+            if (bank.hasDelta()) {
                 var chgView = activity.text(account, bank.deltaText(),
                     13, bank.deltaNegative() ? theme.expense() : theme.income(), true);
                 chgView.setFontFeatureSettings("tnum");
+                chgView.setVisibility(showBalance ? View.VISIBLE : View.GONE);
+                balanceUpdaters.add(show -> chgView.setVisibility(show ? View.VISIBLE : View.GONE));
             }
-            if (showBalance && prepared.detailsReady()) {
-                activity.button(account, expandedAccounts.contains(bank.title()) ? "Hide History" : "Balance & Transaction History",
-                    () -> cb.onToggleExpanded(bank.title()));
-            }
-            if (showBalance && prepared.detailsReady() && expandedAccounts.contains(bank.title())) {
-                activity.drawBalanceChart(account, bank.chartPoints(), bank.chartFrom(), bank.chartUntil());
-                for (var pt : bank.pointRows()) {
-                    activity.financeRow(account, pt.dayText(), "Reported Balance", pt.amountText());
-                }
-                activity.text(account, "Recent Matched Transactions", 15, inkColor, true);
-                if (bank.recentTransactions().isEmpty()) {
-                    activity.text(account, "No Transactions Matched to This Account", 13, mutedColor, false);
-                } else {
-                    for (var tx : bank.recentTransactions()) {
-                        var row = activity.financeRow(account, tx.title(), tx.subtitle(), tx.amountText());
-                        row.setOnClickListener(view -> cb.onOpenMessage(tx.message()));
+            if (prepared.detailsReady()) {
+                var histBtn = activity.button(account,
+                    expandedAccounts.contains(bank.title()) ? "Hide History" : "Balance & Transaction History", () -> {});
+                var historyBox = new LinearLayout(activity);
+                historyBox.setOrientation(LinearLayout.VERTICAL);
+                account.addView(historyBox);
+                Runnable syncHistory = () -> {
+                    if (!showState[0]) {
+                        histBtn.setVisibility(View.GONE);
+                        historyBox.setVisibility(View.GONE);
+                        return;
                     }
-                }
-            } else if (showBalance && !prepared.detailsReady()) {
-                activity.text(account, "History & Transactions Available After Archive Sync", 12, mutedColor, false);
+                    histBtn.setVisibility(View.VISIBLE);
+                    boolean open = expandedAccounts.contains(bank.title());
+                    histBtn.setText(open ? "Hide History" : "Balance & Transaction History");
+                    if (open && historyBox.getChildCount() == 0) {
+                        populateBankHistory(activity, historyBox, inkColor, mutedColor, bank, cb);
+                    }
+                    historyBox.setVisibility(open ? View.VISIBLE : View.GONE);
+                };
+                histBtn.setOnClickListener(view -> {
+                    cb.onToggleExpanded(bank.title());
+                    syncHistory.run();
+                });
+                balanceUpdaters.add(show -> syncHistory.run());
+                syncHistory.run();
+            } else {
+                var pendingNote = activity.text(account, "History & Transactions Available After Archive Sync", 12, mutedColor, false);
+                pendingNote.setVisibility(showBalance ? View.VISIBLE : View.GONE);
+                balanceUpdaters.add(show -> pendingNote.setVisibility(show ? View.VISIBLE : View.GONE));
             }
         }
 
@@ -205,7 +226,7 @@ final class AccountsScreenBinder {
             activity.text(content, "Credit Card Center", 19, inkColor, true);
             for (var cardItem : prepared.visibleCards()) {
                 bindCreditCard(activity, content, theme, inkColor, mutedColor, surfaceColor, pineColor,
-                    showBalance, prepared.detailsReady(), expandedAccounts, cardItem, zone, cb);
+                    showState, balanceUpdaters, prepared.detailsReady(), expandedAccounts, cardItem, zone, cb);
             }
             var hidden = prepared.hiddenCards();
             if (!hidden.isEmpty()) {
@@ -218,6 +239,33 @@ final class AccountsScreenBinder {
                 });
             }
         }
+        cb.bindBalanceVisibilityUpdater(nextShow -> {
+            showState[0] = nextShow;
+            for (var u : balanceUpdaters) u.accept(nextShow);
+        });
+    }
+
+    private static void populateBankHistory(
+            MainActivity activity,
+            LinearLayout historyBox,
+            int inkColor,
+            int mutedColor,
+            AccountsModel.BankCard bank,
+            Callbacks cb
+    ) {
+        activity.drawBalanceChart(historyBox, bank.chartPoints(), bank.chartFrom(), bank.chartUntil());
+        for (var pt : bank.pointRows()) {
+            activity.financeRow(historyBox, pt.dayText(), "Reported Balance", pt.amountText());
+        }
+        activity.text(historyBox, "Recent Matched Transactions", 15, inkColor, true);
+        if (bank.recentTransactions().isEmpty()) {
+            activity.text(historyBox, "No Transactions Matched to This Account", 13, mutedColor, false);
+        } else {
+            for (var tx : bank.recentTransactions()) {
+                var row = activity.financeRow(historyBox, tx.title(), tx.subtitle(), tx.amountText());
+                row.setOnClickListener(view -> cb.onOpenMessage(tx.message()));
+            }
+        }
     }
 
     private static void bindCreditCard(
@@ -228,7 +276,8 @@ final class AccountsScreenBinder {
             int mutedColor,
             int surfaceColor,
             int pineColor,
-            boolean showBalance,
+            boolean[] showState,
+            List<Consumer<Boolean>> balanceUpdaters,
             boolean detailsReady,
             Set<String> expandedAccounts,
             AccountsModel.CardItem item,
@@ -246,8 +295,9 @@ final class AccountsScreenBinder {
         activity.text(head, item.title(), 16, inkColor, true).setPadding(activity.dp(10), 0, 0, 0);
         activity.text(account, item.typeSubtitle(), 13, mutedColor, false);
         activity.text(account, item.detectedPeriodText(), 13, mutedColor, true);
-        var cardSpendView = activity.text(account, showBalance ? item.detectedSpendText() : "₹ ••••••", 24, theme.expense(), true);
+        var cardSpendView = activity.text(account, showState[0] ? item.detectedSpendText() : "₹ ••••••", 24, theme.expense(), true);
         cardSpendView.setFontFeatureSettings("tnum");
+        balanceUpdaters.add(show -> cardSpendView.setText(show ? item.detectedSpendText() : "₹ ••••••"));
         if (item.hasAllowance()) {
             activity.financeRow(account, "Daily Cycle Allowance", item.allowanceValueText(), item.allowanceDetailText());
         }
@@ -260,62 +310,116 @@ final class AccountsScreenBinder {
             .setNegativeButton(R.string.ui_button_cancel_19766e, null)
             .setPositiveButton(R.string.ui_button_hide_ac20a5, (dialog, which) -> cb.onHideCard(id))
             .show());
-        if (!showBalance) return;
 
+        var detailsBox = new LinearLayout(activity);
+        detailsBox.setOrientation(LinearLayout.VERTICAL);
+        account.addView(detailsBox);
+        Runnable syncDetails = () -> {
+            if (!showState[0]) {
+                detailsBox.setVisibility(View.GONE);
+                return;
+            }
+            if (detailsBox.getChildCount() == 0) {
+                populateCreditCardDetails(activity, detailsBox, theme, mutedColor, detailsReady, expandedAccounts, item, zone, cb);
+            }
+            detailsBox.setVisibility(View.VISIBLE);
+        };
+        balanceUpdaters.add(show -> syncDetails.run());
+        syncDetails.run();
+    }
+
+    private static void populateCreditCardDetails(
+            MainActivity activity,
+            LinearLayout detailsBox,
+            ThemeTokens theme,
+            int mutedColor,
+            boolean detailsReady,
+            Set<String> expandedAccounts,
+            AccountsModel.CardItem item,
+            ZoneId zone,
+            Callbacks cb
+    ) {
+        var id = item.id();
         if (item.noReportedBalances()) {
-            activity.text(account, "No card balance reported in SMS", 13, mutedColor, false);
+            activity.text(detailsBox, "No card balance reported in SMS", 13, mutedColor, false);
         }
-        bindCardBalance(activity, account, "Outstanding · reported", item.outstanding(), zone, cb);
+        bindCardBalance(activity, detailsBox, "Outstanding · reported", item.outstanding(), zone, cb);
         if (item.statement() != null) {
-            bindCardBalance(activity, account, item.statementLabel(), item.statement(), zone, cb);
-            activity.financeRow(account, "Paid Since Statement", "Detected card repayments", item.paidSinceText());
-            activity.financeRow(account, "Estimated Bill Remaining", "After detected repayments", item.estRemainingText());
+            bindCardBalance(activity, detailsBox, item.statementLabel(), item.statement(), zone, cb);
+            activity.financeRow(detailsBox, "Paid Since Statement", "Detected card repayments", item.paidSinceText());
+            activity.financeRow(detailsBox, "Estimated Bill Remaining", "After detected repayments", item.estRemainingText());
             if (item.configuredDue()) {
-                activity.text(account, item.billDueText(), 13, mutedColor, false);
+                activity.text(detailsBox, item.billDueText(), 13, mutedColor, false);
             }
         }
         if (item.hasEstCredit()) {
-            activity.financeRow(account, "Estimated available credit", item.estCreditDetail(), item.estCreditAmountText());
-            activity.text(account, item.estCreditFromSnapshot()
+            activity.financeRow(detailsBox, "Estimated available credit", item.estCreditDetail(), item.estCreditAmountText());
+            activity.text(detailsBox, item.estCreditFromSnapshot()
                 ? "Based on the latest bank credit snapshot and subsequent SMS activity."
                 : "Based on the statement and subsequent SMS purchases, repayments and posted refunds.", 13, mutedColor, false);
-            activity.text(account, "SMS coverage may be incomplete.", 13, mutedColor, false);
+            activity.text(detailsBox, "SMS coverage may be incomplete.", 13, mutedColor, false);
         }
-        bindCardBalance(activity, account, "Last Bank-Reported Credit", item.available(), zone, cb);
+        bindCardBalance(activity, detailsBox, "Last Bank-Reported Credit", item.available(), zone, cb);
         if (!detailsReady) return;
         if (!item.repaymentsPreview().isEmpty()) {
             String historyKey = "repayments:" + id;
-            activity.button(account, expandedAccounts.contains(historyKey) ? "Hide Repayment History" : "Repayment History",
-                () -> cb.onToggleExpanded(historyKey));
-            if (expandedAccounts.contains(historyKey)) {
-                for (var payment : item.repaymentsPreview()) {
-                    var row = activity.financeRow(account, payment.title(), payment.whenText(), payment.amountText());
-                    row.setOnClickListener(v -> cb.onOpenMessage(payment.message()));
+            var repayBtn = activity.button(detailsBox,
+                expandedAccounts.contains(historyKey) ? "Hide Repayment History" : "Repayment History", () -> {});
+            var repayBox = new LinearLayout(activity);
+            repayBox.setOrientation(LinearLayout.VERTICAL);
+            detailsBox.addView(repayBox);
+            Runnable syncRepay = () -> {
+                boolean open = expandedAccounts.contains(historyKey);
+                repayBtn.setText(open ? "Hide Repayment History" : "Repayment History");
+                if (open && repayBox.getChildCount() == 0) {
+                    for (var payment : item.repaymentsPreview()) {
+                        var row = activity.financeRow(repayBox, payment.title(), payment.whenText(), payment.amountText());
+                        row.setOnClickListener(v -> cb.onOpenMessage(payment.message()));
+                    }
                 }
-            }
+                repayBox.setVisibility(open ? View.VISIBLE : View.GONE);
+            };
+            repayBtn.setOnClickListener(view -> {
+                cb.onToggleExpanded(historyKey);
+                syncRepay.run();
+            });
+            syncRepay.run();
         }
         if (item.recentCharges().isEmpty() && item.statement() == null && item.allPayments().isEmpty()) return;
         String key = "card:" + item.title();
-        activity.button(account, expandedAccounts.contains(key) ? "Hide Card Activity" : "Card Activity",
-            () -> cb.onToggleExpanded(key));
-        if (expandedAccounts.contains(key)) {
-            if (item.hasOpening()) {
-                activity.financeRow(account, "Opening Balance", "Previous usage after statement", item.openingAmountText());
+        var actBtn = activity.button(detailsBox,
+            expandedAccounts.contains(key) ? "Hide Card Activity" : "Card Activity", () -> {});
+        var actBox = new LinearLayout(activity);
+        actBox.setOrientation(LinearLayout.VERTICAL);
+        detailsBox.addView(actBox);
+        Runnable syncAct = () -> {
+            boolean open = expandedAccounts.contains(key);
+            actBtn.setText(open ? "Hide Card Activity" : "Card Activity");
+            if (open && actBox.getChildCount() == 0) {
+                if (item.hasOpening()) {
+                    activity.financeRow(actBox, "Opening Balance", "Previous usage after statement", item.openingAmountText());
+                }
+                for (var payment : item.allPayments()) {
+                    var row = activity.financeRow(actBox, payment.title(), payment.whenText(), payment.amountText());
+                    ((TextView) row.getChildAt(1)).setTextColor(theme.income());
+                    row.setOnClickListener(view -> cb.onOpenMessageWithAmount(payment.message(), payment.message().transaction().amount));
+                }
+                for (var charge : item.recentCharges()) {
+                    var message = charge.message();
+                    var row = activity.financeRow(actBox, charge.title(), charge.whenText(), charge.amountText());
+                    ((TextView) row.getChildAt(1)).setTextColor(theme.expense());
+                    row.setOnClickListener(view -> cb.onOpenMessageWithAmount(message, message.transaction().amount));
+                }
+                var closingRow = activity.financeRow(actBox, "Closing Balance", "Opening − repayments + new spending", item.closingText());
+                ((TextView) closingRow.getChildAt(1)).setTextColor(item.closingPositive() ? theme.expense() : theme.income());
             }
-            for (var payment : item.allPayments()) {
-                var row = activity.financeRow(account, payment.title(), payment.whenText(), payment.amountText());
-                ((TextView) row.getChildAt(1)).setTextColor(theme.income());
-                row.setOnClickListener(view -> cb.onOpenMessageWithAmount(payment.message(), payment.message().transaction().amount));
-            }
-            for (var charge : item.recentCharges()) {
-                var message = charge.message();
-                var row = activity.financeRow(account, charge.title(), charge.whenText(), charge.amountText());
-                ((TextView) row.getChildAt(1)).setTextColor(theme.expense());
-                row.setOnClickListener(view -> cb.onOpenMessageWithAmount(message, message.transaction().amount));
-            }
-            var closingRow = activity.financeRow(account, "Closing Balance", "Opening − repayments + new spending", item.closingText());
-            ((TextView) closingRow.getChildAt(1)).setTextColor(item.closingPositive() ? theme.expense() : theme.income());
-        }
+            actBox.setVisibility(open ? View.VISIBLE : View.GONE);
+        };
+        actBtn.setOnClickListener(view -> {
+            cb.onToggleExpanded(key);
+            syncAct.run();
+        });
+        syncAct.run();
     }
 
     private static void bindCardBalance(
@@ -344,6 +448,24 @@ final class AccountsScreenBinder {
             Callbacks cb
     ) {
         var panel = activity.card(content, surfaceColor);
+        bindBalanceHistoryPanel(activity, panel, theme, inkColor, mutedColor, showBalance, selectedBalanceAccount, prepared, cb);
+        cb.bindBalanceHistoryUpdater((nextShow, nextSelected) -> {
+            panel.removeAllViews();
+            bindBalanceHistoryPanel(activity, panel, theme, inkColor, mutedColor, nextShow, nextSelected, prepared, cb);
+        });
+    }
+
+    private static void bindBalanceHistoryPanel(
+            MainActivity activity,
+            LinearLayout panel,
+            ThemeTokens theme,
+            int inkColor,
+            int mutedColor,
+            boolean showBalance,
+            String selectedBalanceAccount,
+            AccountsModel.BalanceHistoryPrepared prepared,
+            Callbacks cb
+    ) {
         activity.text(panel, "Daily Balance Trend", 20, inkColor, true);
         if (prepared == null) {
             activity.placeholderBlock(panel, 160, 14, 10);
