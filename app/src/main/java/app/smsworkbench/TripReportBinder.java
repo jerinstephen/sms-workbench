@@ -1,12 +1,12 @@
 package app.smsworkbench;
 
-import android.app.AlertDialog;
 import android.content.*;
 import android.net.Uri;
 import android.widget.Button;
+import android.widget.LinearLayout;
 import java.util.function.*;
 
-/** Trip report export/copy actions; the activity keeps its lifecycle-owned task executor. */
+/** Trip report screen binder and export/copy actions; the activity keeps its lifecycle-owned task executor. */
 final class TripReportBinder {
     interface PdfWork { void generate(Trip trip, Trip.Summary summary, Supplier<DailyLedger> catalog, Consumer<Uri> ready); }
     private final TripActivity host;
@@ -15,6 +15,39 @@ final class TripReportBinder {
     private final Consumer<Button> copiedIcon;
     TripReportBinder(TripActivity host, PdfWork pdf, Consumer<String> toast, Consumer<Button> copiedIcon) {
         this.host = host; this.pdf = pdf; this.toast = toast; this.copiedIcon = copiedIcon;
+    }
+
+    static void bindScreen(TripActivity host, LinearLayout page, Trip trip, Trip.Summary summary, DailyLedger catalog) {
+        var hero = host.card(page);
+        host.text(hero, trip.name(), 20, host.ink, true);
+        host.text(hero, trip.dateRange() + " · " + trip.travelers().size() + " travelers", 12, host.muted, false);
+        host.text(hero, Trip.money(summary.total()), 30, host.ink, true);
+        host.text(hero, "Total · Your share " + Trip.money(summary.balances().get(Trip.YOU).share()), 13, host.muted, false);
+
+        var table = host.card(page);
+        host.text(table, "Name       Paid       Share       Balance", 12, host.muted, true);
+        for (var entry : summary.balances().entrySet()) {
+            host.text(table, entry.getKey(), 15, host.ink, true);
+            var balance = entry.getValue();
+            host.text(table, Trip.money(balance.paid()) + "  ·  " + Trip.money(balance.share()) + "  ·  " + Trip.money(balance.net()),
+                13, host.muted, false);
+        }
+        var unequal = summary.included().stream().filter(item -> trip.shares(item, trip.choice(item)).size() != trip.travelers().size()
+            || !trip.choice(item).custom().isEmpty()).collect(java.util.stream.Collectors.toList());
+        if (!unequal.isEmpty()) {
+            var warning = host.card(page);
+            host.text(warning, "Unequal splits", 15, 0xFFE6C866, true);
+            for (var item : unequal) {
+                host.text(warning, item.display() + " · shared by " + trip.shares(item, trip.choice(item)).size()
+                    + " of " + trip.travelers().size(), 13, host.muted, false);
+            }
+        }
+        host.text(page, "Generated from your SMS and manual entries", 12, host.muted, false);
+        host.button(page, "Share on WhatsApp", null, false, () -> {
+            var send = new Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, trip.report(summary, catalog)).setPackage("com.whatsapp");
+            try { host.startActivity(send); } catch (ActivityNotFoundException missing) { host.toast("WhatsApp is not installed."); }
+        });
     }
 
     void shareReport(Trip selected, Trip.Summary summary, Supplier<DailyLedger> catalog) {
