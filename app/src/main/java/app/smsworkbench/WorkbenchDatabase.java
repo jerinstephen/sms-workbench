@@ -18,13 +18,23 @@ import java.util.*;
         WorkbenchDatabase.PayeeRuleRow.class,
         WorkbenchDatabase.TransactionAllocationRow.class,
         WorkbenchDatabase.PauseItemRow.class,
-        WorkbenchDatabase.DailyPaceRow.class
+        WorkbenchDatabase.DailyPaceRow.class,
+        WorkbenchDatabase.ParsingRuleRow.class
     },
     views = {WorkbenchDatabase.SpendTransactionRow.class},
-    version = 10,
+    version = 11,
     exportSchema = true
 )
 public abstract class WorkbenchDatabase extends RoomDatabase {
+    @Entity(tableName = "user_parsing_rules")
+    public static class ParsingRuleRow {
+        @PrimaryKey @NonNull public String id="";
+        @NonNull public String sender="";
+        @NonNull public String template="";
+        @NonNull public String kind="";
+        @ColumnInfo(name="active_after") public long activeAfter;
+    }
+
     @Entity(tableName = "parts", primaryKeys = {"owner", "part"})
     public static class Part {
         @NonNull public String owner = "";
@@ -160,6 +170,9 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
 
     @Dao
     public interface Parts {
+        @Query("SELECT * FROM user_parsing_rules ORDER BY id") List<ParsingRuleRow> parsingRules();
+        @Insert(onConflict=OnConflictStrategy.REPLACE) void saveParsingRule(ParsingRuleRow row);
+        @Query("DELETE FROM user_parsing_rules") void clearParsingRules();
         @Query("SELECT owner, payload FROM parts WHERE owner GLOB 'sms:*' ORDER BY owner, part")
         android.database.Cursor smsChunks();
         @Insert void insert(Part value);
@@ -371,7 +384,7 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
     static synchronized WorkbenchDatabase open(Context context) {
         if (instance == null) instance = Room.databaseBuilder(context.getApplicationContext(),
             WorkbenchDatabase.class, "workbench.sqlite").addMigrations(
-                MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10
+                MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11
             ).build();
         return instance;
     }
@@ -379,6 +392,12 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
     static final Migration MIGRATION_8_9 = new Migration(8, 9) {
         @Override public void migrate(@NonNull SupportSQLiteDatabase db) {
             db.execSQL("CREATE TABLE IF NOT EXISTS `daily_pace` (`date` TEXT NOT NULL, `pace_paise` INTEGER NOT NULL, PRIMARY KEY(`date`))");
+        }
+    };
+
+    static final Migration MIGRATION_10_11 = new Migration(10,11) {
+        @Override public void migrate(@NonNull SupportSQLiteDatabase db) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS `user_parsing_rules` (`id` TEXT NOT NULL, `sender` TEXT NOT NULL, `template` TEXT NOT NULL, `kind` TEXT NOT NULL, `active_after` INTEGER NOT NULL, PRIMARY KEY(`id`))");
         }
     };
 

@@ -545,7 +545,7 @@ final class DeductionsScreenBinder {
         var scroll = new ScrollView(activity.dialogContext());
         scroll.addView(panel);
 
-        var dialog = new AlertDialog.Builder(activity.dialogContext())
+        var dialog = PrivacyDialog.builder(activity)
             .setTitle(editing == null ? "Add Commitment" : "Edit Commitment")
             .setView(scroll)
             .setNegativeButton("Cancel", null)
@@ -600,7 +600,7 @@ final class DeductionsScreenBinder {
         options.add("Record Partial Payment");
         options.add("Link Recent Payment SMS");
 
-        new AlertDialog.Builder(activity.dialogContext())
+        PrivacyDialog.builder(activity)
             .setTitle(rec.title())
             .setItems(options.toArray(new String[0]), (d, which) -> {
                 if (which == 0) {
@@ -628,7 +628,7 @@ final class DeductionsScreenBinder {
         var input = labeledField(activity, panel, "Additional Payment Amount (₹)", "",
             InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
 
-        var dialog = new AlertDialog.Builder(activity.dialogContext())
+        var dialog = PrivacyDialog.builder(activity)
             .setTitle("Record Partial Payment")
             .setMessage("Total Paid Will Reduce Remaining Reserve For " + rec.title() + ".")
             .setView(panel)
@@ -669,7 +669,7 @@ final class DeductionsScreenBinder {
                 + " · " + SHORT_DATE.format(Instant.ofEpochMilli(m.date).atZone(zone)))
             .toArray(String[]::new);
 
-        new AlertDialog.Builder(activity.dialogContext())
+        PrivacyDialog.builder(activity)
             .setTitle("Link Payment SMS")
             .setItems(labels, (d, idx) -> {
                 var picked = shown.get(idx);
@@ -694,7 +694,7 @@ final class DeductionsScreenBinder {
             currentPaise > 0L ? CategorySplit.rupees(currentPaise).stripTrailingZeros().toPlainString() : "",
             InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL | InputType.TYPE_NUMBER_FLAG_SIGNED);
 
-        var dialog = new AlertDialog.Builder(activity.dialogContext())
+        var dialog = PrivacyDialog.builder(activity)
             .setTitle("Set Manual Bank Balance")
             .setMessage("Use When Bank SMS Balances Are Missing or Out of Date.")
             .setView(panel)

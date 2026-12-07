@@ -39,6 +39,7 @@ final class WidgetPrivacy {
             .putBoolean(KEY_FIRST_RUN_TIP_DISMISSED, true)
             .apply();
         WidgetUpdater.updateAll(context);
+        if(hide)AppTasks.execute(()->FinanceAlerts.refreshPrivacy(context.getApplicationContext()));
     }
 
     static boolean shouldShowFirstRunTip(Context context) {

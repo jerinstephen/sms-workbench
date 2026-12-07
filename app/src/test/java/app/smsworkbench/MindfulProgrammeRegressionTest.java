@@ -1,0 +1,1 @@
+package app.smsworkbench;public final class MindfulProgrammeRegressionTest {@org.junit.Test public void goldens()throws Exception{MindfulProgrammeCheck.main(new String[0]);}}

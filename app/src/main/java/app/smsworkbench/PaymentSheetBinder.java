@@ -278,7 +278,7 @@ final class PaymentSheetBinder {
             locationCard.addView(salTitle);
             locationCard.setOnClickListener(v -> {
                 String[] choices = {"Mark As Salary Credit", "Not Salary Credit", "Use Automatic Detection"};
-                new AlertDialog.Builder(activity.dialogContext())
+                PrivacyDialog.builder(activity)
                     .setTitle("Salary Classification")
                     .setItems(choices, (d, idx) ->
                         cb.onSetSalaryOverride(idx == 0 ? Boolean.TRUE : idx == 1 ? Boolean.FALSE : null))
@@ -386,7 +386,7 @@ final class PaymentSheetBinder {
         var input = new EditText(activity.dialogContext());
         input.setSingleLine(true);
         input.setHint("Category Name");
-        var dialog = new AlertDialog.Builder(activity.dialogContext())
+        var dialog = PrivacyDialog.builder(activity)
             .setTitle("New Category")
             .setView(input)
             .setNegativeButton("Cancel", null)
@@ -428,7 +428,7 @@ final class PaymentSheetBinder {
         tagInput.setText(currentTag);
         box.addView(tagInput);
 
-        new AlertDialog.Builder(activity.dialogContext())
+        PrivacyDialog.builder(activity)
             .setTitle("Note & Trip Tag")
             .setView(box)
             .setNegativeButton("Cancel", null)

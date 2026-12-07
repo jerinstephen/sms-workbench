@@ -9,14 +9,14 @@ import org.junit.Rule;
 import org.junit.Test;
 import static org.junit.Assert.*;
 
-/** Builds historical schemas with the actual migration chain and validates against Room's v10 export. */
+/** Builds historical schemas with the actual migration chain and validates against Room's v11 export. */
 public final class StorageMigrationTest {
     private static final Migration[] MIGRATIONS = {
         WorkbenchDatabase.MIGRATION_1_2, WorkbenchDatabase.MIGRATION_2_3,
         WorkbenchDatabase.MIGRATION_3_4, WorkbenchDatabase.MIGRATION_4_5,
         WorkbenchDatabase.MIGRATION_5_6, WorkbenchDatabase.MIGRATION_6_7,
         WorkbenchDatabase.MIGRATION_7_8, WorkbenchDatabase.MIGRATION_8_9,
-        WorkbenchDatabase.MIGRATION_9_10
+        WorkbenchDatabase.MIGRATION_9_10, WorkbenchDatabase.MIGRATION_10_11
     };
     @Rule public final MigrationTestHelper helper = new MigrationTestHelper(
         InstrumentationRegistry.getInstrumentation(), WorkbenchDatabase.class.getCanonicalName(),
@@ -24,7 +24,7 @@ public final class StorageMigrationTest {
 
     @Test public void allHistoricalVersionsPreserveSyntheticData() throws Exception {
         var context = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        for (int start = 1; start < 10; start++) {
+        for (int start = 1; start < 11; start++) {
             final int version = start;
             String name = "migration-review-" + version;
             context.deleteDatabase(name);
@@ -51,7 +51,7 @@ public final class StorageMigrationTest {
             var initial = new FrameworkSQLiteOpenHelperFactory().create(configuration);
             initial.getWritableDatabase();
             initial.close();
-            var upgraded = helper.runMigrationsAndValidate(name, 10, true, MIGRATIONS);
+            var upgraded = helper.runMigrationsAndValidate(name, 11, true, MIGRATIONS);
             try (var rows = upgraded.query("SELECT payload FROM parts WHERE owner='sync/provider-id'")) {
                 assertTrue(rows.moveToFirst());
                 assertEquals(42, java.nio.ByteBuffer.wrap(rows.getBlob(0)).getLong());
@@ -65,6 +65,8 @@ public final class StorageMigrationTest {
                 assertEquals(12345, rows.getLong(0));
                 assertEquals("SMS", rows.getString(1));
             }
+            upgraded.execSQL("INSERT INTO user_parsing_rules VALUES ('rule1','HDFCBK','literal {amount}','EXPENSE',1234)");
+            try(var rules=upgraded.query("SELECT active_after FROM user_parsing_rules WHERE id='rule1'")){assertTrue(rules.moveToFirst());assertEquals(1234,rules.getLong(0));}
             upgraded.close();
             context.deleteDatabase(name);
         }

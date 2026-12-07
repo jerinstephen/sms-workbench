@@ -48,6 +48,7 @@ final class SmartAlerts {
         var zone = ZoneId.systemDefault(); var today = LocalDate.now(zone);
         var messages = data.inbox().messages();
         if (prefs.enabled("Smart")) {
+            if("yes".equals(data.daily().get("autopay:alerts"))){var derived=new WorkbenchStore(c).derivedFinancialRows(messages,data.daily(),data.adjustments(),zone);for(var a:MindfulProgrammeModel.withMandates(MindfulProgrammeModel.prepare(derived,data.daily(),today,zone,System.currentTimeMillis()),messages,data.daily(),today).autopays()){long days=java.time.temporal.ChronoUnit.DAYS.between(today,a.next());if(days>=0&&days<=3&&!"cancelled".equals(a.status()))emit(c,"renewal:"+a.key()+":"+a.next(),"Smart","Upcoming Recurring Payment","Review "+a.merchant()+" before "+a.next(),"mindful",a.merchant());}}
             long balanceThreshold = prefs.lowBalancePaise();
             if (balanceThreshold > 0) {
                 var balances = BankBalances.history(messages, zone, data.daily());
@@ -149,6 +150,7 @@ final class SmartAlerts {
             String progress = "";
             if (streak > 0) progress += " · " + streak + "d no-spend streak";
             if (skipped > 0) progress += " · Skipped " + Trip.money(skipped);
+            progress += " · Review leaks, autopays and named goals in Insights";
             emit(c, "weekly:" + today, "Weekly", "Weekly recap · " + NotificationFactory.money(spend),
                 count + " expenses this week based on SMS detected" + progress, "", "");
         }
@@ -180,6 +182,7 @@ final class SmartAlerts {
         if (manager.getNotificationChannel(channel).getImportance()==NotificationManager.IMPORTANCE_NONE) return false;
         Intent open;
         if ("Trips".equals(type)) open = new Intent(c, TripActivity.class).putExtra("trip",target.replace("trip:",""));
+        else if ("mindful".equals(target)) open=MindfulProgrammeActivity.intent(c);
         else if ("home".equals(target)) open = new Intent(c, MainActivity.class).putExtra(MainActivity.TAB_EXTRA, "Home");
         else if (target.startsWith("pledge:")) open = new Intent(c, MainActivity.class).setAction(FinanceAlerts.OPEN_SPENDING).setData(android.net.Uri.parse("workbench://notice/pledge/" + android.net.Uri.encode(target.substring(7))));
         else if (!target.isEmpty()) open = new Intent(c, MainActivity.class).setAction(FinanceAlerts.OPEN_SPENDING).setData(android.net.Uri.parse("workbench://notice/details/" + target));

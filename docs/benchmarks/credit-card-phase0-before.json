@@ -1,0 +1,69 @@
+{
+  "source": "6fb0bc0",
+  "device": "WorkbenchCreditCard API 35 sdk_gphone64_x86_64",
+  "messages": 30000,
+  "variant": "sideloadDebug",
+  "instrumentation": "TabNavigationTest plus first-draw observation only",
+  "samples_ms": {
+    "Activity": {
+      "click returned": [
+        54,
+        53,
+        31,
+        48
+      ],
+      "first draw": [
+        79,
+        63,
+        36,
+        70
+      ]
+    },
+    "Plan": {
+      "click returned": [
+        25,
+        20,
+        12
+      ],
+      "first draw": [
+        32,
+        25,
+        22
+      ]
+    },
+    "Insights": {
+      "click returned": [
+        22,
+        19,
+        15,
+        14
+      ],
+      "first draw": [
+        28,
+        27,
+        21,
+        18
+      ]
+    },
+    "Today": {
+      "click returned": [
+        15,
+        22,
+        24
+      ],
+      "first draw": [
+        21,
+        27,
+        33
+      ]
+    }
+  },
+  "startup": {
+    "process_to_first_frame_ms": 605,
+    "first_frame_to_home_ms": 339,
+    "process_to_home_ms": 944,
+    "am_cold_ms": 977,
+    "repeat_ms": 201,
+    "peak_pss_mb": 178.7
+  }
+}

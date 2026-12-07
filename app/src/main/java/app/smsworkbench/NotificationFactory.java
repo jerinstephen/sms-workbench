@@ -28,7 +28,7 @@ final class NotificationFactory {
         var prefs = new NotificationPreferences(c);
         boolean compare = prefs.level() > 0 && prefs.feature("comparison",true);
         String weekly = prefs.feature("weekly_allowance", true) ? WeeklyAllowanceNotifications.line(c, sms) : "";
-        if (!prefs.feature("totals",true) && !compare) return new Awareness.Summary(weekly, "");
+        if (!prefs.feature("totals",true) && !compare && (WorkbenchStore.peekCached()==null || !"yes".equals(WorkbenchStore.peekCached().daily().get("terms:notification")))) return new Awareness.Summary(weekly, "");
         try {
             var saved = new WorkbenchStore(c).readHomeSummary();
             String comparison = "";
@@ -39,6 +39,9 @@ final class NotificationFactory {
                     PaydayPlan.amount(saved.daily().get("payday:income")));
             }
             var data = WorkbenchStore.peekCached();
+            if(data!=null&&sms.transaction()!=null&&sms.transaction().kind==FinanceSms.Kind.EXPENSE&&"yes".equals(data.daily().get("terms:notification"))&&!WidgetPrivacy.hideAmounts(c)){
+                String terms=PriceInTerms.of(sms.transaction().amount,PriceInTerms.config(data.daily(),saved==null?null:saved.plan().dayBudget())).line();if(!terms.isBlank())weekly=weekly.isBlank()?terms:weekly+"\n"+terms;
+            }
             String monthly = prefs.feature("totals", true) && data != null ? LiveDebitTotals.line(c, data, sms, zone) : "";
             return new Awareness.Summary(weekly.isEmpty() ? monthly : weekly + (monthly.isEmpty() ? "" : "\n" + monthly), comparison);
         } catch (Exception unavailable) {
@@ -88,7 +91,7 @@ final class NotificationFactory {
                 .setStyle(new Notification.BigTextStyle().bigText(detail));
             if (expense) b.addAction(new Notification.Action.Builder(null,"Change category",activity(c,sms,"category")).build());
             if (!ref.isEmpty()) b.addAction(new Notification.Action.Builder(null,"Copy ref",copy(c,"reference",ref,sms.fingerprint())).build());
-            return b.addAction(new Notification.Action.Builder(null,quickLabel,open).build()).build();
+            b.addAction(new Notification.Action.Builder(null,quickLabel,open).build());privacy(c,b,"Transaction alert",false);return b.build();
         }
         for(boolean big:new boolean[]{false,true}) {
             var v=new RemoteViews(c.getPackageName(), card?(big?R.layout.notif_card_expanded:R.layout.notif_card):(big?R.layout.notif_upi_expanded:R.layout.notif_upi));
@@ -128,6 +131,7 @@ final class NotificationFactory {
                 b.setCustomBigContentView(v);
             }else { b.setCustomContentView(v); b.setCustomHeadsUpContentView(v); }
         }
+        privacy(c,b,"Transaction alert",false);
         return b.build();
     }
     static void updateCategory(Context c,Ledger.Message message,String category) {
@@ -222,6 +226,9 @@ final class NotificationFactory {
         return builder;
     }
     static void privacy(Context c,Notification.Builder builder,String label,boolean otp) {
+        if (!otp && WidgetPrivacy.hideAmounts(c)) builder.setContentTitle(label).setContentText("Amounts are hidden")
+            .setSubText(null).setTicker(null).setStyle(null).setCustomContentView(null).setCustomBigContentView(null).setCustomHeadsUpContentView(null);
+        if(!otp&&WidgetPrivacy.hideAmounts(c)){for(String key:new String[]{Notification.EXTRA_BIG_TEXT,Notification.EXTRA_TEXT_LINES,Notification.EXTRA_SUMMARY_TEXT,Notification.EXTRA_SUB_TEXT})builder.getExtras().remove(key);}
         String mode=new NotificationPreferences(c).privacy();
         if (otp) mode="all";
         if (GateActivity.pinEnabled(c) && "show".equals(mode)) mode="amounts";

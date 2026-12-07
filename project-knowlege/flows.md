@@ -134,3 +134,9 @@ flowchart TD
     IDLE["Post-Home Idle (summaryReady)"] --> WARM["Warm Current-Month Insights, Accounts & Activity (THREAD_PRIORITY_BACKGROUND)"]
     RAW["Inbox / Message Detail Opened"] --> FULL["Paged SQLite Queries or Deferred Full Archive Load"]
 ```
+
+## Credit Card Programme Integration
+
+The card programme is merged with main's navigation foundation. MainActivity retains main's shell lifetime, tab scroll, stale-while-revalidate signatures, bounded Activity queries and background warm-up. Accounts opens CardProgrammeActivity; Insights and Settings open MindfulProgrammeActivity and SMS-enabled ParsingCoverageActivity. New models prepare off the UI thread and use PIN-cleared memory caches. Room v11 and SWB journal backups retain local teaching, card settings, named goals and waiting purchases. Existing spending, repayments and widget calculations remain unchanged.
+
+The earlier isolated-branch benchmark remains historical evidence, not a benchmark of this merge. See docs/credit-card-programme-verification.md for programme and integration checks.

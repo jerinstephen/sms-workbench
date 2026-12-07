@@ -1,0 +1,1 @@
+package app.smsworkbench;public final class ParsingCoverageRegressionTest {@org.junit.Test public void goldens()throws Exception{ParsingCoverageCheck.main(new String[0]);}}

@@ -46,3 +46,33 @@ Exact layout tokens derived from the Home, Loading, Settings, and Widget mockups
 - **Init Caps** (e.g., `"Save Changes"`, `"Edit Payday Plan"`, `"Safe To Spend"`, `"Add Credit-Card Widget"`) is required for all screen titles, card headings, buttons, pills, tabs, and short status labels.
 - **Sentence case** is kept for long helper descriptions and multi-word row subtitles.
 - Proper nouns (`UPI`, `OTP`, `SMS`, `HDFC`, `PIN`, `AMOLED`, `FASTag`, `EMI`), currency symbols (`₹`), and units (`8d`, `10d`) remain unchanged.
+
+## Navigation Shell
+
+Use one shell per active theme. Swap the header actions and page content while retaining each tab/month scroll position. Clear navigation memory when PIN engages. Theme changes apply to Today immediately.
+
+Prepared Plan and Activity use static placeholder blocks matching the eventual card/row footprints. Cached navigation retains content and headers only while the prepared model, theme, month, filter/selection state and Show Balances state match. No financial calculation runs as a binder fallback. Header and page caches clear on PIN engagement.
+
+Build detached tab content and headers at idle after their models are prepared. Preserve a fresh financial-index model when the full archive hydrates at the same revision; navigation should reuse the warmed view.
+
+
+## Credit Card Programme — Phase 1 (2026-12-07)
+Card Detail, Plan Payment, Part Paid and Check Before You Buy now use background prepared data. Responsive card widgets provide On Track, Due Soon, Locked and setup states. Total Outstanding is additive; existing bill, spend, balance and widget calculations are unchanged. Optional explicit posted fees, EMI counts and linked-refund follow-up are supported; inferred EMI interest schedules are omitted because SMS does not reliably disclose them. Payment reminders reserve zero additional funds and respect quiet hours. Card settings and pause items are backup safe. No new tables or migrations. Settings: marker (30%), APR (42%), cycle/limit/plan and explicit reminders. Native labels and 48dp controls use calm amber warnings. Global amount privacy covers screens, dialogs and notifications.
+The user deferred all outstanding Phase 0 gaps. Phase 1 has no comparable pre-change card navigation measurement because these routes are new; the integration test verifies prepared content and all widget sizes/themes. The earlier navigation benchmark remains the baseline; no new performance claim is made.
+
+
+## Phase 2 — Price In Goal Terms (2026-12-07)
+Added optional hours of work, goal share/days and allowance share to card purchase checks, the pause sheet and waiting items. Work hours require a one-time income/hours confirmation (160 default); unreliable/missing denominators are hidden. Settings and optional debit notification line (off by default) live under Mindful Spending and are saved in the backup journal. No new tables, dependencies or changes to monetary calculations. New screen has no before-navigation comparator; worker loading and constant-time binding are retained. Named goals are supplied by Phase 3. Five-issuer shared fixture goldens cover optional/disabled perspectives.
+
+
+## Phase 3 — Leaks, Autopays And Goals (2026-12-07)
+Insights/Analytics and Weekly Recap open spending tools. Small purchases under a configurable 150 INR threshold require five purchases at a normalized merchant; current month is explicitly compared with the full previous month. Only canonical resolved SPEND rows count. Recurring candidates need three posted payments and two consistent weekly/monthly/quarterly/yearly gaps; show next expected date, annual estimate and price change. Sparse mandate notices without a reliable cadence are deliberately not projected. Still Using, Plan To Cancel and Not A Subscription are persisted. Cancellation reminders reserve zero additional funds; optional pre-renewal smart alerts use existing quiet hours and daily cap. Named goals in MindfulGoalStore link skipped waiting items, manual skips and one explicitly confirmed avoided renewal. Stable source keys prevent duplicate contributions; undoing a waiting skip removes its goal contribution. Savings progress never changes bank balances. All data uses existing journal/backup support; no new tables or migrations. Prepared cache includes day/month/revision/zone and waiting-item state, cleared on lock. No pre-existing route comparator or new navigation performance claim.
+
+Explicit e-mandate/autopay notices with one unambiguous due date and an explicit cadence are also included. Mandates without cadence are left unprojected.
+
+
+## Phase 4 — Local Parsing Coverage And Teaching (2026-12-07)
+Settings and Insights show Understood N% Of Your Bank SMS with a masked-template drill-down. Denominator is financial-looking bank SMS, excluding OTPs/promotions; phone and saved sources are deduplicated, and archive-only scope is explicit without phone permission. One currency amount plus an explicit direction choice creates a literal local rule for future messages only, preserving historical totals and all built-in parses/user categories. Ambiguous multi-amount messages cannot be taught with one tap. Unknown merchants/reference formats can require separate literal rules; no broad inferred regex is generated. No background export or upload: only explicit Save Masked Template Text File through the system picker. Export allows common financial vocabulary only and strips identifiers/names/amounts. Entire feature is hidden and guarded on playManual.
+New Room table user_parsing_rules, non-destructive migration 10 to 11, exported schema 11, actual-SQL Python preservation test and every-historical-version Room migration test. Rule journal data is included in existing SWB2 backups and mirrored into Room within store transactions; old backups restore with no rules. Parser version is 6; rule data participates in index rules-version invalidation, preserving user overrides. New screen is background prepared/cache keyed by revision/month/zone/day and provider progress. There is no prior equivalent screen measurement; integration timing is recorded separately rather than claiming a navigation improvement.
+
+Final programme verification is documented in `docs/credit-card-programme-verification.md`. Final review added bounded widget-layout assertions, accessible widget action contrast, account-matched payment obligation lists and PIN dismissal for private financial dialogs. Existing financial calculation values remain unchanged.

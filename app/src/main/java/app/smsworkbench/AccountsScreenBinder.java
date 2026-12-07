@@ -26,6 +26,7 @@ final class AccountsScreenBinder {
         void onOpenMessage(Ledger.Message message);
         void onOpenMessageWithAmount(Ledger.Message message, BigDecimal amount);
         void onOpenBillingCycle(CardAccounts.Id id);
+        void onOpenCardDetail(CardAccounts.Id id);
         void onHideCard(CardAccounts.Id id);
         void onRestoreHiddenCard(CardAccounts.Id id);
         void onSelectBalanceAccount(String label);
@@ -152,7 +153,7 @@ final class AccountsScreenBinder {
             if (!hidden.isEmpty()) {
                 activity.button(content, "Restore Hidden Cards (" + hidden.size() + ")", () -> {
                     String[] names = hidden.stream().map(AccountsModel.HiddenCard::label).toArray(String[]::new);
-                    new AlertDialog.Builder(activity.dialogContext())
+                    PrivacyDialog.builder(activity)
                         .setTitle(R.string.ui_title_choose_a_card_to_restore_dcee1a)
                         .setItems(names, (d, i) -> cb.onRestoreHiddenCard(hidden.get(i).id()))
                         .show();
@@ -192,8 +193,9 @@ final class AccountsScreenBinder {
             activity.financeRow(account, "Daily Cycle Allowance", item.allowanceValueText(), item.allowanceDetailText());
         }
         var id = item.id();
+        activity.button(account, "Card Detail", () -> cb.onOpenCardDetail(id));
         activity.button(account, "Billing Cycle", () -> cb.onOpenBillingCycle(id));
-        activity.button(account, "Hide Card", () -> new AlertDialog.Builder(activity.dialogContext())
+        activity.button(account, "Hide Card", () -> PrivacyDialog.builder(activity)
             .setTitle(R.string.ui_title_hide_card_from_accounts_c15cc9)
             .setMessage(R.string.ui_text_payment_history_stays_available_you_can__b164fb)
             .setNegativeButton(R.string.ui_button_cancel_19766e, null)
@@ -308,7 +310,7 @@ final class AccountsScreenBinder {
         final int idx = selectedIdx;
         if (labels.length > 1) {
             activity.button(panel, labels[idx] + "  ▾", () ->
-                new AlertDialog.Builder(activity.dialogContext())
+                PrivacyDialog.builder(activity)
                     .setTitle(R.string.ui_title_choose_bank_account_8073f0)
                     .setSingleChoiceItems(labels, idx, (dialog, which) -> {
                         dialog.dismiss();

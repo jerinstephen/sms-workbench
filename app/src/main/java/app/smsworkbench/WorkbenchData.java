@@ -61,7 +61,12 @@ record WorkbenchData(Archive.State inbox, List<Trip> trips, DailyLedger daily) {
 
     void validate() throws IOException {
         if (trips.size() > Trip.MAX_TRIPS) throw new IOException("Too many trips in backup.");
+        if ("1".equals(daily.get("aux:pause-version"))) for (String key : daily.keys()) if (key.startsWith("aux:pause:")) {
+            var item = PauseItemBackup.decode(daily.get(key));
+            if (!key.substring("aux:pause:".length()).equals(item.id())) throw new IOException("Invalid pause item identity.");
+        }
         try {
+            TeachingRules.from(daily);
             adjustments();
         } catch (IllegalArgumentException | ArithmeticException invalid) {
             throw new IOException(invalid.getMessage(), invalid);

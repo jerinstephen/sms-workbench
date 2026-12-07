@@ -138,6 +138,9 @@ final class FinanceSms {
         return transaction(kind, amount);
     }
 
+    static Transaction parseUnrecognized(int type,String sender,String body,long date){return TeachingRules.parse(type,sender,body,date);}
+    static Transaction parse(int type,String sender,String body,long date){var builtIn=parse(type,body);return builtIn!=null?builtIn:TeachingRules.parse(type,sender,body,date);}
+
     private static Transaction transaction(Kind kind, String text) {
         BigDecimal amount = new BigDecimal(text.replace(",", ""));
         return amount.signum() > 0 ? new Transaction(kind, amount) : null;

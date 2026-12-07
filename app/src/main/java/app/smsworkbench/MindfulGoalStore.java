@@ -4,6 +4,8 @@ import android.content.Context;
 import java.time.LocalDate;
 
 final class MindfulGoalStore {
+    static java.util.List<NamedGoals.Goal> namedGoals(DailyLedger journal, java.util.Map<String,Long> skipped) { return NamedGoals.prepare(journal,skipped); }
+
     private static final String PREFS = "mindful_goals";
 
     static MindfulGoals.Challenge activeChallenge(Context context) {

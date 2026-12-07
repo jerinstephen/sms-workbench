@@ -30,7 +30,7 @@ final class FinancePanel {
     FinancePanel(MainActivity host, String title) {
         this.host = host;
         theme = host.themeTokens();
-        dialog = new Dialog(host, ThemeAttrs.themeResId(host));
+        dialog = host.privateDialog();
         dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         root = column();
         root.setBackgroundColor(theme.background());

@@ -974,6 +974,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
 
     FinanceState readFinanceState() throws Exception {
         synchronized (LOCK) {
+            TeachingRuleStore.load(db);
             if (cachedFinanceState != null && cachedFinanceRevision == revision()
                     && !parsedIndexNeedsRebuild(cachedFinanceState.data().daily(), cachedFinanceState.data().adjustments(), cachedFinanceState.messageCount()))
                 return cachedFinanceState;
@@ -1096,6 +1097,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
     }
 
     private WorkbenchData readLocked() throws Exception {
+        TeachingRuleStore.load(db);
         if (cached != null) return cached;
         if (!db.parts().exists("order")) {
             var legacy = readLegacy();
@@ -1330,6 +1332,11 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         }
     }
 
+    WorkbenchData teachFuture(Ledger.Message sample,FinanceSms.Kind kind) throws Exception {return teachFuture(sample,kind,0);}
+    WorkbenchData teachFuture(Ledger.Message sample,FinanceSms.Kind kind,long observedAfter) throws Exception {
+        synchronized(LOCK){var previous=readLocked();long after=Math.max(System.currentTimeMillis(),observedAfter);for(var m:previous.inbox().messages())after=Math.max(after,m.date);var rule=TeachingRules.create(sample,kind,after);if(TeachingRules.from(previous.daily()).size()>=200)throw new IllegalArgumentException("Rule limit");return write(previous,new WorkbenchData(previous.inbox(),previous.trips(),previous.daily().with("teach-rule:"+rule.id(),TeachingRules.encode(rule))));}
+    }
+
     WorkbenchData putDaily(java.util.function.UnaryOperator<DailyLedger> update) throws Exception {
         synchronized (LOCK) {
             var previous = readLocked();
@@ -1345,11 +1352,13 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
             var priorFinance = cachedFinanceRevision == revision() ? cachedFinanceState : null;
             db.runInTransaction(() -> {
                 db.put("daily", next.encode());
+                TeachingRuleStore.persist(db,next);
                 db.put("summary/dirty", new byte[]{1});
                 db.put("summary/all", new byte[]{1});
                 syncPayeeRulesToRoomLocked(next, loadPayeeRulesLocked());
                 return next;
             });
+            TeachingRules.install(TeachingRules.from(next));
             if (cached != null) {
                 cached = new WorkbenchData(cached.inbox(), cached.trips(), next);
                 var adjusted = cached.adjustments();
@@ -1368,14 +1377,46 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         }
     }
 
+    WorkbenchData readForBackup() throws Exception {
+        var paused = WaitListStore.read(context); // Complete legacy migration before snapshotting the backup.
+        synchronized (LOCK) {
+            var data = readLocked();
+            var journal = data.daily().with("aux:pause-version", "1");
+            for (String key : journal.keys()) if (key.startsWith("aux:pause:")) journal = journal.with(key, "");
+            journal = journal.with("aux:pause-baseline", Long.toString(context.getSharedPreferences("wait_list", Context.MODE_PRIVATE).getLong("legacy_skipped_baseline",0)));
+            for (var row : paused) journal = journal.with("aux:pause:" + row.id(),
+                PauseItemBackup.encode(new PauseItemBackup.Item(row.id(), row.name(), row.amountPaise(), row.createdAt(), row.remindAt(), row.status())));
+            return new WorkbenchData(data.inbox(), data.trips(), journal);
+        }
+    }
+
     WorkbenchData restore(WorkbenchData imported) throws Exception {
         synchronized (LOCK) {
+            imported.validate();
             var previous = readLocked();
             if (BuildConfig.FINANCE_ONLY) {
                 var bank = BankSmsScope.filter(imported.inbox());
                 imported = new WorkbenchData(bank, imported.trips(), imported.daily().withMessageDetailsFor(bank.messages()));
             }
-            return write(previous, previous.merge(imported));
+            var result = write(previous, previous.merge(imported));
+            CardJournal.syncPreferences(context, result.daily());
+            if ("1".equals(imported.daily().get("aux:pause-version"))) {
+                var restoredPause = new ArrayList<WorkbenchDatabase.PauseItemRow>();
+                for (String key : imported.daily().keys()) if (key.startsWith("aux:pause:")) {
+                    var item = PauseItemBackup.decode(imported.daily().get(key));
+                    var row = new WorkbenchDatabase.PauseItemRow();
+                    row.id=item.id(); row.name=item.name(); row.amountPaise=item.amount(); row.createdAt=item.created(); row.remindAt=item.remind(); row.status=item.status();
+                    restoredPause.add(row);
+                }
+                var presentPause = new HashSet<String>();
+                for (var row : db.spending().allPauseItems()) presentPause.add(row.id);
+                db.runInTransaction(() -> { for (var row : restoredPause) if (!presentPause.contains(row.id)) db.spending().upsertPauseItem(row); });
+                var waitPrefs = context.getSharedPreferences("wait_list", Context.MODE_PRIVATE);
+                long baseline = Math.max(waitPrefs.getLong("legacy_skipped_baseline",0), imported.daily().number(imported.daily().get("aux:pause-baseline")));
+                waitPrefs.edit().putBoolean("room_migrated",true).putLong("legacy_skipped_baseline",baseline).commit();
+                WaitListStore.skippedTotalPaiseSync(context);
+            }
+            return result;
         }
     }
 
@@ -1678,6 +1719,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         final DirtyDelta[] writtenDelta = {DirtyDelta.NONE};
         db.runInTransaction(() -> {
             if (providerId != null) checkSyncInterrupted();
+            TeachingRuleStore.persist(db,next.daily());
             writtenDelta[0] = writeSections(previous, next, progress);
             // Roll back archive and checkpoint together on cancellation during persistence.
             if (providerId != null) checkSyncInterrupted();
@@ -1686,6 +1728,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
             if (providerId != null) saveProviderId(providerId);
             return next;
         });
+        TeachingRules.install(TeachingRules.from(next.daily()));
         if (previous != null && previous.daily() != next.daily() && previous.inbox() == next.inbox()) {
             rebuildParsedIndex(next.inbox().messages(), next.daily(), next.adjustments(), java.time.ZoneId.systemDefault());
         }

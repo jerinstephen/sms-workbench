@@ -5,6 +5,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application android:name="app.smsworkbench.WorkbenchApplication" android:label="@string/app_name" android:icon="@drawable/workbench_icon" android:theme="@style/WorkbenchTheme"
         android:allowBackup="false" android:usesCleartextTraffic="false">
+        <activity android:name="app.smsworkbench.CardProgrammeActivity" android:exported="false" />
         <provider android:name="app.smsworkbench.TripReportFiles" android:authorities="${applicationId}.tripreports"
             android:exported="false" android:grantUriPermissions="true" />
         <service android:name="app.smsworkbench.ScheduledBackups" android:exported="false"
@@ -199,5 +200,7 @@
         <service android:name="app.smsworkbench.SmartAlertJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false" />
         <receiver android:name="app.smsworkbench.MoneyCopyReceiver" android:exported="false"/>
         <receiver android:name="app.smsworkbench.AlertActionReceiver" android:exported="false"/>
+        <activity android:name=".MindfulProgrammeActivity" android:exported="false" />
+        <activity android:name=".ParsingCoverageActivity" android:exported="false" />
     </application>
 </manifest>

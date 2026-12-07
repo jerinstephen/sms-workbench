@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/payday_card_surface" android:orientation="vertical" android:padding="10dp">
+ <TextView android:id="@+id/card_widget_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="12sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" />
+ <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+  <ImageView android:id="@+id/card_widget_bar" android:layout_width="match_parent" android:layout_height="match_parent" android:importantForAccessibility="no" />
+  <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center">
+   <TextView android:id="@+id/card_widget_value" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="23sp" android:textStyle="bold" android:gravity="center" android:maxLines="1" android:ellipsize="end" />
+   <TextView android:id="@+id/card_widget_subtitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="10sp" android:gravity="center" android:maxLines="1" android:ellipsize="end" />
+  </LinearLayout>
+ </FrameLayout>
+ <TextView android:id="@+id/card_widget_outstanding" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="10sp" android:gravity="center" android:maxLines="1" android:ellipsize="end" />
+ <TextView android:id="@+id/card_widget_bill" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="9sp" android:gravity="center" android:maxLines="1" android:ellipsize="end" />
+ <TextView android:id="@+id/card_widget_left" android:layout_width="match_parent" android:layout_height="wrap_content" android:visibility="gone" />
+ <TextView android:id="@+id/card_widget_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:visibility="gone" />
+ <TextView android:id="@+id/card_widget_plan" android:layout_width="match_parent" android:layout_height="48dp" android:visibility="gone" />
+ <ImageView android:id="@+id/card_widget_check" android:layout_width="48dp" android:layout_height="48dp" android:contentDescription="Check Before You Buy" android:visibility="gone" android:clickable="true" android:focusable="true" />
+</LinearLayout>

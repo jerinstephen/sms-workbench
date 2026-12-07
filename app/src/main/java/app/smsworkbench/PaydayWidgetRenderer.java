@@ -177,78 +177,7 @@ final class PaydayWidgetRenderer {
 
     static void publishCard(Context context, AppWidgetManager manager, int[] ids,
                             PaydayPlan.SplitOverview split, int privacy) {
-        if (ids.length == 0) return;
-        var card = split == null ? null : split.card();
-        var tap = activityIntent(context, CardPaydayWidget.OPEN, card == null ? null : card.cardId(), 31);
-        var checkTap = activityIntent(context, ACTION_CHECK_BEFORE_BUY, null, 32);
-        var setupTap = activityIntent(context, ACTION_SETUP_PAYDAY, null, 33);
-
-        boolean locked = privacy == R.string.widget_pin_hidden;
-        boolean hidden = privacy != 0 && !locked;
-        boolean needsSetup = !locked && !hidden && (card == null || !card.invitation().isEmpty()
-            || card.dayBudget() == null || card.dayBudget().signum() <= 0);
-
-        var tokens = WidgetTheme.tokens(context);
-        int track = WidgetTheme.trackColor(tokens);
-        int cardColor = tokens.secondary();
-        int amber = WidgetTheme.amberText(tokens);
-
-        String dueFooter = card != null && card.dueInDays() != null
-            ? "Bill due in " + card.dueInDays() + "d"
-            : "Cycle budget";
-        var ring2x2 = ringState(context, tokens, "Card left today", locked, hidden, needsSetup,
-            needsSetup ? setupTap : tap,
-            card == null ? null : card.left(),
-            card == null ? null : card.dayBudget(),
-            card == null ? BigDecimal.ZERO : card.overToday(),
-            card == null ? BigDecimal.ZERO : card.tomorrow(),
-            dueFooter,
-            cardColor, amber);
-
-        RemoteViews card4x2;
-        if (locked || hidden || needsSetup) {
-            card4x2 = ring2x2;
-        } else {
-            boolean over = card.overToday().signum() > 0;
-            var state = WidgetState.classify(false, false, false, false, over, false);
-            card4x2 = new RemoteViews(context.getPackageName(), R.layout.payday_widget_card);
-            WidgetTheme.applySurface(context, card4x2, tokens);
-            card4x2.setTextColor(R.id.payday_title, tokens.muted());
-            card4x2.setTextColor(R.id.payday_value, tokens.ink());
-            card4x2.setTextColor(R.id.payday_left_label, tokens.muted());
-            card4x2.setTextColor(R.id.payday_of_total, tokens.muted());
-            card4x2.setTextColor(R.id.payday_footer_left_1, tokens.muted());
-            card4x2.setTextColor(R.id.payday_footer_right_1, tokens.muted());
-            card4x2.setTextColor(R.id.payday_footer_left_2, tokens.muted());
-            card4x2.setTextColor(R.id.payday_footer_right_2, tokens.muted());
-            card4x2.setInt(R.id.payday_check, "setColorFilter", tokens.ink());
-            card4x2.setOnClickPendingIntent(R.id.widget_root, tap);
-            card4x2.setOnClickPendingIntent(R.id.payday_check, checkTap);
-            card4x2.setTextViewText(R.id.payday_title, card.cardLabel());
-            card4x2.setTextViewText(R.id.payday_badge,
-                state == WidgetState.Kind.OVER_TODAY || card.dueInDays() == null
-                    ? WidgetState.statusLabel(state, wholeMoney(context, card.overToday()), null)
-                    : "Due in " + card.dueInDays() + "d");
-            card4x2.setTextColor(R.id.payday_badge,
-                state == WidgetState.Kind.OVER_TODAY || card.dueInDays() != null ? amber : tokens.income());
-            card4x2.setTextViewText(R.id.payday_value, wholeMoney(context, card.left()));
-            card4x2.setTextViewText(R.id.payday_of_total, "of " + wholeMoney(context, card.dayBudget()));
-            card4x2.setImageViewBitmap(R.id.payday_bar, PaydayWidgetGraphics.progressBar(
-                context, state == WidgetState.Kind.OVER_TODAY ? 1f : ratio(card.spent(), card.dayBudget()),
-                state == WidgetState.Kind.OVER_TODAY ? amber : cardColor, track));
-            card4x2.setTextViewText(R.id.payday_footer_left_1, "Spent " + wholeMoney(context, card.spent()) + " today");
-            card4x2.setTextViewText(R.id.payday_footer_right_1,
-                WidgetState.footerLabel(state, wholeMoney(context, card.tomorrow()),
-                    wholeMoney(context, card.toPayday()) + (card.hasCycle() ? " left in cycle" : " to payday"), null));
-            card4x2.setTextViewText(R.id.payday_footer_left_2,
-                "Cycle spend " + wholeMoney(context, card.cycleSpend())
-                    + (card.estimatedBudget() ? " · Estimated" : ""));
-            card4x2.setTextViewText(R.id.payday_footer_right_2,
-                card.estimatedBill() != null
-                    ? "Estimated bill " + wholeMoney(context, card.estimatedBill())
-                    : card.budgetSource());
-        }
-        publishResponsive(manager, ids, ring2x2, card4x2);
+        CardProgrammeWidget.publish(context, manager, ids, CardWidgetPresentation.from(split == null ? null : split.card()), privacy);
     }
 
     private static RemoteViews ringState(Context context, ThemeTokens tokens, String title, boolean locked, boolean hidden,

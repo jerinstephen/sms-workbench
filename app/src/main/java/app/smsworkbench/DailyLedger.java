@@ -53,7 +53,7 @@ final class DailyLedger {
                 if (parts.length == 4 && ids.contains(parts[2]) && ids.contains(parts[3])) clean.setProperty(key,get(key));
                 return;
             }
-            if (Arrays.asList("payday","expectedemi","emipaid","merchant","merchantdate","hidecat","payeerule","manualbill","commit","commitov","commitpay","commitskip","commitrej").contains(field) || "plan".equals(field) || "budget".equals(field) || "label".equals(field) || "name".equals(field)
+            if (Arrays.asList("terms","goal","card-config","card-marker","card-rate","cardplan-amount","cardplan-card","cardplan-group","cardplan-kind","card-refund-watch","aux","autopay","leaks","teach-rule","payday","expectedemi","emipaid","merchant","merchantdate","hidecat","payeerule","manualbill","commit","commitov","commitpay","commitskip","commitrej").contains(field) || "plan".equals(field) || "budget".equals(field) || "label".equals(field) || "name".equals(field)
                     || separator >= 0 && ids.contains(key.substring(separator + 1))
                         && (!"billmatch".equals(field) || ids.contains(get(key)))
                         && (!"flowpair".equals(field) || ids.contains(get(key)))) clean.setProperty(key, get(key));
