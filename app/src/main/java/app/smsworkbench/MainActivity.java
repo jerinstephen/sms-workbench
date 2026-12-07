@@ -39,73 +39,73 @@ public final class MainActivity extends GateActivity {
     static final String[] TABS = {"Today", "Activity", "Plan", "Insights"};
     static final int[] TAB_ICONS = {R.drawable.nav_today, R.drawable.nav_activity, R.drawable.nav_plan, R.drawable.nav_spending};
     private static final DateTimeFormatter TRANSACTION_TIME = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm");
-    private static final DateTimeFormatter MESSAGE_DATE = DateTimeFormatter.ofPattern("dd MMM");
+    static final DateTimeFormatter MESSAGE_DATE = DateTimeFormatter.ofPattern("dd MMM");
     private static final DateTimeFormatter MONTH_TITLE = DateTimeFormatter.ofPattern("MMMM yyyy");
     private static final DateTimeFormatter MONTH_SHORT = DateTimeFormatter.ofPattern("MMM");
     private static final int FORECAST_MODEL = 22;
     private static final int STATEMENT_CSV = 21;
-    private static final int IMPORT = 10;
+    static final int IMPORT = 10;
     private static final int BACKUP = 11;
     private static final int RESTORE = 12;
     private static final int PHONE_SMS = 13;
     private static final int ALERT_SMS = 14;
-    private static final int ALERT_NOTIFICATIONS = 15;
-    private static final int PHONE_CONTACTS = 16;
+    static final int ALERT_NOTIFICATIONS = 15;
+    static final int PHONE_CONTACTS = 16;
     private static final int OTP_SMS = 17;
-    private static final int OTP_NOTIFICATIONS = 18;
+    static final int OTP_NOTIFICATIONS = 18;
     private static final int BACKUP_FOLDER = 19;
     private int PAPER;
-    private int OUTLINE;
-    private int INK;
-    private int MUTED;
-    private int DEEP;
-    private int PINE;
-    private int PALE;
-    private int MINT;
-    private int MINT_INK;
-    private int ON_DEEP;
+    int OUTLINE;
+    int INK;
+    int MUTED;
+    int DEEP;
+    int PINE;
+    int PALE;
+    int MINT;
+    int MINT_INK;
+    int ON_DEEP;
     private static final int CHART_MUTED = 0xFF7FAF9C;
-    private int EXPENSE_BAR;
+    int EXPENSE_BAR;
     private final AppExecutors.Scope executors = AppExecutors.newScope();
-    private final AppExecutors.Lane worker = executors.serial();
+    final AppExecutors.Lane worker = executors.serial();
     private final AppExecutors.Lane tabWorker = executors.bounded(2);
     private final AppExecutors.Lane homeCardWorker = executors.serial();
     private final AppExecutors.Lane warmWorker = executors.serial();
     private final AppExecutors.Lane maintenanceWorker = executors.serial();
     private final AppExecutors.Lane smsExecutor = executors.serial();
-    private final ZoneId zone = ZoneId.systemDefault();
+    final ZoneId zone = ZoneId.systemDefault();
     List<Ledger.Message> messages = new ArrayList<>();
     private Map<YearMonth, Map<String, BigDecimal>> spendingByMonth = Collections.emptyMap();
     private List<CardAccounts.Account> cardAccounts = Collections.emptyList();
     private List<BankBalances.History> bankBalances = Collections.emptyList();
     private Map<YearMonth, MonthAnalytics> analytics = Collections.emptyMap();
-    private WorkbenchStore store;
+    WorkbenchStore store;
     FinanceAdjustments adjustments = FinanceAdjustments.EMPTY;
-    private InboxRules rules;
+    InboxRules rules;
     DailyLedger daily = DailyLedger.EMPTY;
-    private int SURFACE;
+    int SURFACE;
     private boolean reloadAfterTrips;
     private long beforeTrips;
     private long inboxBeforeTrips;
-    private String threadSender;
-    private String phoneRegion;
-    private boolean grouped;
-    private boolean selecting;
-    private final Set<String> selectedMessages = new HashSet<>();
-    private Set<String> deletedMessages = Collections.emptySet();
-    private InboxFilter inboxFilter = InboxFilter.DEFAULT;
-    private InboxFilter parentInboxFilter = InboxFilter.DEFAULT;
-    private String parentSearch = "";
-    private String parentCategory = "All";
-    private TextView selectionCount;
-    private Button deleteSelected;
-    private Button copySelected;
-    private Button selectShown;
-    private List<Ledger.Message> shownMessages = Collections.emptyList();
-    private ContactNames contactNames;
-    private boolean loadingContacts;
+    String threadSender;
+    String phoneRegion;
+    boolean grouped;
+    boolean selecting;
+    final Set<String> selectedMessages = new HashSet<>();
+    Set<String> deletedMessages = Collections.emptySet();
+    InboxFilter inboxFilter = InboxFilter.DEFAULT;
+    InboxFilter parentInboxFilter = InboxFilter.DEFAULT;
+    String parentSearch = "";
+    String parentCategory = "All";
+    TextView selectionCount;
+    Button deleteSelected;
+    Button copySelected;
+    Button selectShown;
+    List<Ledger.Message> shownMessages = Collections.emptyList();
+    ContactNames contactNames;
+    boolean loadingContacts;
     private LinearLayout root;
-    private LinearLayout content;
+    LinearLayout content;
     private ScrollView currentScroll;
     private LinearLayout shellHeader;
     private LinearLayout shellUndoSlot;
@@ -113,22 +113,22 @@ public final class MainActivity extends GateActivity {
     private View shellNavDivider;
     private final Map<String, Integer> tabScrollY = new HashMap<>();
     private final List<NavTabItem> navTabItems = new ArrayList<>();
-    private String renderedDestination;
-    private String page = "";
+    String renderedDestination;
+    String page = "";
     private String homePageName() { return "Today"; }
-    private String filter = "All";
-    private String query = "";
+    String filter = "All";
+    String query = "";
     private YearMonth month = YearMonth.now();
-    private static final int RECENT_MESSAGES = 5;
-    private static final int OLDER_PAGE = 35;
+    static final int RECENT_MESSAGES = 5;
+    static final int OLDER_PAGE = 35;
     private static final int PAGE_SIZE = 40;
-    private int visible = RECENT_MESSAGES;
-    private final List<Ledger.Message> pagedMessages = new ArrayList<>();
+    int visible = RECENT_MESSAGES;
+    final List<Ledger.Message> pagedMessages = new ArrayList<>();
     private int pagedOffset;
-    private boolean pagedHasMore;
+    boolean pagedHasMore;
     private boolean loadingPage;
-    private LinearLayout inboxRows;
-    private TextView inboxCount;
+    LinearLayout inboxRows;
+    TextView inboxCount;
     private boolean watchingSms;
     private boolean inboxForeground;
     private final android.os.Handler mainHandler = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -136,7 +136,7 @@ public final class MainActivity extends GateActivity {
     private final android.database.ContentObserver smsChanges = new android.database.ContentObserver(mainHandler) {
         @Override public void onChange(boolean selfChange) { scheduleRecentSms(); }
     };
-    private boolean busy;
+    boolean busy;
     private String busyLabel = "Working...";
     private LinearLayout busyBar;
     private TextView busyStatus;
@@ -146,8 +146,8 @@ public final class MainActivity extends GateActivity {
     private int importProcessed;
     private int importTotal;
     private volatile boolean importPaused;
-    private boolean demo;
-    private boolean archiveReady;
+    boolean demo;
+    boolean archiveReady;
     private boolean summaryReady;
     private volatile boolean balancesAndCardsReady;
     private long appliedInboxRevision = -1;
@@ -157,7 +157,7 @@ public final class MainActivity extends GateActivity {
     private int summaryAutoCount;
     private long firstFrameMs = -1;
     private boolean homeVisibleLogged;
-    private boolean pendingUnderlyingRefresh;
+    boolean pendingUnderlyingRefresh;
     private List<Ledger.Message> financialMessagesCache = Collections.emptyList();
     private volatile SpendingLedger cachedSpendingLedger;
     private int renderedThemeHash = Integer.MIN_VALUE;
@@ -668,11 +668,11 @@ public final class MainActivity extends GateActivity {
         return true;
     }
 
-    private boolean offersPage() { return "Offers".equals(page); }
+    boolean offersPage() { return "Offers".equals(page); }
 
-    private boolean messagePage() { return offersPage() || "Inbox".equals(page); }
+    boolean messagePage() { return offersPage() || "Inbox".equals(page); }
 
-    private ThemeTokens theme;
+    ThemeTokens theme;
 
     private void resolveTheme() {
         theme = themeTokens();
@@ -738,7 +738,7 @@ public final class MainActivity extends GateActivity {
         for (int i = 0; i < TABS.length; i++) navigationTab(shellNavigation, TABS[i], TAB_ICONS[i]);
     }
 
-    private void render() {
+    void render() {
         buildShell();
         showPage(page);
     }
@@ -1264,7 +1264,7 @@ public final class MainActivity extends GateActivity {
         showPage(page);
     }
 
-    private List<Ledger.Message> financialInput(List<Ledger.Message> fallback) {
+    List<Ledger.Message> financialInput(List<Ledger.Message> fallback) {
         return !financialMessagesCache.isEmpty() || fallback.isEmpty() ? financialMessagesCache : fallback;
     }
 
@@ -1941,7 +1941,7 @@ public final class MainActivity extends GateActivity {
         }
     }
 
-    private void editWeeklyAllowance() {
+    void editWeeklyAllowance() {
         if (demo) { toast("Connect your own inbox to set an allowance."); return; }
         if (!archiveReady && !summaryReady) { toast("Wait for your inbox to finish loading."); return; }
         var panel = column();
@@ -2272,6 +2272,10 @@ public final class MainActivity extends GateActivity {
         navTabItems.add(item);
     }
 
+    void openDestination(String destination) { navigate(destination); }
+
+    void openManageCategories() { withFullArchive(() -> dailyScreen().manageCategories()); }
+
     private void navigate(String destination) {
         if ("Trips".equals(destination)) { openTrips(); return; }
         clearSelection();
@@ -2290,6 +2294,8 @@ public final class MainActivity extends GateActivity {
         scheduleRecentSms();
     }
 
+    void loadNextInboxPage() { loadInboxPage(false); }
+
     private void loadInboxPage(boolean reset) {
         if (loadingPage || store == null || demo) return;
         loadingPage = true;
@@ -2307,7 +2313,7 @@ public final class MainActivity extends GateActivity {
                     pagedMessages.addAll(pageRows);
                     pagedOffset += pageRows.size();
                     pagedHasMore = pageRows.size() == PAGE_SIZE;
-                    if (inboxRows != null) showRows(inboxRows);
+                    if (inboxRows != null) InboxController.showRows(this, inboxRows);
                     else if ("Inbox".equals(page) || "Offers".equals(page)) render();
                 });
             } catch (Exception failure) { SafeLog.failure("MainActivity-site-1451", failure);
@@ -2324,304 +2330,11 @@ public final class MainActivity extends GateActivity {
         startActivity(new Intent(this, TripActivity.class));
     }
 
-    private void inboxActions(View anchor) {
-        var menu = new PopupMenu(this, anchor);
-        if (threadSender != null) menu.getMenu().add("Workbench sender options")
-            .setOnMenuItemClickListener(item -> { senderOptions(threadSender); return true; });
-        menu.getMenu().add(smsActionLabel())
-            .setOnMenuItemClickListener(item -> { connectSms(); return true; });
-        if (!BuildConfig.FINANCE_ONLY && !canReadContacts()) menu.getMenu().add("Show contact names")
-            .setOnMenuItemClickListener(item -> { connectContacts(); return true; });
-        menu.getMenu().add("Import SMS XML")
-            .setOnMenuItemClickListener(item -> { choose(IMPORT, false); return true; });
-        if (demo) menu.getMenu().add("Exit sample inbox")
-            .setOnMenuItemClickListener(item -> { exitDemo(); return true; });
-        menu.show();
-    }
+    private void inboxActions(View anchor) { InboxController.inboxActions(this, anchor); }
 
-    private ImageButton inboxIcon(LinearLayout host, int drawable, String label, boolean selected, Runnable action) {
-        var icon = new ImageButton(this);
-        icon.setImageResource(drawable);
-        icon.setColorFilter(selected ? PINE : INK);
-        icon.setBackground(touchShape(selected ? PALE : SURFACE, 12));
-        icon.setScaleType(ImageView.ScaleType.CENTER);
-        icon.setContentDescription(label);
-        icon.setTooltipText(label);
-        icon.setSelected(selected);
-        icon.setOnClickListener(view -> action.run());
-        var placed = new LinearLayout.LayoutParams(dp(48), dp(48));
-        placed.setMarginStart(dp(2));
-        host.addView(icon, placed);
-        return icon;
-    }
+    private void inbox() { InboxController.inbox(this); }
 
-    private void inbox() {
-        if (!archiveReady && pagedMessages.isEmpty()) {
-            var loading = card(content, SURFACE);
-            text(loading, "Opening your inbox…", 16, MUTED, false);
-            return;
-        }
-        if ((archiveReady ? messages : pagedMessages).isEmpty()) {
-            var welcome = card(content, DEEP);
-            text(welcome, BuildConfig.FINANCE_ONLY ? "Import bank alerts" : "Organize your texts", 24, Color.WHITE, true);
-            text(welcome, BuildConfig.FINANCE_ONLY ? "Import supported bank alerts for spending and balances." :
-                "Import messages from your phone to sort, search and track them on this device.", 15, ON_DEEP, false);
-            control(welcome, smsActionLabel(), true, "mint", this::connectSms);
-            var shortcuts = new LinearLayout(this);
-            content.addView(shortcuts);
-            inboxIcon(shortcuts, R.drawable.nav_backup, "Import SMS XML", false, () -> choose(IMPORT, false));
-            if (!BuildConfig.FINANCE_ONLY) inboxIcon(shortcuts, R.drawable.nav_spending, "Try sample data", false, this::openDemo);
-            if (!BuildConfig.FINANCE_ONLY) inboxIcon(shortcuts, R.drawable.trip_edit, "New SMS", false, () -> composeSms(""));
-            return;
-        }
-        var toolbar = new LinearLayout(this);
-        toolbar.setGravity(Gravity.CENTER_VERTICAL);
-        content.addView(toolbar);
-        if (threadSender != null) {
-            inboxIcon(toolbar, R.drawable.trip_back, "Back to inbox", false, this::closeConversation);
-            var name = text(toolbar, senderName(threadSender), 17, INK, true);
-            name.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-            if (android.telephony.PhoneNumberUtils.isGlobalPhoneNumber(threadSender)) {
-                inboxIcon(toolbar, R.drawable.trip_edit, "Reply in SMS app", false, () -> composeSms(threadSender));
-            }
-        } else {
-            if (offersPage()) text(toolbar, "Promotions and offers", 15, INK, true);
-            else inboxCount = text(toolbar, inboxCountText(), 13, MUTED, false);
-            if (inboxCount != null) inboxCount.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-            if (!offersPage()) inboxIcon(toolbar, grouped ? R.drawable.inbox_list : R.drawable.trip_people,
-                grouped ? "Show messages" : "Show conversations", grouped, () -> changeInboxView(!grouped));
-            if (!BuildConfig.FINANCE_ONLY && !offersPage()) inboxIcon(toolbar, R.drawable.trip_edit, "New SMS", false, () -> composeSms(""));
-        }
-        if (!selecting) {
-            int filters = inboxFilter.activeCount();
-            inboxIcon(toolbar, R.drawable.inbox_filter, filters == 0 ? "Advanced filters" : "Filters (" + filters + ")",
-                filters > 0, this::showInboxFilters);
-            if (offersPage() || !grouped || threadSender != null)
-                inboxIcon(toolbar, R.drawable.inbox_select, "Select messages", false, () -> { selecting = true; render(); });
-        }
-
-        if (selecting) {
-            var selection = card(content, SURFACE);
-            selectionCount = text(selection, "", 17, INK, true);
-            selectionCount.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-            var actions = new LinearLayout(this);
-            selection.addView(actions);
-            selectShown = splitControl(actions, "Select shown", false, this::toggleShownSelection);
-            splitControl(actions, "Cancel", false, () -> { clearSelection(); render(); });
-            var selectedActions = new LinearLayout(this);
-            selection.addView(selectedActions);
-            copySelected = splitControl(selectedActions, "Copy selected", true, this::copySelectedMessages);
-            deleteSelected = splitControl(selectedActions, "Delete selected", false, this::confirmDelete);
-        }
-
-        var searchRow = new LinearLayout(this);
-        searchRow.setGravity(Gravity.CENTER_VERTICAL);
-        searchRow.setBackground(outlinedSurface());
-        content.addView(searchRow);
-        var search = new EditText(this);
-        search.setSingleLine();
-        search.setInputType(InputType.TYPE_CLASS_TEXT);
-        search.setHint(offersPage() ? "Search offers" : "Search inbox");
-        search.setText(query);
-        search.setTextSize(15);
-        search.setTextColor(INK);
-        search.setHintTextColor(MUTED);
-        search.setBackgroundColor(Color.TRANSPARENT);
-        search.setPadding(dp(14), 0, dp(10), 0);
-        search.setMinHeight(dp(48));
-        searchRow.addView(search, new LinearLayout.LayoutParams(0, -2, 1));
-        var clear = control(searchRow, "×", false, "chip", () -> search.setText(""));
-        clear.setContentDescription("Clear search");
-        clear.setTextSize(24);
-        clear.setLayoutParams(new LinearLayout.LayoutParams(dp(48), dp(48)));
-        clear.setVisibility(query.isEmpty() ? View.GONE : View.VISIBLE);
-
-        var chipScroll = new HorizontalScrollView(this);
-        chipScroll.setHorizontalScrollBarEnabled(false);
-        chipScroll.setFillViewport(false);
-        content.addView(chipScroll);
-        var chips = new LinearLayout(this);
-        chipScroll.addView(chips);
-        var options = new ArrayList<>(Arrays.asList("All", "Unread", "Starred", "Filtered senders"));
-        if (!offersPage()) {
-            for (String label : Ledger.LABELS) if (!"Promotions".equals(label)) options.add(label);
-        }
-        var rows = column();
-        var buttons = new ArrayList<Button>();
-        for (String option : options) {
-            var chip = control(chips, option, filter.equals(option), "chip", () -> {
-                filter = option;
-                selectedMessages.clear();
-                visible = RECENT_MESSAGES;
-                for (Button entry : buttons) {
-                    boolean selected = entry.getText().toString().equals(option);
-                    styleControl(entry, selected, "chip");
-                    entry.setSelected(selected);
-                }
-                showRows(rows);
-            });
-            chip.setSelected(filter.equals(option));
-            buttons.add(chip);
-        }
-        chipScroll.post(() -> {
-            int selectedIndex = options.indexOf(filter);
-            if (selectedIndex < 0) return;
-            var selected = buttons.get(selectedIndex);
-            if (selected.getRight() > chipScroll.getWidth()) chipScroll.scrollTo(selected.getLeft(), 0);
-        });
-        content.addView(rows);
-        inboxRows = rows;
-        Runnable refreshResults = () -> {
-            if (rows.isAttachedToWindow()) showRows(rows);
-        };
-        search.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
-                query = s.toString();
-                selectedMessages.clear();
-                updateSelectionControls();
-                visible = RECENT_MESSAGES;
-                clear.setVisibility(query.isEmpty() ? View.GONE : View.VISIBLE);
-                rows.removeCallbacks(refreshResults);
-                rows.postDelayed(refreshResults, 120);
-            }
-            @Override public void afterTextChanged(Editable editable) {}
-        });
-        showRows(rows);
-    }
-
-    private void showRows(LinearLayout rows) {
-        rows.removeAllViews();
-        String term = query.trim().toLowerCase(Locale.ROOT);
-        var matching = new ArrayList<Ledger.Message>();
-        String thread = threadSender == null ? null : conversationKey(threadSender);
-        Map<String, String> senderKeys = thread == null ? Collections.emptyMap() : new HashMap<>();
-        boolean conversations = !offersPage() && grouped && thread == null;
-        boolean labelFilter = Arrays.asList(Ledger.LABELS).contains(filter);
-        var hiddenSenders = new HashMap<String, Boolean>();
-        var source = archiveReady ? messages : pagedMessages;
-        for (var item : source) {
-            if (thread == null && offersPage() != "Promotions".equals(Ledger.label(item))) continue;
-            if (thread != null && !thread.equals(senderKeys.computeIfAbsent(item.sender, this::conversationKey))) continue;
-            if (!inboxFilter.matches(item, zone, inboxFilter.sender().isEmpty() ? "" : sender(item))) continue;
-            if (!term.isEmpty() && !item.sender.toLowerCase(Locale.ROOT).contains(term)
-                    && !item.body.toLowerCase(Locale.ROOT).contains(term)
-                    && !sender(item).toLowerCase(Locale.ROOT).contains(term)) continue;
-            if (thread == null && hiddenSenders.computeIfAbsent(item.sender,
-                    sender -> rules.on("hide", InboxRules.senderId(sender))) != "Filtered senders".equals(filter)) continue;
-            if ("Unread".equals(filter) && !rules.unread(item)) continue;
-            if ("Starred".equals(filter) && !item.starred) continue;
-            if (labelFilter && !filter.equals(Ledger.label(item))) continue;
-            matching.add(item);
-            if (!conversations && matching.size() > visible) break;
-        }
-        if (conversations) {
-            showConversations(rows, matching);
-            return;
-        }
-        if (threadSender == null && term.isEmpty() && "All".equals(filter) && inboxFilter.activeCount() == 0) {
-            rowsHeading(rows, offersPage() ? "Recent offers" : "Recent messages");
-        }
-        shownMessages = matching.subList(0, Math.min(visible, matching.size()));
-        updateSelectionControls();
-        LocalDate previous = null;
-        for (var item : shownMessages) {
-            String label = Ledger.label(item);
-            LocalDate day = Instant.ofEpochMilli(item.date).atZone(zone).toLocalDate();
-            if (!day.equals(previous)) {
-                LocalDate today = LocalDate.now(zone);
-                var divider = text(rows, day.equals(today) ? "Today" : day.equals(today.minusDays(1)) ? "Yesterday"
-                    : day.format(DateTimeFormatter.ofPattern("d MMM yyyy")), 13, MUTED, true);
-                divider.setPadding(dp(4), dp(12), 0, 0);
-                previous = day;
-            }
-            String key = selecting ? CategoryReview.fingerprint(item) : null;
-            boolean checked = selecting && selectedMessages.contains(key);
-            LinearLayout entry = card(rows, checked ? MINT : threadSender != null && item.type == 2 ? PALE : SURFACE);
-            entry.setSelected(checked);
-            var heading = new LinearLayout(this);
-            heading.setGravity(Gravity.CENTER_VERTICAL);
-            entry.addView(heading);
-            if (selecting) {
-                var check = new CheckBox(this);
-                check.setChecked(checked);
-                check.setContentDescription("Select message from " + sender(item));
-                check.setButtonTintList(ColorStateList.valueOf(PINE));
-                heading.addView(check, new LinearLayout.LayoutParams(dp(48), dp(48)));
-                check.setOnClickListener(view -> toggleMessageSelection(item));
-            }
-            String displayName = threadSender != null && item.type == 2 ? "You" : sender(item);
-            int initial = displayName.codePointAt(0);
-            var avatar = text(heading, new String(Character.toChars(Character.toUpperCase(initial))), 15, PINE, true);
-            avatar.setGravity(Gravity.CENTER);
-            avatar.setBackground(shape(PALE, 15));
-            var avatarSize = new LinearLayout.LayoutParams(dp(34), dp(34));
-            avatarSize.rightMargin = dp(10);
-            avatar.setLayoutParams(avatarSize);
-            avatar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            TextView name = text(heading, (item.starred ? "★  " : "") + displayName, 17, INK, true);
-            name.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-            name.setSingleLine();
-            name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            if (!selecting && !item.sender.isEmpty() && threadSender == null) {
-                name.setMinHeight(dp(48));
-                name.setGravity(Gravity.CENTER_VERTICAL);
-                name.setOnClickListener(view -> openConversation(item.sender));
-                name.setContentDescription(sender(item) + ", open conversation");
-            }
-            text(heading, MESSAGE_DATE.format(Instant.ofEpochMilli(item.date).atZone(zone)), 12, MUTED, false);
-            var preview = text(entry, item.body, 15, INK, false);
-            preview.setMaxLines(threadSender == null ? 2 : 5);
-            preview.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            var transaction = item.transaction();
-            CharSequence tagText = transaction != null ? android.text.TextUtils.concat(transaction.kind.label + " · ", AmountStyle.amount(this, transaction.kind, money(transaction.amount)))
-                : item.type == 2 ? label + " · Sent" : label;
-            var footer = new LinearLayout(this);
-            footer.setGravity(Gravity.CENTER_VERTICAL);
-            entry.addView(footer);
-            var tag = text(footer, tagText, 12, MINT_INK, true);
-            tag.setPadding(dp(9), dp(5), dp(9), dp(5));
-            tag.setBackground(shape(PALE, 15));
-            var tagSize = new LinearLayout.LayoutParams(-2, -2);
-            tagSize.setMargins(0, dp(4), dp(8), 0);
-            tag.setLayoutParams(tagSize);
-            if (!selecting && item.type == 1 && "OTP".equals(label)) {
-                control(footer, "Copy OTP", false, "chip", () -> copyOtpFromMessage(item.body));
-            }
-            if (!selecting) numberChips(entry, item, 3);
-            entry.setOnClickListener(view -> {
-                if (selecting) toggleMessageSelection(item);
-                else showMessage(item);
-            });
-            entry.setOnLongClickListener(view -> {
-                if (selecting) toggleMessageSelection(item);
-                else {
-                    selecting = true;
-                    selectedMessages.add(CategoryReview.fingerprint(item));
-                    renderedDestination = null;
-                    render();
-                }
-                return true;
-            });
-            preview.setOnLongClickListener(view -> entry.performLongClick());
-            name.setOnLongClickListener(view -> entry.performLongClick());
-        }
-        if (matching.size() > visible) {
-            button(rows, "Load older messages", () -> {
-                visible += OLDER_PAGE;
-                if (!archiveReady && visible > pagedMessages.size() && pagedHasMore) loadInboxPage(false);
-                else showRows(rows);
-            });
-        } else if (!archiveReady && pagedHasMore) {
-            button(rows, "Load older messages", () -> {
-                visible += OLDER_PAGE;
-                loadInboxPage(false);
-            });
-        }
-        if (matching.isEmpty()) emptyResults(rows, "No matching messages");
-    }
-
-    private Button splitControl(LinearLayout row, String label, boolean active, Runnable action) {
+    Button splitControl(LinearLayout row, String label, boolean active, Runnable action) {
         var button = control(row, label, active, "chip", action);
         var size = (LinearLayout.LayoutParams) button.getLayoutParams();
         size.width = 0;
@@ -2630,320 +2343,20 @@ public final class MainActivity extends GateActivity {
         return button;
     }
 
-    private void rowsHeading(LinearLayout rows, String title) {
+    void rowsHeading(LinearLayout rows, String title) {
         var heading = text(rows, title, 16, INK, true);
         heading.setPadding(dp(4), dp(12), 0, 0);
     }
 
-    private void emptyResults(LinearLayout rows, String title) {
-        var empty = card(rows, SURFACE);
-        text(empty, title, 17, INK, true);
-        text(empty, "Try a different search or filter.", 14, MUTED, false);
-    }
+    private void clearSelection() { InboxController.clearSelection(this); }
 
-    private void showInboxFilters() {
-        var fields = column();
-        fields.setPadding(dp(20), dp(4), dp(20), dp(12));
-        var scroll = new ScrollView(this);
-        scroll.addView(fields);
-        var directionLabel = text(fields, "Direction", 14, INK, true);
-        var direction = new Spinner(this, Spinner.MODE_DROPDOWN);
-        direction.setId(View.generateViewId());
-        directionLabel.setLabelFor(direction.getId());
-        var choices = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item,
-            new String[]{"All messages", "Received", "Sent"});
-        choices.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        direction.setAdapter(choices);
-        direction.setMinimumHeight(dp(48));
-        fields.addView(direction, new LinearLayout.LayoutParams(-1, dp(48)));
-        direction.setSelection(inboxFilter.direction().ordinal());
+    private String conversationKey(String address) { return InboxController.conversationKey(this, address); }
 
-        var contact = new EditText(this);
-        contact.setHint(R.string.ui_text_sender_name_or_number_755e67);
-        contact.setSingleLine();
-        contact.setInputType(InputType.TYPE_CLASS_TEXT);
-        contact.setText(inboxFilter.sender());
-        fields.addView(contact, new LinearLayout.LayoutParams(-1, -2));
+    String sender(Ledger.Message message) { return InboxController.senderName(this, message.sender); }
 
-        var date = new FilterDates(inboxFilter.from(), inboxFilter.through());
-        text(fields, "Date range", 14, INK, true);
-        var buttons = new LinearLayout(this);
-        fields.addView(buttons);
-        var from = splitControl(buttons, dateTitle("Start date", date.from), date.from != null, () -> {});
-        var through = splitControl(buttons, dateTitle("End date", date.through), date.through != null, () -> {});
-        from.setOnClickListener(view -> chooseFilterDate(date.from, value -> {
-            date.from = value;
-            from.setText(dateTitle("Start date", value));
-            styleControl(from, true, "chip");
-        }));
-        through.setOnClickListener(view -> chooseFilterDate(date.through, value -> {
-            date.through = value;
-            through.setText(dateTitle("End date", value));
-            styleControl(through, true, "chip");
-        }));
-        control(fields, "Clear dates", false, "chip", () -> {
-            date.from = null;
-            date.through = null;
-            from.setText(R.string.ui_text_start_date_816969);
-            through.setText(R.string.ui_text_end_date_14303a);
-            styleControl(from, false, "chip");
-            styleControl(through, false, "chip");
-        });
-        var dateError = text(fields, "End date must be on or after the start date.", 13, EXPENSE_BAR, true);
-        dateError.setVisibility(View.GONE);
-        dateError.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    private void openConversation(String address) { InboxController.openConversation(this, address); }
 
-        var numbers = new CheckBox(this);
-        numbers.setText(R.string.ui_text_contains_a_copyable_number_33e7c6);
-        numbers.setChecked(inboxFilter.hasNumber());
-        numbers.setMinimumHeight(dp(48));
-        fields.addView(numbers);
-        fields.setFocusableInTouchMode(true);
-
-        var dialog = PrivacyDialog.builder(this).setTitle(R.string.ui_title_advanced_filters_0ac0c7).setView(scroll)
-            .setNeutralButton(R.string.ui_button_reset_daee76, (view, choice) -> applyInboxFilters(InboxFilter.DEFAULT))
-            .setNegativeButton(R.string.ui_button_cancel_19766e, null).setPositiveButton(R.string.ui_button_apply_31e392, null).create();
-        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
-            if (date.from != null && date.through != null && date.through.isBefore(date.from)) {
-                dateError.setVisibility(View.VISIBLE);
-                scroll.smoothScrollTo(0, dateError.getBottom());
-                return;
-            }
-            dialog.dismiss();
-            applyInboxFilters(new InboxFilter(InboxFilter.Direction.values()[direction.getSelectedItemPosition()],
-                date.from, date.through, contact.getText().toString(), numbers.isChecked()));
-        }));
-        dialog.show();
-    }
-
-    private static final class FilterDates {
-        LocalDate from;
-        LocalDate through;
-
-        FilterDates(LocalDate from, LocalDate through) {
-            this.from = from;
-            this.through = through;
-        }
-    }
-
-    private String dateTitle(String hint, LocalDate value) {
-        return value == null ? hint : value.format(DateTimeFormatter.ofPattern("d MMM yyyy"));
-    }
-
-    private void chooseFilterDate(LocalDate current, java.util.function.Consumer<LocalDate> result) {
-        LocalDate initial = current == null ? LocalDate.now(zone) : current;
-        new DatePickerDialog(this, (view, year, month, day) -> result.accept(LocalDate.of(year, month + 1, day)),
-            initial.getYear(), initial.getMonthValue() - 1, initial.getDayOfMonth()).show();
-    }
-
-    private void applyInboxFilters(InboxFilter filters) {
-        inboxFilter = filters;
-        visible = RECENT_MESSAGES;
-        renderedDestination = null;
-        render();
-    }
-
-    private void changeInboxView(boolean conversations) {
-        if (grouped == conversations) return;
-        grouped = conversations;
-        visible = RECENT_MESSAGES;
-        clearSelection();
-        renderedDestination = null;
-        render();
-    }
-
-    private String conversationKey(String address) {
-        String phone = ContactNames.key(address, phoneRegion);
-        return phone == null ? "sender:" + address.trim().toUpperCase(Locale.ROOT) : "phone:" + phone;
-    }
-
-    private void showConversations(LinearLayout rows, List<Ledger.Message> matching) {
-        var conversations = new LinkedHashMap<String, List<Ledger.Message>>();
-        var senderKeys = new HashMap<String, String>();
-        for (var item : matching) {
-            String key = senderKeys.computeIfAbsent(item.sender, this::conversationKey);
-            conversations.computeIfAbsent(key, ignored -> new ArrayList<>()).add(item);
-        }
-        if (conversations.isEmpty()) {
-            emptyResults(rows, "No matching conversations");
-            return;
-        }
-        rowsHeading(rows, "Recent conversations");
-        int count = 0;
-        var ordered = new ArrayList<>(conversations.values());
-        ordered.sort(Comparator.comparing(thread -> !rules.on("pin", InboxRules.senderId(thread.get(0).sender))));
-        for (var conversation : ordered) {
-            if (count++ == visible) {
-                button(rows, "Load older conversations", () -> { visible += OLDER_PAGE; showRows(rows); });
-                break;
-            }
-            var latest = conversation.get(0);
-            var entry = card(rows, SURFACE);
-            entry.setBackground(touchShape(SURFACE, 16));
-            var heading = new LinearLayout(this);
-            heading.setGravity(Gravity.CENTER_VERTICAL);
-            entry.addView(heading);
-            var name = text(heading, sender(latest), 17, INK, true);
-            name.setMaxLines(1);
-            name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            name.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-            text(heading, MESSAGE_DATE.format(Instant.ofEpochMilli(latest.date).atZone(zone)), 12, MUTED, false);
-            var preview = text(entry, (latest.type == 2 ? "You: " : "") + latest.body, 15, INK, false);
-            preview.setMaxLines(2);
-            preview.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            int size = conversation.size();
-            String key = InboxRules.senderId(latest.sender);
-            text(entry, (rules.on("pin", key) ? "Pinned · " : "") + size + (size == 1 ? " message" : " messages")
-                + (conversation.stream().anyMatch(rules::unread) ? " · Unread" : "")
-                + (rules.on("mute", key) ? " · Muted" : ""), 13, PINE, true);
-            entry.setOnLongClickListener(view -> { senderOptions(latest.sender); return true; });
-            entry.setOnClickListener(view -> openConversation(latest.sender));
-        }
-    }
-
-    private void clearSelection() {
-        selecting = false;
-        selectedMessages.clear();
-    }
-
-    private void updateSelectionControls() {
-        if (selectionCount == null) return;
-        selectionCount.setText(selectedMessages.size() + " selected");
-        deleteSelected.setEnabled(!selectedMessages.isEmpty());
-        copySelected.setEnabled(!selectedMessages.isEmpty());
-        selectShown.setEnabled(!shownMessages.isEmpty());
-        selectShown.setText(allShownSelected() ? "Clear shown" : "Select shown");
-    }
-
-    private boolean allShownSelected() {
-        if (shownMessages.isEmpty() || selectedMessages.size() < shownMessages.size()) return false;
-        for (var item : shownMessages) {
-            if (!selectedMessages.contains(CategoryReview.fingerprint(item))) return false;
-        }
-        return true;
-    }
-
-    private void toggleShownSelection() {
-        Set<String> shown = new HashSet<>();
-        for (var item : shownMessages) shown.add(CategoryReview.fingerprint(item));
-        if (allShownSelected()) selectedMessages.removeAll(shown);
-        else selectedMessages.addAll(shown);
-        showRows(inboxRows);
-    }
-
-    private void toggleMessageSelection(Ledger.Message item) {
-        String key = CategoryReview.fingerprint(item);
-        if (!selectedMessages.add(key)) selectedMessages.remove(key);
-        showRows(inboxRows);
-    }
-
-    private void copySelectedMessages() {
-        if (selectedMessages.isEmpty()) return;
-        var bodies = new ArrayList<String>();
-        // Keep the same newest-first order as the inbox, including selected rows off screen.
-        for (var item : messages) {
-            if (selectedMessages.contains(CategoryReview.fingerprint(item))) bodies.add(item.body);
-        }
-        if (bodies.isEmpty()) return;
-        copyMessageText(String.join("\n\n", bodies), bodies.size());
-    }
-
-    private void copyMessageText(String body, int count) {
-        SensitiveClipboard.copy(this, count == 1 ? "SMS message" : "SMS messages", body);
-        toast(count == 1 ? "Message copied" : count + " messages copied");
-    }
-
-    private void confirmDelete() {
-        if (busy || selectedMessages.isEmpty()) return;
-        var keys = new HashSet<>(selectedMessages);
-        String quantity = keys.size() + (keys.size() == 1 ? " message" : " messages");
-        int payments = 0;
-        for (var message : messages) {
-            if (message.hasPeople() && keys.contains(CategoryReview.fingerprint(message))) {
-                payments += message.people.repayments().size();
-            }
-        }
-        String consequences = payments == 0 ? "" : "\n\nThis also removes " + payments
-            + " recorded repayments on the selected expenses. Any linked credits that remain in Workbench return to their original classification.";
-        PrivacyDialog.builder(this).setTitle("Delete " + quantity + "?")
-            .setMessage("Workbench will remove these messages from its inbox and reports. Original texts stay in your phone’s SMS app." + consequences)
-            .setNegativeButton(R.string.ui_button_cancel_19766e, null)
-            .setPositiveButton(R.string.ui_button_delete_e2d0a5, (dialog, choice) -> deleteMessages(keys, quantity)).show();
-    }
-
-    private void deleteMessages(Set<String> keys, String quantity) {
-        if (busy) {
-            toast("A refresh is in progress. Try again in a moment.");
-            return;
-        }
-        List<Ledger.Message> current = messages;
-        boolean sample = demo;
-        var deleted = new HashSet<>(deletedMessages);
-        if (!sample) deleted.addAll(keys);
-        run(() -> {
-            var state = new Archive.State(Archive.excludeDeleted(current, keys), deleted);
-            var data = new InboxData(state);
-            if (!sample) save(state);
-            return data;
-        }, result -> {
-            setInbox(result);
-            clearSelection();
-            if (threadSender != null) {
-                String key = conversationKey(threadSender);
-                if (messages.stream().noneMatch(item -> key.equals(conversationKey(item.sender)))) closeConversation();
-                else render();
-            } else render();
-            toast("Deleted " + quantity + " from Workbench.");
-        });
-    }
-
-    String sender(Ledger.Message message) { return senderName(message.sender); }
-
-    private String senderName(String address) {
-        String contact = !demo && contactNames != null ? contactNames.find(address) : null;
-        return contact != null ? contact : address.isEmpty() ? "Unknown sender" : address;
-    }
-
-    private void openConversation(String address) {
-        clearSelection();
-        if (threadSender == null) {
-            parentInboxFilter = inboxFilter;
-            parentSearch = query;
-            parentCategory = filter;
-        }
-        threadSender = address;
-        String threadKey = conversationKey(address);
-        for (var message : messages) if (rules.unread(message) && threadKey.equals(conversationKey(message.sender))) rules.read(message, true);
-        inboxFilter = InboxFilter.DEFAULT;
-        page = "Inbox";
-        query = "";
-        filter = "All";
-        visible = RECENT_MESSAGES;
-        render();
-    }
-
-    private void senderOptions(String sender) {
-        String id = InboxRules.senderId(sender);
-        var props = new String[]{"pin", "mute", "hide"};
-        var options = new String[]{rules.on("pin", id) ? "Unpin conversation" : "Pin conversation",
-            rules.on("mute", id) ? "Unmute finance alerts" : "Mute finance alerts",
-            rules.on("hide", id) ? "Show sender in inbox" : "Filter sender from inbox"};
-        PrivacyDialog.builder(this).setTitle(senderName(sender)).setItems(options, (dialog, which) -> {
-            String property = props[which];
-            rules.set(property, id, !rules.on(property, id));
-            render();
-        }).setMessage(null).setNegativeButton(R.string.ui_button_workbench_only_7cadd6, null).show();
-    }
-
-    private void closeConversation() {
-        clearSelection();
-        threadSender = null;
-        inboxFilter = parentInboxFilter;
-        query = parentSearch;
-        filter = parentCategory;
-        visible = RECENT_MESSAGES;
-        render();
-    }
+    private void closeConversation() { InboxController.closeConversation(this); }
 
     @Override public void onBackPressed() {
         if ("Balance history".equals(page)) { navigate("Accounts"); return; }
@@ -2965,56 +2378,9 @@ public final class MainActivity extends GateActivity {
         }
     }
 
-    private void composeSms(String address) {
-        var intent = new Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", address, null));
-        try { startActivity(intent); }
-        catch (ActivityNotFoundException error) { toast("No SMS app is available."); }
-    }
+    private boolean canReadContacts() { return InboxController.canReadContacts(this); }
 
-    private boolean canReadContacts() {
-        return checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED;
-    }
-
-    private void connectContacts() {
-        if (canReadContacts()) {
-            refreshContacts();
-            return;
-        }
-        PrivacyDialog.builder(this).setTitle(R.string.ui_title_show_saved_contact_names_40cfa9)
-            .setMessage(R.string.ui_text_workbench_matches_sms_numbers_to_phone_c_8683cb)
-            .setNegativeButton(R.string.ui_button_cancel_19766e, null)
-            .setPositiveButton(R.string.ui_button_continue_31fbef, (dialog, choice) ->
-                requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, PHONE_CONTACTS)).show();
-    }
-
-    private void refreshContacts() {
-        if (!canReadContacts()) {
-            if (contactNames != null) {
-                contactNames = null;
-                if (messagePage()) render();
-            }
-            return;
-        }
-        if (loadingContacts) return;
-        loadingContacts = true;
-        worker.execute(() -> {
-            ContactNames loaded;
-            try {
-                loaded = ContactNames.read(this);
-            } catch (RuntimeException error) {
-                loaded = null;
-            }
-            ContactNames result = loaded;
-            runOnUiThread(() -> {
-                loadingContacts = false;
-                if (isDestroyed()) return;
-                ContactNames next = canReadContacts() ? result : null;
-                boolean changed = next == null ? contactNames != null : !next.sameAs(contactNames);
-                contactNames = next;
-                if (changed && messagePage()) render();
-            });
-        });
-    }
+    private void refreshContacts() { InboxController.refreshContacts(this); }
 
     private void monthNavigation(LinearLayout panel) {
         var controls = new LinearLayout(this);
@@ -3273,7 +2639,7 @@ public final class MainActivity extends GateActivity {
         });
     }
 
-    private SharedPreferences supportPreferences() {
+    SharedPreferences supportPreferences() {
         return getSharedPreferences("support_reminders", MODE_PRIVATE);
     }
 
@@ -3350,7 +2716,7 @@ public final class MainActivity extends GateActivity {
             : fmt.format(importProcessed) + " Messages Read");
     }
 
-    private void ensureParsedIndexIfNeeded() {
+    void ensureParsedIndexIfNeeded() {
         if (demo || store == null) return;
         var activeStore = store;
         var curDaily = daily;
@@ -4335,6 +3701,14 @@ public final class MainActivity extends GateActivity {
         menu.show();
     }
 
+    private void inboxIcon(LinearLayout parent, int drawable, String label, boolean selected, Runnable action) {
+        InboxController.inboxIcon(this, parent, drawable, label, selected, action);
+    }
+
+    private void copyMessageText(String body, int count) {
+        InboxController.copyMessageText(this, body, count);
+    }
+
     private void smsActions(LinearLayout actions, Ledger.Message message) {
         inboxIcon(actions, R.drawable.trip_copy, "Copy SMS", false, () -> copyMessageText(message.body, 1));
         var numbers = SmsNumbers.find(message.body);
@@ -4373,7 +3747,7 @@ public final class MainActivity extends GateActivity {
             }).show();
     }
 
-    private void numberChips(LinearLayout container, Ledger.Message item, int compactLimit) {
+    void numberChips(LinearLayout container, Ledger.Message item, int compactLimit) {
         var numbers = SmsNumbers.find(item.body);
         boolean otp = item.type == 1 && OtpCode.isOtp(item.body);
         if (otp) numbers.removeAll(OtpCode.candidates(item.body));
@@ -4404,7 +3778,7 @@ public final class MainActivity extends GateActivity {
         if (android.os.Build.VERSION.SDK_INT < 33) toast("Number copied");
     }
 
-    private void copyOtpFromMessage(String body) {
+    void copyOtpFromMessage(String body) {
         List<String> codes = OtpCode.candidates(body);
         if (codes.size() == 1) {
             copyOtp(codes.get(0));
@@ -4461,636 +3835,16 @@ public final class MainActivity extends GateActivity {
         super.onSaveInstanceState(state);
     }
 
-    private void updateAppearance(Runnable change) {
-        change.run();
-        renderedDestination = null;
-        recreate();
-    }
+    boolean balanceHiddenPreview;
+    boolean previewWeekly;
 
-    private void appearanceScreen() {
-        var prefs = appearance();
-        var preview = card(content, SURFACE);
-        text(preview, "Dashboard Preview", 14, MUTED, true);
-        var previewBal = text(preview, balanceHiddenPreview ? "₹ ••••••" : "₹72,324.11", 28, INK, true);
-        previewBal.setFontFeatureSettings("tnum");
-        var example = new LinearLayout(this);
-        preview.addView(example);
-        splitControl(example, balanceHiddenPreview ? "Show Balance" : "Hide Balance", false,
-            () -> { balanceHiddenPreview = !balanceHiddenPreview; render(); });
-        splitControl(example, previewWeekly ? "7 Days" : "30 Days", false,
-            () -> { previewWeekly = !previewWeekly; render(); });
-        var track = new View(this);
-        track.setBackground(shape(theme.accentSurface(), 5));
-        preview.addView(track, new LinearLayout.LayoutParams(dp(previewWeekly ? 112 : 196), dp(5)));
+    private void appearanceScreen() { SettingsDialogCoordinator.appearanceScreen(this); }
 
-        var display = card(content, SURFACE);
-        text(display, "Display Mode", ThemeTokens.HEADING, INK, true);
-        String mode = prefs.mode();
-        String modeLabel = switch (mode) { case "light" -> "Light"; case "dark" -> "Dark";
-            case "amoled" -> "AMOLED"; default -> "System"; };
-        button(display, modeLabel + "  ▾", () -> {
-            String[] keys = {"system", "light", "dark", "amoled"};
-            PrivacyDialog.builder(this).setTitle(R.string.ui_title_display_mode_8ce318)
-                .setSingleChoiceItems(new String[]{"System", "Light", "Dark", "AMOLED"}, Arrays.asList(keys).indexOf(mode),
-                    (dialog, which) -> { dialog.dismiss(); updateAppearance(() -> prefs.setMode(keys[which])); })
-                .setNegativeButton(R.string.ui_button_cancel_19766e, null).show();
-        });
-        rowsHeading(content, "Color Themes");
-        var palettes = ThemePalette.values();
-        for (int i = 0; i < palettes.length; i += 2) {
-            var row = new LinearLayout(this);
-            content.addView(row);
-            for (int j = i; j < Math.min(i + 2, palettes.length); j++) {
-                var palette = palettes[j];
-                boolean selected = "preset".equals(prefs.source()) && prefs.palette() == palette;
-                var tile = column();
-                tile.setPadding(dp(14), dp(14), dp(14), dp(14));
-                tile.setMinimumHeight(dp(92));
-                var tileBg = shape(selected ? theme.surfaceRaised() : SURFACE, ThemeTokens.CARD_RADIUS);
-                tileBg.setStroke(dp(selected ? 2 : 1), selected ? theme.accentSurface() : OUTLINE);
-                tile.setBackground(new RippleDrawable(ColorStateList.valueOf((PINE & 0x00FFFFFF) | 0x24000000), tileBg, null));
-                var dimensions = new LinearLayout.LayoutParams(0, -2, 1);
-                dimensions.setMargins(dp(4), dp(4), dp(4), dp(4));
-                row.addView(tile, dimensions);
-                var swatches = new LinearLayout(this);
-                tile.addView(swatches);
-                for (int color : new int[]{palette.primary, palette.secondary, palette.lightBackground}) {
-                    var swatch = new View(this);
-                    swatch.setBackground(shape(color, 8));
-                    var size = new LinearLayout.LayoutParams(dp(20), dp(20));
-                    size.setMarginEnd(dp(5));
-                    swatches.addView(swatch, size);
-                }
-                text(tile, palette.label, 14, INK, true);
-                if (selected) text(tile, "Selected", 12, theme.accentSurface(), true);
-                tile.setSelected(selected);
-                tile.setFocusable(true);
-                tile.setContentDescription(palette.label + (selected ? ", selected" : ""));
-                tile.setOnClickListener(view -> {
-                    view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
-                    updateAppearance(() -> prefs.setPalette(palette));
-                });
-            }
-        }
-        var extra = card(content, SURFACE);
-        var wallpaper = new Switch(dialogContext());
-        wallpaper.setText(R.string.ui_text_material_you_wallpaper_colors_d0525d);
-        wallpaper.setTextColor(INK);
-        wallpaper.setMinHeight(dp(ThemeTokens.TOUCH));
-        wallpaper.setEnabled(android.os.Build.VERSION.SDK_INT >= 31);
-        wallpaper.setChecked("dynamic".equals(prefs.source()) && wallpaper.isEnabled());
-        extra.addView(wallpaper);
-        if (!wallpaper.isEnabled()) text(extra, "Available on Android 12 and later", 12, MUTED, false);
-        wallpaper.setOnCheckedChangeListener((view, checked) -> updateAppearance(() -> prefs.setDynamic(checked)));
-        button(extra, "Custom Accent" + ("custom".equals(prefs.source()) ? " · Selected" : ""), () -> customAccent(prefs));
-        button(extra, "Reset Appearance", () -> updateAppearance(prefs::reset));
-    }
+    private void workbenchSettings() { SettingsDialogCoordinator.workbenchSettings(this); }
 
-    private boolean balanceHiddenPreview;
-    private boolean previewWeekly;
+    private void enableNotificationDelivery(boolean otp) { SettingsDialogCoordinator.enableNotificationDelivery(this, otp); }
 
-    private void customAccent(ThemePreferences prefs) {
-        var form = column();
-        form.setPadding(dp(18), 0, dp(18), 0);
-        var input = new EditText(dialogContext());
-        input.setSingleLine(true);
-        input.setHint(R.string.ui_text_rrggbb_7c13bc);
-        input.setText(String.format(Locale.ROOT, "#%06X", prefs.custom() & 0xFFFFFF));
-        form.addView(input);
-        var swatches = new LinearLayout(this);
-        form.addView(swatches);
-        for (var palette : ThemePalette.values()) {
-            var swatch = new View(this);
-            swatch.setBackground(shape(palette.primary, 10));
-            swatch.setContentDescription(palette.label);
-            var params = new LinearLayout.LayoutParams(0, dp(ThemeTokens.TOUCH), 1);
-            params.setMarginEnd(dp(2));
-            swatches.addView(swatch, params);
-            swatch.setOnClickListener(view -> input.setText(String.format(Locale.ROOT, "#%06X", palette.primary & 0xFFFFFF)));
-        }
-        var dialog = PrivacyDialog.builder(this).setTitle(R.string.ui_title_custom_accent_15b676).setView(form)
-            .setNegativeButton(R.string.ui_button_cancel_19766e, null).setPositiveButton(R.string.ui_button_apply_31e392, null).show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
-            String hex = input.getText().toString().trim();
-            if (!hex.matches("#[0-9a-fA-F]{6}")) { input.setError("Enter a color like #2563EB"); return; }
-            dialog.dismiss();
-            updateAppearance(() -> prefs.setCustom(Color.parseColor(hex)));
-        });
-    }
-
-    private void addSpendingWidget(Class<? extends android.appwidget.AppWidgetProvider> provider, int title) {
-        var manager = android.appwidget.AppWidgetManager.getInstance(this);
-        boolean pinned = manager != null && manager.isRequestPinAppWidgetSupported()
-            && manager.requestPinAppWidget(new android.content.ComponentName(this, provider), null, null);
-        if (!pinned) {
-            PrivacyDialog.builder(this).setTitle(title)
-                .setMessage(R.string.widget_add_instructions).setPositiveButton(android.R.string.ok, null).show();
-        } else if (WidgetPrivacy.shouldShowFirstRunTip(this)) {
-            toast("Tip: You Can Hide Widget Amounts Anytime in Settings > Widgets");
-            WidgetPrivacy.dismissFirstRunTip(this);
-        }
-    }
-
-    private void editCashChipAmounts() {
-        int[] current = WidgetPrivacy.cashChips(this);
-        var panel = column();
-        panel.setPadding(dp(20), dp(12), dp(20), dp(8));
-        var inputs = new EditText[3];
-        for (int i = 0; i < 3; i++) {
-            var field = new EditText(dialogContext());
-            field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-            field.setSingleLine(true);
-            field.setHint("Preset " + (i + 1) + " (₹)");
-            field.setText(Integer.toString(current[i]));
-            field.setTextColor(INK);
-            panel.addView(field);
-            inputs[i] = field;
-        }
-        var dialog = PrivacyDialog.builder(this)
-            .setTitle(R.string.ui_title_cash_quick_tap_amounts_1a980b)
-            .setView(panel)
-            .setNegativeButton(R.string.ui_button_cancel_19766e, null)
-            .setPositiveButton(R.string.ui_button_save_1509f5, null)
-            .show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            try {
-                int a = Integer.parseInt(inputs[0].getText().toString().trim());
-                int b = Integer.parseInt(inputs[1].getText().toString().trim());
-                int c = Integer.parseInt(inputs[2].getText().toString().trim());
-                if (a <= 0 || b <= 0 || c <= 0) throw new IllegalArgumentException();
-                WidgetPrivacy.setCashChips(this, a, b, c);
-                toast("Saved Cash Quick-Tap Amounts");
-                dialog.dismiss();
-            } catch (Exception invalid) {
-                toast("Enter Positive Rupee Amounts");
-            }
-        });
-    }
-
-    private void settingsRow(LinearLayout group, int iconRes, String title, String description, Runnable action) {
-        var row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(dim(R.dimen.settings_row_height));
-        row.setPadding(0, dp(8), 0, dp(8));
-        row.setClickable(true);
-        row.setFocusable(true);
-        row.setOnClickListener(v -> action.run());
-
-        var icon = new ImageView(this);
-        icon.setImageResource(iconRes);
-        icon.setColorFilter(theme.accentSurface());
-        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        var iconParams = new LinearLayout.LayoutParams(dp(22), dp(22));
-        iconParams.setMarginEnd(dp(12));
-        row.addView(icon, iconParams);
-
-        var texts = column();
-        text(texts, title, 15, INK, true);
-        if (description != null && !description.isEmpty()) {
-            var sub = text(texts, description, 12, MUTED, false);
-            sub.setMaxLines(2);
-            sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        }
-        row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
-
-        var chevron = new ImageView(this);
-        chevron.setImageResource(R.drawable.ic_chevron_right);
-        chevron.setColorFilter(MUTED);
-        chevron.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        var chevLp = new LinearLayout.LayoutParams(dp(16), dp(16));
-        chevLp.setMarginStart(dp(8));
-        row.addView(chevron, chevLp);
-        group.addView(row);
-    }
-
-    private void settingsSwitchRow(LinearLayout group, int iconRes, String title, String description, boolean checked,
-                                   CompoundButton.OnCheckedChangeListener onChange) {
-        var row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(dim(R.dimen.settings_row_height));
-        row.setPadding(0, dp(8), 0, dp(8));
-
-        var icon = new ImageView(this);
-        icon.setImageResource(iconRes);
-        icon.setColorFilter(theme.accentSurface());
-        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        var iconParams = new LinearLayout.LayoutParams(dp(22), dp(22));
-        iconParams.setMarginEnd(dp(12));
-        row.addView(icon, iconParams);
-
-        var texts = column();
-        text(texts, title, 15, INK, true);
-        if (description != null && !description.isEmpty()) {
-            var sub = text(texts, description, 12, MUTED, false);
-            sub.setMaxLines(2);
-            sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        }
-        row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
-
-        var toggle = new Switch(dialogContext());
-        toggle.setChecked(checked);
-        toggle.setContentDescription(title);
-        toggle.setOnCheckedChangeListener(onChange);
-        row.addView(toggle);
-        group.addView(row);
-    }
-
-    private void workbenchSettings() {
-        var accountGroup = card(content, SURFACE);
-        text(accountGroup, "Data & Accounts", 16, theme.accentSurface(), true);
-        if (BuildConfig.FINANCE_ONLY) {
-            settingsRow(accountGroup, R.drawable.nav_accounts, "Workbench Pro",
-                "Manage subscription and unlocked features.", () -> ProBilling.show(this));
-        }
-        settingsRow(accountGroup, R.drawable.nav_backup, "Backup & Restore",
-            "Export or restore encrypted .swb archives.", () -> { page = "Backup"; render(); });
-        settingsRow(accountGroup, R.drawable.nav_spending, "Manage Categories",
-            "Create, rename, reassign, or merge spending categories.", () -> withFullArchive(() -> dailyScreen().manageCategories()));
-        settingsRow(accountGroup, R.drawable.nav_inbox, "Source Messages (SMS Inbox)",
-            BuildConfig.FINANCE_ONLY ? "Inspect imported bank SMS messages." : "Inspect raw imported SMS messages.",
-            () -> navigate("Inbox"));
-        if (!BuildConfig.FINANCE_ONLY) {
-            settingsRow(accountGroup, R.drawable.nav_inbox, "Promotional Offers SMS",
-                "Browse offers and coupon messages separately from spending.",
-                () -> navigate("Offers"));
-        }
-        settingsRow(accountGroup, R.drawable.finance_search, "Search All Expenses",
-            "Filter expenses across months, tags, amounts, and payment methods.",
-            () -> withFullArchive(() -> dailyScreen().search()));
-        settingsRow(accountGroup, R.drawable.nav_inbox, "Original Expense SMS",
-            "Inspect source bank messages grouped by detected expense.",
-            () -> withFullArchive(() -> dailyScreen().originalMessages()));
-        if (BuildConfig.FINANCE_ONLY) {
-            settingsRow(accountGroup, R.drawable.nav_inbox, "Clear Imported Bank SMS",
-                "Remove imported bank alerts and alert history.", this::clearBankSms);
-        }
-
-        var appearanceGroup = card(content, SURFACE);
-        text(appearanceGroup, "Appearance", 16, theme.accentSurface(), true);
-        settingsRow(appearanceGroup, R.drawable.nav_settings, "Theme & Palette",
-            "Choose System, Light, Dark, or AMOLED colors.", () -> { page = "Appearance"; render(); });
-        settingsSwitchRow(appearanceGroup, R.drawable.balance_show, "Allow Screenshots",
-            "Allow screenshots and screen sharing of visible content.", screenshotsAllowed(),
-            (view, enabled) -> setScreenshotsAllowed(enabled));
-
-        var mindfulGroup = card(content, SURFACE);
-        text(mindfulGroup, "Mindful Spending", 16, theme.accentSurface(), true);
-        if(BuildConfig.PHONE_SMS)settingsRow(mindfulGroup,R.drawable.nav_spending,"Parsing Coverage","Review masked bank SMS templates and teach future matches locally.",()->startActivity(ParsingCoverageActivity.intent(this)));
-        settingsRow(mindfulGroup, R.drawable.nav_spending, "Price In Goal Terms", "Confirm work hours, income and review waiting purchases.", () -> startActivity(MindfulProgrammeActivity.intent(this)));
-        var mindfulness = new NotificationPreferences(this);
-        settingsRow(mindfulGroup, R.drawable.nav_spending, "Weekly Allowance",
-            "Set a weekly limit and choose which spending categories count.", this::editWeeklyAllowance);
-        settingsSwitchRow(mindfulGroup, R.drawable.nav_spending, "Weekly Amount Left on Debits",
-            "Include the remaining weekly allowance on spending notifications.", mindfulness.feature("weekly_allowance", true),
-            (v, enabled) -> mindfulness.featureSet("weekly_allowance", enabled));
-        String[] levels = {"Gentle", "Balanced", "Strict"};
-        settingsRow(mindfulGroup, R.drawable.nav_home, "Mindful Spending Level · " + levels[mindfulness.level()],
-            "Gentle allows 1 smart prompt/day; Balanced and Strict allow up to 3.", () ->
-                PrivacyDialog.builder(this).setTitle(R.string.ui_title_mindful_spending_level_daabd5)
-                    .setSingleChoiceItems(levels, mindfulness.level(), (dialog, which) -> {
-                        mindfulness.level(which); dialog.dismiss(); render();
-                    }).setNegativeButton(R.string.ui_button_close_7d9eb7, null).show());
-        int[] thresholds = {75, 80, 85, 90};
-        String[] thresholdLabels = {"75%", "80%", "85%", "90%"};
-        settingsRow(mindfulGroup, R.drawable.nav_spending, "Budget Alert Threshold · " + mindfulness.budgetThreshold() + "%",
-            "Notify and offer a weekly pledge when category spending hits this mark.", () ->
-                PrivacyDialog.builder(this).setTitle(R.string.ui_title_budget_alert_threshold_bb56ff)
-                    .setItems(thresholdLabels, (dialog, which) -> {
-                        mindfulness.budgetThreshold(thresholds[which]); render();
-                    }).setNegativeButton(R.string.ui_button_close_7d9eb7, null).show());
-        long pausePaise = mindfulness.bigSpendPausePaise();
-        settingsRow(mindfulGroup, R.drawable.nav_trips, "Big-Spend Pause · " + (pausePaise > 0 ? Trip.money(pausePaise) : "Off"),
-            "Show a brief pause before large purchases in Check Before You Buy.", () -> {
-                var input = new EditText(dialogContext());
-                input.setInputType(InputType.TYPE_CLASS_NUMBER);
-                if (pausePaise > 0) input.setText(Long.toString(pausePaise / 100));
-                PrivacyDialog.builder(this).setTitle(R.string.ui_title_pause_before_a_big_spend_03b301)
-                    .setMessage(R.string.ui_text_show_a_brief_pause_inside_check_before_y_c7c74b)
-                    .setView(input).setNegativeButton(R.string.ui_button_cancel_19766e, null)
-                    .setPositiveButton(R.string.ui_button_save_1509f5, (d, w) -> {
-                        BigDecimal val = PaydayPlan.amount(input.getText().toString().trim());
-                        mindfulness.bigSpendPausePaise(val.signum() > 0 ? CategorySplit.paise(val) : 0L);
-                        render();
-                    }).show();
-            });
-        settingsSwitchRow(mindfulGroup, R.drawable.nav_spending, "Days & Work Hours on Alerts",
-            "Show spending in days of daily pace and work hours.", mindfulness.feature("comparison", true),
-            (v, enabled) -> mindfulness.feature("comparison", enabled));
-        settingsSwitchRow(mindfulGroup, R.drawable.nav_accounts, "Bill Reminders",
-            "Remind ahead of upcoming credit card and EMI due dates.", mindfulness.feature("reminders", FinanceAlerts.optedIn(this, false)),
-            (v, enabled) -> mindfulness.feature("reminders", enabled));
-        settingsSwitchRow(mindfulGroup, R.drawable.nav_accounts, "Bill & EMI Shortfall Alerts",
-            "Warn when bank balance is below upcoming bills or EMIs.", mindfulness.feature("shortfall", true),
-            (v, enabled) -> mindfulness.feature("shortfall", enabled));
-        settingsSwitchRow(mindfulGroup, R.drawable.nav_inbox, "Bulk Category Review",
-            "Show label prompts for unlabelled spending on Today and Insights.", mindfulness.feature("review", true),
-            (v, enabled) -> { mindfulness.feature("review", enabled); render(); });
-        settingsSwitchRow(mindfulGroup, R.drawable.nav_inbox, "Auto-Categorize",
-            "Automatically categorize common Indian merchants and UPI debits on-device.",
-            mindfulness.feature("auto_categorize", true),
-            (v, enabled) -> {
-                mindfulness.feature("auto_categorize", enabled);
-                ensureParsedIndexIfNeeded();
-                render();
-            });
-        settingsRow(mindfulGroup, R.drawable.nav_inbox, "Reset Auto Categories",
-            "Clear automatic categories while preserving your manual edits.", () -> {
-                if (busy || store == null) return;
-                worker.execute(() -> {
-                    store.clearAutoCategories();
-                    runOnUiThread(() -> {
-                        toast("Cleared automatic categories.");
-                        ensureParsedIndexIfNeeded();
-                        render();
-                    });
-                });
-            });
-        settingsSwitchRow(mindfulGroup, R.drawable.nav_inbox, "Learn Repeated Categories",
-            "Offer to remember merchant category rules automatically.", mindfulness.feature("learn", true),
-            (v, enabled) -> mindfulness.feature("learn", enabled));
-        settingsRow(mindfulGroup, R.drawable.nav_settings, "My Names and UPI IDs",
-            daily.get("self_ids").trim().isEmpty()
-                ? "Exclude transfers to your own accounts or UPI IDs."
-                : "Configured · " + daily.get("self_ids").trim(),
-            this::configureSelfIds);
-        settingsSwitchRow(mindfulGroup, R.drawable.nav_home, "Pace Card on Today",
-            "Show today's daily pace card at the top of Today.", mindfulness.feature("home", true),
-            (v, enabled) -> { mindfulness.feature("home", enabled); render(); });
-        settingsSwitchRow(mindfulGroup, R.drawable.nav_spending, "Monthly Category Total on Debits",
-            "Include adjusted category totals on debit notifications.", mindfulness.feature("totals", true),
-            (v, enabled) -> mindfulness.feature("totals", enabled));
-        settingsRow(mindfulGroup, R.drawable.nav_inbox, "Notification Settings",
-            "Configure transaction, OTP, trip, and quiet-hours channels.", () ->
-                startActivity(new Intent(this, AlertsActivity.class).putExtra(AlertsActivity.SETTINGS, true)));
-        settingsRow(mindfulGroup, R.drawable.nav_inbox, "Alert Center",
-            "View 30-day device-local alert history.", () -> startActivity(new Intent(this, AlertsActivity.class)));
-
-        var privacyGroup = card(content, SURFACE);
-        text(privacyGroup, "Privacy & Security", 16, theme.accentSurface(), true);
-        settingsRow(privacyGroup, R.drawable.balance_hide, "Workbench PIN Lock",
-            GateActivity.pinEnabled(this) ? "6-digit PIN enabled; widgets and OTPs protected." : "Protect app launch, widgets, and OTP copy with a PIN.",
-            this::configureLock);
-        settingsSwitchRow(privacyGroup, R.drawable.nav_inbox, "Styled Transaction & OTP Cards",
-            "Off follows your phone's notification style. On uses Workbench cards.", mindfulness.feature("cards", false),
-            (v, enabled) -> mindfulness.featureSet("cards", enabled));
-        if (!BuildConfig.PRIVACY_POLICY_URL.isEmpty()) {
-            settingsRow(privacyGroup, R.drawable.nav_settings, "Privacy Policy",
-                "Read how Workbench keeps data on your device.", () -> {
-                    try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.PRIVACY_POLICY_URL))); }
-                    catch (android.content.ActivityNotFoundException missing) { toast("No browser is available."); }
-                });
-        }
-        if (!BuildConfig.FINANCE_ONLY) locationSettings();
-
-        var widgetGroup = card(content, SURFACE);
-        text(widgetGroup, "Widgets", 16, theme.accentSurface(), true);
-        if (WidgetPrivacy.shouldShowFirstRunTip(this)) {
-            var tipRow = card(widgetGroup, theme.surfaceRaised());
-            text(tipRow, "Privacy Tip", 13, theme.attention(), true);
-            text(tipRow, "Widgets show today's pace and amounts by default. Turn on Hide Amounts Below If Others See Your Home Screen.", 13, MUTED, false);
-            var tipBtn = button(tipRow, "Got It", () -> {
-                WidgetPrivacy.dismissFirstRunTip(this);
-                render();
-            });
-            tipBtn.setTextSize(13);
-        }
-        settingsSwitchRow(widgetGroup, R.drawable.nav_spending, getString(R.string.widget_hide_amounts),
-            getString(R.string.widget_hide_amounts_summary), WidgetPrivacy.hideAmountsSetting(this),
-            (view, enabled) -> {
-                WidgetPrivacy.setHideAmounts(this, enabled);
-                toast(enabled ? "Amounts Hidden" : "Amounts Shown");
-                render();
-            });
-        settingsRow(widgetGroup, R.drawable.nav_home, getString(R.string.payday_label),
-            "Add Daily Pace 4x2 widget.", () -> addSpendingWidget(PaydayWidget.class, R.string.payday_label));
-        settingsRow(widgetGroup, R.drawable.nav_home, getString(R.string.widget_pace_ring_label),
-            getString(R.string.widget_pace_ring_description), () -> addSpendingWidget(PaceRingWidget.class, R.string.widget_pace_ring_label));
-        settingsRow(widgetGroup, R.drawable.nav_home, getString(R.string.widget_quick_pace_label),
-            getString(R.string.widget_quick_pace_description), () -> addSpendingWidget(QuickPaceWidget.class, R.string.widget_quick_pace_label));
-        settingsRow(widgetGroup, R.drawable.nav_inbox, getString(R.string.widget_needs_you_label),
-            getString(R.string.widget_needs_you_description), () -> addSpendingWidget(NeedsYouWidget.class, R.string.widget_needs_you_label));
-        settingsRow(widgetGroup, R.drawable.nav_home, getString(R.string.widget_pause_label),
-            getString(R.string.widget_pause_description), () -> addSpendingWidget(PauseWidget.class, R.string.widget_pause_label));
-        settingsRow(widgetGroup, R.drawable.nav_plan, getString(R.string.widget_waiting_label),
-            getString(R.string.widget_waiting_description), () -> addSpendingWidget(WaitingListWidget.class, R.string.widget_waiting_label));
-        settingsRow(widgetGroup, R.drawable.nav_spending, getString(R.string.widget_saved_label),
-            getString(R.string.widget_saved_description), () -> addSpendingWidget(SavedByWaitingWidget.class, R.string.widget_saved_label));
-        settingsRow(widgetGroup, R.drawable.nav_spending, getString(R.string.widget_add),
-            getString(R.string.widget_description), () -> addSpendingWidget(SpendingWidget.class, R.string.widget_label));
-        settingsRow(widgetGroup, R.drawable.nav_spending, getString(R.string.widget_daily_add),
-            getString(R.string.widget_daily_description), () -> addSpendingWidget(DailySpendingWidget.class, R.string.widget_daily_label));
-        settingsRow(widgetGroup, R.drawable.nav_spending, "Add Category Limit Widget",
-            getString(R.string.widget_category_description), () -> addSpendingWidget(CategoryBudgetWidget.class, R.string.widget_category_label));
-        settingsRow(widgetGroup, R.drawable.nav_spending, getString(R.string.widget_label_spending_label),
-            getString(R.string.widget_label_spending_description), () -> addSpendingWidget(LabelSpendingWidget.class, R.string.widget_label_spending_label));
-        settingsRow(widgetGroup, R.drawable.nav_activity, getString(R.string.widget_week_streak_label),
-            getString(R.string.widget_week_streak_description), () -> addSpendingWidget(WeekStreakWidget.class, R.string.widget_week_streak_label));
-        settingsRow(widgetGroup, R.drawable.nav_spending, getString(R.string.widget_log_cash_label),
-            getString(R.string.widget_log_cash_description), () -> addSpendingWidget(LogCashWidget.class, R.string.widget_log_cash_label));
-        settingsRow(widgetGroup, R.drawable.nav_spending, "Cash Quick-Tap Amounts",
-            "Customize ₹50, ₹100, ₹200 preset chips on the Log Cash widget.", this::editCashChipAmounts);
-        settingsRow(widgetGroup, R.drawable.nav_spending, "Add Balance After Commitments Widget",
-            getString(R.string.widget_outlook_description), () -> addSpendingWidget(MonthlyOutlookWidget.class, R.string.widget_outlook_label));
-        settingsRow(widgetGroup, R.drawable.nav_plan, getString(R.string.widget_coming_up_label),
-            getString(R.string.widget_coming_up_description), () -> addSpendingWidget(ComingUpWidget.class, R.string.widget_coming_up_label));
-        settingsRow(widgetGroup, R.drawable.nav_plan, getString(R.string.widget_countdown_label),
-            getString(R.string.widget_countdown_description), () -> addSpendingWidget(PaydayCountdownWidget.class, R.string.widget_countdown_label));
-        settingsRow(widgetGroup, R.drawable.nav_accounts, getString(R.string.widget_cc_add),
-            getString(R.string.widget_cc_description), () -> addSpendingWidget(CreditCardWidget.class, R.string.widget_cc_label));
-
-        var advancedGroup = card(content, SURFACE);
-        text(advancedGroup, "Advanced", 16, theme.accentSurface(), true);
-        if (!BuildConfig.FINANCE_ONLY) {
-            settingsRow(advancedGroup, R.drawable.nav_home, "Buy Me a Coffee",
-                "Support independent SMS Workbench development.", this::openCoffee);
-            settingsRow(advancedGroup, R.drawable.nav_accounts, "UPI Support",
-                "Support via UPI.", this::openUpiSupport);
-            var preferences = supportPreferences();
-            settingsSwitchRow(advancedGroup, R.drawable.nav_inbox, "Occasional Support Reminders",
-                "Show an occasional support prompt on Home.", preferences.getBoolean("enabled", true),
-                (view, enabled) -> preferences.edit().putBoolean("enabled", enabled).remove("visible_until").apply());
-        }
-        if (BuildConfig.DEBUG) {
-            settingsRow(advancedGroup, R.drawable.nav_settings, "Widget Gallery (Debug)",
-                "Preview all 15 Home Widgets across states, sizes, and 130% text scale.", () -> {
-                    startActivity(new Intent().setClassName(this, "app.smsworkbench.WidgetGalleryActivity"));
-                });
-            settingsRow(advancedGroup, R.drawable.nav_settings, "Rebuild Derived Index",
-                "Recompute indexed transactions table from stored SMS.", () -> {
-                    if (busy || !archiveReady || store == null) return;
-                    run("Rebuilding Derived Index...", () -> {
-                        long start = System.nanoTime();
-                        int count = store.rebuildParsedIndex(messages, daily, adjustments, zone);
-                        long ms = Math.round((System.nanoTime() - start) / 1e6);
-                        return "Indexed " + count + " messages in " + ms + " ms";
-                    }, msg -> toast(msg));
-                });
-        }
-
-        var about = card(content, SURFACE);
-        text(about, "About", 16, MINT_INK, true);
-        text(about, getString(R.string.app_name), 15, INK, true);
-        text(about, installedVersion(), 13, MUTED, false);
-    }
-
-    private void featureSwitch(LinearLayout panel, String label, String key, boolean initial) {
-        var prefs = new NotificationPreferences(this);
-        var toggle = new Switch(this);
-        toggle.setText(label);
-        toggle.setMinHeight(dp(48));
-        toggle.setTextColor(INK);
-        toggle.setChecked(prefs.feature(key, initial));
-        panel.addView(toggle);
-        toggle.setOnCheckedChangeListener((view, checked) -> {
-            prefs.featureSet(key, checked);
-            if ("reminders".equals(key) && checked && android.os.Build.VERSION.SDK_INT >= 33 &&
-                    checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
-                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 601);
-            if ("reminders".equals(key) && archiveReady && !demo) {
-                var snapshot = new WorkbenchData(new Archive.State(messages,deletedMessages),Collections.emptyList(),daily);
-                worker.execute(() -> BillNotifier.schedule(this,snapshot));
-            }
-        });
-    }
-
-    private void locationSettings() {
-        var location = card(content, SURFACE);
-        text(location, "Expense location", 19, INK, true);
-        text(location, "Save an approximate phone location when a new expense SMS arrives. View it in the message details.", 14, MUTED, false);
-        boolean enabled = ExpenseLocation.enabled(this);
-        text(location, ExpenseLocation.status(this), 14, MUTED, true);
-        button(location, enabled ? "Turn off expense location" : "Enable expense location", () -> {
-            ExpenseLocation.enable(this, !enabled);
-            if (!enabled && !ExpenseLocation.allowed(this)) requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION}, 901);
-            render();
-        });
-        if (enabled && (!ExpenseLocation.allowed(this) || !FinanceAlerts.canReceive(this) || android.os.Build.VERSION.SDK_INT >= 29
-                && checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) != PackageManager.PERMISSION_GRANTED)) {
-            text(location, "Allow SMS and Location in Android settings. Choose Allow all the time for background capture.", 14, MUTED, false);
-            button(location, "Open app permissions", () -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.fromParts("package", getPackageName(), null))));
-        }
-    }
-
-    private String installedVersion() {
-        try {
-            var info = getPackageManager().getPackageInfo(getPackageName(), 0);
-            long build = android.os.Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
-            return "Version " + info.versionName + "  ·  Build " + build;
-        } catch (PackageManager.NameNotFoundException error) {
-            return "Version unavailable";
-        }
-    }
-
-    private void configureSelfIds() {
-        var fields = column();
-        fields.setPadding(dp(20), dp(8), dp(20), 0);
-        var input = new EditText(this);
-        input.setHint(R.string.ui_text_comma_or_line_separated_names_and_upi_id_379cbc);
-        input.setText(daily.get("self_ids"));
-        input.setMinLines(3);
-        input.setMaxLines(6);
-        input.setGravity(Gravity.TOP | Gravity.START);
-        fields.addView(input);
-        text(fields, "Transfers matching your own names or UPI IDs are treated as own transfers and excluded from spending.",
-            13, MUTED, false);
-        PrivacyDialog.builder(this)
-            .setTitle(R.string.ui_title_my_names_and_upi_ids_f999af)
-            .setView(fields)
-            .setNegativeButton(R.string.ui_button_cancel_19766e, null)
-            .setPositiveButton(R.string.ui_button_save_1509f5, (d, w) -> {
-                String cleaned = input.getText().toString().trim();
-                saveDaily(s -> s.with("self_ids", cleaned), () -> {
-                    toast(cleaned.isEmpty() ? "Cleared own names and UPI IDs." : "Saved own names and UPI IDs.");
-                    render();
-                });
-            })
-            .show();
-    }
-
-    private void notificationControls(boolean otp) {
-        var settings = card(content, SURFACE);
-        text(settings, otp ? "OTP notifications" : "Financial SMS notifications", 19, INK, true);
-        text(settings, otp ? "Show Copy OTP on recognized verification SMS notifications."
-            : "Get private alerts for recognized transactions and bill notices.", 14, MUTED, false);
-        boolean optedIn = FinanceAlerts.optedIn(this, otp);
-        boolean receive = FinanceAlerts.canReceive(this);
-        boolean appNotifications = FinanceAlerts.appNotificationsEnabled(this);
-        boolean channel = FinanceAlerts.channelEnabled(this, otp);
-        if (!optedIn) {
-            text(settings, "Off", 14, MUTED, true);
-            button(settings, otp ? "Enable OTP alerts" : "Enable financial SMS alerts", () -> configureAlerts(otp));
-            return;
-        }
-        if (!receive) {
-            text(settings, "Incoming SMS access needed", 14, MUTED, true);
-            button(settings, "Allow incoming SMS", () -> configureAlerts(otp));
-        } else if (!appNotifications) {
-            text(settings, "Android notifications are off for Workbench", 14, MUTED, true);
-            button(settings, "Allow notifications", () -> enableNotificationDelivery(otp));
-        } else if (!channel) {
-            text(settings, "This notification category is off in Android", 14, MUTED, true);
-            button(settings, "Open notification category", () -> openNotificationSettings(otp));
-        } else {
-            text(settings, "On", 14, MINT_INK, true);
-            if (otp) button(settings, "Send test notification", () -> {
-                if (!FinanceAlerts.testOtp(this)) {
-                    render();
-                    toast("Android could not post the test notification.");
-                }
-            });
-        }
-        button(settings, "Turn off alerts", () -> disableAlerts(otp));
-    }
-
-    private void configureAlerts(boolean otp) {
-        PrivacyDialog.builder(this).setTitle(otp ? "Enable OTP alerts" : "Enable financial SMS alerts")
-            .setMessage(BuildConfig.FINANCE_ONLY
-                ? "Allow Workbench to examine incoming SMS on this device and show notifications for supported bank alerts. Personal messages, offers and OTPs are skipped."
-                : "Allow Workbench to recognize these alerts in new texts. SMS analysis stays on this device.")
-            .setNegativeButton(R.string.ui_button_cancel_19766e, null)
-            .setPositiveButton(R.string.ui_button_continue_31fbef, (dialog, choice) -> {
-                if (FinanceAlerts.canReceive(this)) { enableNotificationDelivery(otp); return; }
-                requestPermissions(new String[]{Manifest.permission.RECEIVE_SMS}, otp ? OTP_SMS : ALERT_SMS);
-            }).show();
-    }
-
-    private void disableAlerts(boolean otp) {
-        FinanceAlerts.setOptIn(this, otp, false);
-        render();
-    }
-
-    private void enableNotificationDelivery(boolean otp) {
-        FinanceAlerts.setOptIn(this, otp, true);
-        FinanceAlerts.createChannel(this, otp);
-        if (android.os.Build.VERSION.SDK_INT >= 33 &&
-                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, otp ? OTP_NOTIFICATIONS : ALERT_NOTIFICATIONS);
-        } else {
-            finishEnablingAlerts(otp);
-        }
-    }
-
-    private void finishEnablingAlerts(boolean otp) {
-        render();
-        if (FinanceAlerts.canNotify(this, otp)) return;
-        PrivacyDialog.builder(this).setTitle(R.string.ui_title_notification_permission_unavailable_c9f061)
-            .setMessage(R.string.ui_text_enable_notifications_in_android_settings_465ef0)
-            .setNegativeButton(R.string.ui_button_close_7d9eb7, null)
-            .setPositiveButton(R.string.ui_button_settings_74a883, (dialog, choice) -> openNotificationSettings(otp))
-            .show();
-    }
-
-    private void openNotificationSettings(boolean otp) {
-        FinanceAlerts.createChannel(this, otp);
-        boolean appNotifications = FinanceAlerts.appNotificationsEnabled(this);
-        var intent = new Intent(appNotifications ? Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS : Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-            .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
-        if (appNotifications) intent.putExtra(Settings.EXTRA_CHANNEL_ID, FinanceAlerts.channel(otp));
-        startActivity(intent);
-    }
+    private void finishEnablingAlerts(boolean otp) { SettingsDialogCoordinator.finishEnablingAlerts(this, otp); }
 
     private Button monthButton(LinearLayout controls, String label, String description, int offset) {
         Button button = control(controls, label, false, "month", () -> {
@@ -5145,703 +3899,19 @@ public final class MainActivity extends GateActivity {
     }
 
     private void editCategory(Ledger.Message message, Runnable returnToList, java.util.function.Consumer<Boolean> onPanelEdited) {
-        var tx = message.transaction();
-        if (tx != null && tx.kind == FinanceSms.Kind.TRANSFER && FinanceSms.cardPayment(message.body)) {
-            var scroll = new ScrollView(this);
-            var box = column();
-            box.setPadding(dp(20), dp(12), dp(20), dp(12));
-            scroll.addView(box);
-            String suffix = TransactionParties.cardSuffix(message.body);
-            text(box, suffix.isEmpty() ? "Card Bill Payment" : "Card Bill Payment · •••• " + suffix, 16, INK, true);
-            text(box, money(tx.amount) + "  ·  " + MESSAGE_DATE.format(Instant.ofEpochMilli(message.date).atZone(zone)), 14, MUTED, false);
-            var avlLimit = CardAccounts.availableLimit(message.body);
-            if (avlLimit != null) text(box, "Available Limit · " + money(avlLimit), 14, MUTED, false);
-            text(box, "This is a payment to your credit card, so it is not counted as spending.", 14, INK, false);
-            var rawSms = text(box, message.body, 14, MUTED, false);
-            rawSms.setTextIsSelectable(true);
-            rawSms.setVisibility(View.GONE);
-            var showSms = button(box, "Show Original SMS", () -> {});
-            showSms.setOnClickListener(clicked -> {
-                boolean shown = rawSms.getVisibility() == View.VISIBLE;
-                rawSms.setVisibility(shown ? View.GONE : View.VISIBLE);
-                showSms.setText(shown ? "Show Original SMS" : "Hide Original SMS");
-            });
-            PrivacyDialog.builder(this)
-                .setTitle(R.string.ui_title_card_bill_payment_52238a)
-                .setView(scroll)
-                .setNegativeButton(returnToList == null ? "Close" : "Back", (dialog, choice) -> {
-                    if (returnToList != null) returnToList.run();
-                })
-                .show();
-            return;
-        }
-        if (message.hasSplit()) {
-            Runnable splitDone = onPanelEdited != null ? () -> onPanelEdited.accept(true) : returnToList;
-            PrivacyDialog.builder(this).setTitle(R.string.ui_title_edit_split_expense_b76a9f)
-                .setItems(new String[]{"Category split", "People split and repayments", "View spend location on map"}, (view, which) -> {
-                    if (which == 0) editCategorySplit(message, splitDone);
-                    else if (which == 1) openPeopleExpense(message, splitDone);
-                    else ExpenseLocation.openMap(this, message);
-                })
-                .setNegativeButton(R.string.ui_button_back_76900f, (view, choice) -> { if (returnToList != null) returnToList.run(); }).show();
-            return;
-        }
-        var scroll = new ScrollView(this);
-        var view = column();
-        view.setPadding(dp(20), dp(8), dp(20), dp(12));
-        scroll.addView(view);
-        String hint = CategoryReview.merchant(message);
-        String merchant = hint.isEmpty() ? sender(message) : hint;
-        text(view, merchant, 17, INK, true);
-        var transaction = message.transaction();
-        if (transaction != null) text(view, android.text.TextUtils.concat(AmountStyle.amount(this, transaction.kind, money(transaction.amount)), "  ·  "
-            + MESSAGE_DATE.format(Instant.ofEpochMilli(message.date).atZone(zone))), 15, MUTED, false);
-        button(view, "View spend location on map", () -> ExpenseLocation.openMap(this, message));
-        String currentCategory = Ledger.category(message);
-        text(view, "Current category  ·  " + daily.displayName(currentCategory), 14, MINT_INK, true);
-        var sms = text(view, message.body, 14, MUTED, false);
-        sms.setTextIsSelectable(true);
-        sms.setVisibility(View.GONE);
-        var toggle = button(view, "Show original SMS", () -> {});
-        toggle.setOnClickListener(clicked -> {
-            boolean expanded = sms.getVisibility() == View.VISIBLE;
-            sms.setVisibility(expanded ? View.GONE : View.VISIBLE);
-            toggle.setText(expanded ? "Show original SMS" : "Hide original SMS");
-        });
-
-        Button splitAction = Ledger.expense(message) != null ? button(view, "Split expense", () -> {}) : null;
-        Button peopleAction = Ledger.expense(message) != null
-            ? button(view, message.hasPeople() ? "People split and repayments" : "Split with people", () -> {}) : null;
-
-        var original = new Ledger.Message(message.sender, message.body, message.date, message.type, message.starred);
-        var options = new ArrayList<String>();
-        options.add(null);
-        options.addAll(daily.categories());
-        if (message.categoryOverride != null && !options.contains(message.categoryOverride))
-            options.add(message.categoryOverride);
-        if (!message.hasPeople() && !options.contains(Ledger.EXCLUDED)) options.add(Ledger.EXCLUDED);
-        int current = options.indexOf(message.categoryOverride);
-        String[] labels = options.stream().map(id -> id == null ? "Automatic · " + daily.displayName(Ledger.category(original))
-            : daily.displayName(id)).toArray(String[]::new);
-        var picker = new OptionPicker(this, "Spending category", labels, current);
-        view.addView(picker);
-        if (!hint.trim().isEmpty()) button(view, "Remember for this merchant", () -> {
-            int position = picker.getSelectedItemPosition();
-            if (position <= 0 || position >= options.size() || Ledger.EXCLUDED.equals(options.get(position))) { toast("Choose a spending category first"); return; }
-            String category = options.get(position), vendor = DailyLedger.key(hint);
-            var snapshotMessages = messages;
-            var snapshotDaily = daily;
-            run("Finding Similar Transactions...", () -> {
-                if (store != null && !demo) store.warmAllMerchants(snapshotMessages);
-                var matches = new ArrayList<Ledger.Message>();
-                for (var m : snapshotMessages) if (!m.hasSplit() && m.categoryOverride == null && Ledger.expense(m) != null
-                    && snapshotDaily.category(m).isEmpty() && vendor.equals(DailyLedger.key(CategoryReview.merchant(m)))) matches.add(m);
-                return matches.stream().map(m -> MESSAGE_DATE.format(Instant.ofEpochMilli(m.date).atZone(zone)) + " · " + money(Ledger.expense(m))).toArray(String[]::new);
-            }, rows -> {
-                var previousDaily = daily;
-                Runnable afterChange = () -> {
-                    if (onPanelEdited != null) onPanelEdited.accept(true);
-                    else render();
-                };
-                Runnable future = () -> saveDailyInternal(d -> d.with("merchant:" + vendor, category)
-                    .with("merchantdate:" + vendor, Long.toString(System.currentTimeMillis()))
-                    .with("category:" + message.fingerprint(), category), afterChange, onPanelEdited != null, null);
-                PrivacyDialog.builder(this).setTitle("Apply to " + rows.length + " Similar Transactions?")
-                    .setItems(rows, null).setNegativeButton(R.string.ui_button_cancel_19766e, null).setNeutralButton(R.string.ui_button_future_only_8e9b32, (v, w) -> future.run())
-                    .setPositiveButton(R.string.ui_button_apply_to_all_4e511c, (v, w) -> saveDailyInternal(d -> d.with("merchant:" + vendor, category)
-                        .with("merchantdate:" + vendor, "0").with("category:" + message.fingerprint(), category), () -> {
-                            afterChange.run();
-                            PrivacyDialog.builder(this)
-                                .setTitle("Applied to " + rows.length + " Similar Transactions")
-                                .setMessage("Saved " + hint + " → " + category + ".")
-                                .setPositiveButton(R.string.ui_button_ok_565339, null)
-                                .setNeutralButton(R.string.ui_button_undo_a8283a, (ud, uw) -> saveDailyInternal(d -> previousDaily, afterChange, onPanelEdited != null, null))
-                                .show();
-                        }, onPanelEdited != null, null)).show();
-            });
-        });
-        var builder = PrivacyDialog.builder(this).setTitle(R.string.ui_title_change_spending_category_1535dd).setView(scroll)
-            .setNegativeButton(returnToList == null ? "Cancel" : "Back", (dialog, choice) -> {
-                if (returnToList != null) returnToList.run();
-            }).setPositiveButton(R.string.ui_button_save_category_6fc49b, null);
-        if (returnToList != null) builder.setOnCancelListener(dialog -> returnToList.run());
-        var dialog = builder.show();
-        Runnable subEditDone = onPanelEdited != null ? () -> onPanelEdited.accept(true) : returnToList;
-        if (splitAction != null) splitAction.setOnClickListener(clicked -> {
-            dialog.dismiss();
-            editCategorySplit(message, subEditDone);
-        });
-        if (peopleAction != null) peopleAction.setOnClickListener(clicked -> {
-            dialog.dismiss();
-            openPeopleExpense(message, subEditDone);
-        });
-        var saveButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-        saveButton.setEnabled(false);
-        picker.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            public void onItemSelected(AdapterView<?> parent, View row, int position, long id) { saveButton.setEnabled(position != current); }
-            public void onNothingSelected(AdapterView<?> parent) { saveButton.setEnabled(false); }
-        });
-        saveButton.setOnClickListener(clicked -> {
-            if (busy) { toast("Another operation is in progress."); return; }
-            int selected = picker.getSelectedItemPosition();
-            if (selected == current || selected < 0) return;
-            String chosen = options.get(selected);
-            dialog.dismiss();
-            if (!demo && message.categoryOverride == null && chosen != null && !Ledger.EXCLUDED.equals(chosen)) {
-                saveDailyInternal(d -> d.with("category:" + message.fingerprint(), chosen), () -> {
-                    toast("Spending category saved.");
-                    if (onPanelEdited != null) onPanelEdited.accept(false);
-                    else if (returnToList != null) returnToList.run();
-                }, onPanelEdited != null, message);
-                return;
-            }
-            int index = messages.indexOf(message);
-            if (index < 0) { toast("This message changed. Reopen it to edit the category."); return; }
-            var changed = new ArrayList<>(messages);
-            changed.set(index, message.withCategory(chosen));
-            if (demo) {
-                finishCategoryEdit(new InboxData(changed), onPanelEdited != null ? () -> onPanelEdited.accept(true) : returnToList, onPanelEdited != null, null);
-            } else {
-                run(() -> {
-                    var data = new InboxData(changed);
-                    save(changed);
-                    return data;
-                }, data -> finishCategoryEdit(data, onPanelEdited != null ? () -> onPanelEdited.accept(true) : returnToList, onPanelEdited != null, null));
-            }
-        });
+        CategoryDialogCoordinator.editCategory(this, message, returnToList, onPanelEdited);
     }
 
     private void editCategorySplit(Ledger.Message message, Runnable returnToList) {
-        long total;
-        try {
-            total = CategorySplit.paise(Ledger.expense(message));
-        } catch (ArithmeticException error) {
-            toast("This debit is outside the supported split range.");
-            return;
-        }
-        if (total < 2) {
-            toast("A category split needs at least two paise.");
-            return;
-        }
-        var scroll = new ScrollView(this);
-        var panel = column();
-        panel.setPadding(dp(20), dp(4), dp(20), dp(12));
-        panel.setFocusableInTouchMode(true);
-        scroll.addView(panel);
-        text(panel, "Original debit  ·  " + money(CategorySplit.rupees(total)), 17, INK, true);
-        if (message.hasPeople()) {
-            text(panel, "Only your share appears in spending charts. Changes here keep existing repayment links.", 14, MUTED, false);
-        }
-        var status = text(panel, "", 15, PINE, true);
-        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        var rows = column();
-        panel.addView(rows);
-        var items = new ArrayList<SplitRow>();
-        var dialog = PrivacyDialog.builder(this).setTitle(R.string.ui_title_split_expense_by_category_db9e45).setView(scroll)
-            .setNegativeButton(R.string.ui_button_cancel_19766e, (view, choice) -> { if (returnToList != null) returnToList.run(); })
-            .setPositiveButton(R.string.ui_button_save_split_3c2a6a, null).create();
-        var add = button(panel, "Add category", () -> {});
-        if (message.hasSplit()) button(panel, "Remove category split", () -> confirmRemoveCategorySplit(message, dialog, returnToList));
-        if (returnToList != null) dialog.setOnCancelListener(view -> returnToList.run());
-        dialog.show();
-        var save = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-        Runnable refresh = () -> {
-            add.setEnabled(items.size() < Math.min(127, daily.categories().size()));
-            save.setEnabled(false);
-            try {
-                long left = Math.subtractExact(total, CategorySplit.allocated(categoryParts(items)));
-                status.setText(left == 0 ? "Fully allocated" : money(CategorySplit.rupees(Math.abs(left)))
-                    + (left > 0 ? " left to allocate" : " over the debit amount"));
-                save.setEnabled(left == 0 && items.size() >= 2);
-            } catch (ArithmeticException | IllegalArgumentException error) {
-                status.setText(error instanceof ArithmeticException ? "Check the amounts in each row." : error.getMessage());
-            }
-        };
-        if (message.hasSplit()) {
-            for (var part : message.split) appendSplitRow(rows, items, part.category(), part.paise(), refresh);
-        } else {
-            String category = Ledger.category(message);
-            appendSplitRow(rows, items, category, 0, refresh);
-            appendSplitRow(rows, items, "Groceries".equals(category) ? "Household" : "Groceries", 0, refresh);
-        }
-        panel.requestFocus();
-        add.setOnClickListener(view -> {
-            for (String category : daily.categories()) {
-                int index = daily.categories().indexOf(category);
-                if (items.stream().noneMatch(row -> row.category().getSelectedItemPosition() == index)) {
-                    appendSplitRow(rows, items, category, 0, refresh);
-                    break;
-                }
-            }
-        });
-        save.setOnClickListener(view -> {
-            try {
-                var parts = categoryParts(items);
-                CategorySplit.validate(parts, Ledger.expense(message));
-                updateCategorySplit(message, parts, dialog, returnToList);
-            } catch (ArithmeticException | IllegalArgumentException error) {
-                status.setText(R.string.ui_text_check_the_split_amounts_3ff195);
-            }
-        });
-        refresh.run();
-    }
-
-    private record SplitRow(Spinner category, EditText amount) {}
-
-    private List<CategorySplit.Part> categoryParts(List<SplitRow> rows) {
-        var parts = new ArrayList<CategorySplit.Part>();
-        for (var row : rows) {
-            String value = row.amount().getText().toString().trim();
-            long amount = value.isEmpty() ? 0 : enteredPaise(value);
-            int category = row.category().getSelectedItemPosition();
-            if (category < 0) throw new IllegalArgumentException("Choose a category for each row.");
-            parts.add(new CategorySplit.Part(((List<String>) row.category().getTag()).get(category), amount));
-        }
-        return parts;
-    }
-
-    private long enteredPaise(String value) {
-        if (!value.matches("[0-9]{1,17}(?:[.][0-9]{1,2})?")) {
-            throw new IllegalArgumentException("Enter an amount in rupees with up to two decimal places.");
-        }
-        return CategorySplit.paise(new BigDecimal(value));
-    }
-
-    private EditText splitInput(String hint, String value, int inputType, int limit) {
-        var input = new EditText(this);
-        input.setSingleLine();
-        input.setHint(hint);
-        input.setInputType(inputType);
-        input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(limit)});
-        input.setText(value);
-        return input;
-    }
-
-    private Spinner splitSpinner(String label, String[] values) {
-        return new OptionPicker(this, label, values, 0);
-    }
-
-    private void appendSplitRow(LinearLayout container, List<SplitRow> rows, String category, long paise, Runnable refresh) {
-        var block = card(container, SURFACE);
-        var ids = new ArrayList<>(daily.categories());
-        if (!ids.contains(category)) ids.add(category);
-        var spinner = splitSpinner("Spending category", ids.stream().map(daily::displayName).toArray(String[]::new));
-        spinner.setTag(ids);
-        block.addView(spinner);
-        spinner.setSelection(ids.indexOf(category));
-        var controls = new LinearLayout(this);
-        block.addView(controls);
-        var amount = splitInput("Amount in ₹", paise == 0 ? "" : CategorySplit.rupees(paise).toPlainString(),
-            InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL, 20);
-        controls.addView(amount, new LinearLayout.LayoutParams(0, -2, 1));
-        var row = new SplitRow(spinner, amount);
-        rows.add(row);
-        control(controls, "Remove", false, "chip", () -> {
-            rows.remove(row);
-            container.removeView(block);
-            refresh.run();
-        }).setContentDescription("Remove category row");
-        watchSplitInput(amount, refresh);
-        spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override public void onItemSelected(AdapterView<?> parent, View view, int index, long id) { refresh.run(); }
-            @Override public void onNothingSelected(AdapterView<?> parent) {}
-        });
-        refresh.run();
-    }
-
-    private void watchSplitInput(EditText input, Runnable changed) {
-        input.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
-            @Override public void onTextChanged(CharSequence text, int start, int before, int count) { changed.run(); }
-            @Override public void afterTextChanged(Editable text) {}
-        });
-    }
-
-    private void confirmRemoveCategorySplit(Ledger.Message item, AlertDialog editor, Runnable after) {
-        PrivacyDialog.builder(this).setTitle(R.string.ui_title_remove_category_split_587619)
-            .setMessage("The full expense will return to " + Ledger.category(item) + ".")
-            .setNegativeButton(R.string.ui_button_cancel_19766e, null)
-            .setPositiveButton(R.string.ui_button_remove_c3812f, (dialog, choice) -> updateCategorySplit(
-                item, Collections.emptyList(), editor, after)).show();
-    }
-
-    private void updateCategorySplit(Ledger.Message item, List<CategorySplit.Part> parts, AlertDialog editor, Runnable after) {
-        var replacement = new Ledger.Message(item.sender, item.body, item.date, item.type,
-            item.starred, item.categoryOverride, parts, item.people);
-        saveExpenseEdit(item, replacement, editor, after, parts.isEmpty() ? "Category split removed." : "Category split saved.");
-    }
-
-    private void saveExpenseEdit(Ledger.Message item, Ledger.Message replacement, AlertDialog editor,
-            Runnable after, String notice) {
-        if (busy) { toast("Another operation is in progress."); return; }
-        int index = messages.indexOf(item);
-        if (index < 0) { toast("This expense changed. Reopen it to edit."); return; }
-        var changed = new ArrayList<>(messages);
-        changed.set(index, replacement);
-        boolean sample = demo;
-        run(() -> {
-            var data = new InboxData(changed);
-            if (!sample) save(changed);
-            return data;
-        }, data -> {
-            editor.dismiss();
-            setInbox(data);
-            render();
-            toast(notice);
-            if (after != null) after.run();
-        });
+        CategoryDialogCoordinator.editCategorySplit(this, message, returnToList);
     }
 
     void openPeopleExpense(Ledger.Message item, Runnable back) {
-        if (!item.hasPeople()) {
-            editPeople(item, back);
-            return;
-        }
-        var panel = column();
-        panel.setPadding(dp(20), 0, dp(20), dp(12));
-        var scroll = new ScrollView(this);
-        scroll.addView(panel);
-        text(panel, expenseTitle(item), 17, INK, true);
-        text(panel, "You paid " + money(Ledger.expense(item)) + " · Your share "
-            + money(CategorySplit.rupees(item.people.personal())), 14, MUTED, false);
-        var dialog = PrivacyDialog.builder(this).setTitle(R.string.ui_title_people_split_10b886).setView(scroll)
-            .setNegativeButton(back == null ? "Close" : "Back", (view, choice) -> { if (back != null) back.run(); })
-            .create();
-        for (var share : item.people.shares().subList(1, item.people.shares().size())) {
-            var person = card(panel, SURFACE);
-            text(person, share.name(), 16, INK, true);
-            long due = item.people.due(share);
-            text(person, due == 0 ? "Settled" : money(CategorySplit.rupees(due)) + " outstanding", 14, MUTED, false);
-            button(person, due == 0 ? "Repayment history" : "Manage repayments", () -> {
-                dialog.dismiss();
-                showRepayments(item, share, () -> reopenPeople(item, back));
-            });
-        }
-        button(panel, "Edit shares", () -> { dialog.dismiss(); editPeople(item, back); });
-        button(panel, "Remove people split", () -> PrivacyDialog.builder(this).setTitle(R.string.ui_title_remove_people_split_d4f409)
-            .setMessage("The full debit will count as your spending. This clears the balances and "
-                + item.people.repayments().size() + " recorded repayments. Any linked SMS credits return to their original classification.")
-            .setNegativeButton(R.string.ui_button_cancel_19766e, null).setPositiveButton(R.string.ui_button_remove_c3812f, (view, choice) ->
-                savePeople(item, PeopleSplit.REMOVED, dialog, back, "People split removed.")).show());
-        if (back != null) dialog.setOnCancelListener(view -> back.run());
-        dialog.show();
+        CategoryDialogCoordinator.openPeopleExpense(this, item, back);
     }
-
-    private void reopenPeople(Ledger.Message old, Runnable back) {
-        String id = CategoryReview.fingerprint(old);
-        for (var item : messages) {
-            if (item == old || (item.date == old.date && CategoryReview.fingerprint(item).equals(id))) {
-                openPeopleExpense(item, back);
-                return;
-            }
-        }
-        if (back != null) back.run();
-    }
-
-    private String expenseTitle(Ledger.Message item) {
-        String merchant = CategoryReview.merchant(item);
-        return (merchant.isEmpty() ? sender(item) : merchant) + " · "
-            + MESSAGE_DATE.format(Instant.ofEpochMilli(item.date).atZone(zone));
-    }
-
-    private record PersonRow(EditText name, EditText amount, EditText percent, TextView preview) {}
-
-    private void editPeople(Ledger.Message item, Runnable back) {
-        long total;
-        try {
-            total = CategorySplit.paise(Ledger.expense(item));
-        } catch (ArithmeticException error) {
-            toast("This debit is outside the supported split range.");
-            return;
-        }
-        var panel = column();
-        panel.setPadding(dp(20), 0, dp(20), dp(12));
-        panel.setFocusableInTouchMode(true);
-        var scroll = new ScrollView(this);
-        scroll.addView(panel);
-        text(panel, "You paid " + money(CategorySplit.rupees(total)), 17, INK, true);
-        if (item.hasPeople() && !item.people.repayments().isEmpty()) {
-            text(panel, "Existing repayments stay linked. Keep each paid person's name and give them at least the amount already repaid.",
-                14, MUTED, false);
-        }
-        var mode = splitSpinner("Split method", new String[]{"Equal shares", "Custom amounts", "Percentages"});
-        panel.addView(mode);
-        mode.setSelection(item.hasPeople() ? 1 : 0);
-        var status = text(panel, "", 14, PINE, true);
-        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        var container = column();
-        panel.addView(container);
-        var rows = new ArrayList<PersonRow>();
-        var add = button(panel, "Add person", () -> {});
-        var payments = item.hasPeople() ? item.people.repayments() : Collections.<PeopleSplit.Repayment>emptyList();
-        var dialog = PrivacyDialog.builder(this).setTitle(R.string.ui_title_split_with_people_5513de).setView(scroll)
-            .setNegativeButton(R.string.ui_button_cancel_19766e, (view, choice) -> {
-                if (item.hasPeople()) reopenPeople(item, back);
-                else if (back != null) back.run();
-            }).setPositiveButton(R.string.ui_button_save_split_3c2a6a, null).create();
-        dialog.setOnCancelListener(view -> {
-            if (item.hasPeople()) reopenPeople(item, back);
-            else if (back != null) back.run();
-        });
-        dialog.show();
-        var save = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-        Runnable refresh = () -> {
-            int method = mode.getSelectedItemPosition();
-            add.setEnabled(rows.size() < PeopleSplit.MAX_PEOPLE);
-            save.setEnabled(false);
-            for (var row : rows) {
-                row.amount().setVisibility(method == 1 ? View.VISIBLE : View.GONE);
-                row.percent().setVisibility(method == 2 ? View.VISIBLE : View.GONE);
-                row.preview().setText("");
-            }
-            try {
-                var draft = peopleDraft(rows, method, total, item, payments);
-                for (int i = 0; i < rows.size(); i++) {
-                    rows.get(i).preview().setText(money(CategorySplit.rupees(draft.shares().get(i).paise())));
-                }
-                status.setText("Your spending  " + money(CategorySplit.rupees(draft.personal())) + " · Owed  "
-                    + money(CategorySplit.rupees(total - draft.personal() - paidTotal(payments))));
-                save.setEnabled(true);
-            } catch (ArithmeticException | IllegalArgumentException error) {
-                status.setText(error instanceof ArithmeticException ? "Check the entered amounts." : error.getMessage());
-            }
-        };
-        if (item.hasPeople()) {
-            for (var share : item.people.shares()) appendPerson(container, rows, share.name(), share.paise(), refresh);
-        } else {
-            appendPerson(container, rows, "Me", 0, refresh);
-            appendPerson(container, rows, "", 0, refresh);
-        }
-        panel.requestFocus();
-        add.setOnClickListener(view -> appendPerson(container, rows, "", 0, refresh));
-        mode.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override public void onItemSelected(AdapterView<?> parent, View view, int index, long id) { refresh.run(); }
-            @Override public void onNothingSelected(AdapterView<?> parent) {}
-        });
-        save.setOnClickListener(view -> {
-            try {
-                var draft = peopleDraft(rows, mode.getSelectedItemPosition(), total, item, payments);
-                savePeople(item, draft, dialog, () -> reopenPeople(item, back), "People split saved.");
-            } catch (ArithmeticException | IllegalArgumentException error) {
-                refresh.run();
-            }
-        });
-        refresh.run();
-    }
-
-    private long paidTotal(List<PeopleSplit.Repayment> repayments) {
-        long total = 0;
-        for (var payment : repayments) total += payment.paise();
-        return total;
-    }
-
-    private PeopleSplit.Plan peopleDraft(List<PersonRow> rows, int method, long total, Ledger.Message item,
-            List<PeopleSplit.Repayment> payments) {
-        if (rows.size() < 2) throw new IllegalArgumentException("Add at least one other person.");
-        var units = new long[rows.size()];
-        long sum = 0;
-        for (int i = 0; i < rows.size(); i++) {
-            var row = rows.get(i);
-            EditText input = method == 1 ? row.amount() : row.percent();
-            String raw = input.getText().toString().trim();
-            units[i] = method <= 0 ? 1 : raw.isEmpty() ? 0 : enteredPaise(raw);
-            sum = Math.addExact(sum, units[i]);
-        }
-        if (method == 1 && sum != total) {
-            throw new IllegalArgumentException(money(CategorySplit.rupees(Math.abs(total - sum)))
-                + (sum < total ? " left to allocate." : " over the debit amount."));
-        }
-        if (method == 2 && sum != 10_000) throw new IllegalArgumentException("Percentages must total 100%.");
-        var amounts = method == 1 ? units : PeopleSplit.apportioned(total, units);
-        var shares = new ArrayList<PeopleSplit.Share>();
-        for (int i = 0; i < rows.size(); i++) {
-            String name = i == 0 ? "Me" : PeopleSplit.name(rows.get(i).name().getText().toString());
-            shares.add(new PeopleSplit.Share(name, amounts[i]));
-        }
-        var plan = new PeopleSplit.Plan(shares, payments);
-        PeopleSplit.validate(plan, Ledger.expense(item), item.date);
-        return plan;
-    }
-
-    private void appendPerson(LinearLayout container, List<PersonRow> rows, String name, long paise, Runnable refresh) {
-        boolean self = rows.isEmpty();
-        var block = card(container, SURFACE);
-        var nameInput = splitInput("Person’s name", name,
-            InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS, 64);
-        if (self) text(block, "Me", 16, INK, true);
-        else block.addView(nameInput);
-        int numeric = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL;
-        var amount = splitInput("Share in ₹", name.isEmpty() ? "" : CategorySplit.rupees(paise).toPlainString(), numeric, 20);
-        var percent = splitInput("Share in %", "", numeric, 6);
-        block.addView(amount);
-        block.addView(percent);
-        var preview = text(block, "", 14, MINT_INK, true);
-        var row = new PersonRow(nameInput, amount, percent, preview);
-        rows.add(row);
-        if (!self) control(block, "Remove person", false, "chip", () -> {
-            rows.remove(row);
-            container.removeView(block);
-            refresh.run();
-        });
-        watchSplitInput(nameInput, refresh);
-        watchSplitInput(amount, refresh);
-        watchSplitInput(percent, refresh);
-        refresh.run();
-    }
-
-    private void savePeople(Ledger.Message item, PeopleSplit.Plan plan, AlertDialog editor, Runnable after, String notice) {
-        var updated = new Ledger.Message(item.sender, item.body, item.date, item.type, item.starred,
-            item.categoryOverride, item.split, plan);
-        saveExpenseEdit(item, updated, editor, after, notice);
-    }
-
-    private record OwedLine(Ledger.Message expense, PeopleSplit.Share share) {}
 
     private void showOwed() {
-        if (!archiveReady && !demo) { toast("Loading Inbox… Please Try Again."); return; }
-        var people = new TreeMap<String, List<OwedLine>>();
-        for (var item : financialInput(messages)) {
-            if (!item.hasPeople()) continue;
-            for (var share : item.people.shares().subList(1, item.people.shares().size())) {
-                people.computeIfAbsent(PeopleSplit.key(share.name()), key -> new ArrayList<>()).add(new OwedLine(item, share));
-            }
-        }
-        var panel = column();
-        panel.setPadding(dp(20), 0, dp(20), dp(12));
-        var scroll = new ScrollView(this);
-        scroll.addView(panel);
-        var dialog = PrivacyDialog.builder(this).setTitle(R.string.ui_title_owed_to_me_6af3b6).setView(scroll).setPositiveButton(R.string.ui_button_close_7d9eb7, null).create();
-        if (people.isEmpty()) {
-            text(panel, "Open an expense and tap Split with people to track what others owe.", 15, MUTED, false);
-        } else {
-            var outstanding = BigDecimal.ZERO;
-            for (var lines : people.values()) {
-                for (var line : lines) outstanding = outstanding.add(CategorySplit.rupees(line.expense().people.due(line.share())));
-            }
-            text(panel, "Total outstanding  " + money(outstanding), 17, INK, true);
-        }
-        people.values().forEach(lines -> {
-            var balance = BigDecimal.ZERO;
-            for (var line : lines) balance = balance.add(CategorySplit.rupees(line.expense().people.due(line.share())));
-            String name = lines.get(0).share().name();
-            button(panel, name + "  ·  " + (balance.signum() == 0 ? "Settled" : money(balance)), () -> {
-                dialog.dismiss();
-                showPersonDebits(name, lines);
-            });
-        });
-        dialog.show();
-    }
-
-    private void showPersonDebits(String person, List<OwedLine> lines) {
-        var labels = new String[lines.size()];
-        for (int i = 0; i < lines.size(); i++) {
-            var line = lines.get(i);
-            long due = line.expense().people.due(line.share());
-            labels[i] = expenseTitle(line.expense()) + "\n" + (due == 0 ? "Settled" : money(CategorySplit.rupees(due)) + " outstanding");
-        }
-        PrivacyDialog.builder(this).setTitle(person).setItems(labels, (view, choice) -> {
-            var line = lines.get(choice);
-            showRepayments(line.expense(), line.share(), this::showOwed);
-        }).setNegativeButton(R.string.ui_button_back_76900f, (view, choice) -> showOwed()).setOnCancelListener(view -> showOwed()).show();
-    }
-
-    private void showRepayments(Ledger.Message item, PeopleSplit.Share share, Runnable back) {
-        var panel = column();
-        panel.setPadding(dp(20), 0, dp(20), dp(12));
-        var scroll = new ScrollView(this);
-        scroll.addView(panel);
-        text(panel, expenseTitle(item), 15, INK, true);
-        long due = item.people.due(share);
-        text(panel, money(CategorySplit.rupees(due)) + " outstanding", 17, PINE, true);
-        var editor = PrivacyDialog.builder(this).setTitle(share.name() + " · Repayments").setView(scroll)
-            .setNegativeButton(R.string.ui_button_back_76900f, (view, choice) -> back.run()).setOnCancelListener(view -> back.run()).create();
-        if (due > 0 && item.people.repayments().size() < PeopleSplit.MAX_PAYMENTS) {
-            button(panel, "Record manual repayment", () -> manualRepayment(item, share, due, editor, back));
-            var matches = PeopleSplit.suggestions(messages, item, share, usedRepaymentSms(), 5);
-            if (!matches.isEmpty()) {
-                text(panel, "Possible repayment SMS", 15, INK, true);
-                for (var sms : matches) {
-                    button(panel, money(sms.transaction().amount) + "  ·  " + expenseTitle(sms), () ->
-                        confirmRepaymentSms(item, share, sms, editor, back));
-                }
-            }
-        }
-        for (var saved : item.people.repayments()) {
-            if (!saved.person().equals(PeopleSplit.key(share.name()))) continue;
-            var row = card(panel, SURFACE);
-            text(row, money(CategorySplit.rupees(saved.paise())) + " · " + (saved.smsKey() == null ? "Manual" : "Matched SMS")
-                + " · " + MESSAGE_DATE.format(Instant.ofEpochMilli(saved.date()).atZone(zone)), 14, INK, true);
-            control(row, "Remove repayment", false, "chip", () ->
-                PrivacyDialog.builder(this).setTitle(R.string.ui_title_remove_repayment_bd0353)
-                    .setMessage("The amount will be owed again." + (saved.smsKey() == null ? ""
-                        : " The linked credit returns to its original classification."))
-                    .setNegativeButton(R.string.ui_button_cancel_19766e, null).setPositiveButton(R.string.ui_button_remove_c3812f, (view, choice) -> {
-                        var next = new ArrayList<>(item.people.repayments());
-                        next.remove(saved);
-                        savePeople(item, new PeopleSplit.Plan(item.people.shares(), next), editor, back, "Repayment removed.");
-                    }).show());
-        }
-        editor.show();
-    }
-
-    private void manualRepayment(Ledger.Message item, PeopleSplit.Share share, long due, AlertDialog editor, Runnable back) {
-        var fields = column();
-        fields.setPadding(dp(20), 0, dp(20), dp(12));
-        var amount = splitInput("Amount in ₹", "", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL, 20);
-        fields.addView(amount);
-        var dialog = PrivacyDialog.builder(this).setTitle("Record repayment from " + share.name()).setView(fields)
-            .setNegativeButton(R.string.ui_button_cancel_19766e, null).setPositiveButton(R.string.ui_button_record_bfdd51, null).show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
-            try {
-                long paise = enteredPaise(amount.getText().toString().trim());
-                if (paise <= 0 || paise > due) {
-                    amount.setError("Enter more than zero, up to " + money(CategorySplit.rupees(due)) + ".");
-                    return;
-                }
-                dialog.dismiss();
-                recordRepayment(item, new PeopleSplit.Repayment(PeopleSplit.key(share.name()), paise,
-                    Math.max(item.date, System.currentTimeMillis()), null), editor, back);
-            } catch (ArithmeticException | IllegalArgumentException error) {
-                amount.setError("Enter a valid amount in rupees.");
-            }
-        });
-    }
-
-    private void confirmRepaymentSms(Ledger.Message item, PeopleSplit.Share share, Ledger.Message credit,
-            AlertDialog editor, Runnable back) {
-        PrivacyDialog.builder(this).setTitle("Confirm repayment from " + share.name() + "?")
-            .setMessage(money(credit.transaction().amount) + " will reduce the amount owed and be classified as a repayment.\n\n"
-                + credit.body)
-            .setNegativeButton(R.string.ui_button_cancel_19766e, null).setPositiveButton(R.string.ui_button_confirm_eebdd2, (view, choice) -> {
-                String smsKey = CategoryReview.fingerprint(credit);
-                if (!messages.contains(credit) || usedRepaymentSms().contains(smsKey)) {
-                    toast("This SMS is already linked or unavailable.");
-                    return;
-                }
-                recordRepayment(item, new PeopleSplit.Repayment(PeopleSplit.key(share.name()),
-                    CategorySplit.paise(credit.transaction().amount), credit.date, smsKey), editor, back);
-            }).show();
-    }
-
-    private void recordRepayment(Ledger.Message item, PeopleSplit.Repayment payment, AlertDialog editor, Runnable back) {
-        var repayments = new ArrayList<>(item.people.repayments());
-        repayments.add(payment);
-        savePeople(item, new PeopleSplit.Plan(item.people.shares(), repayments), editor, back, "Repayment recorded.");
-    }
-
-    private void finishCategoryEdit(InboxData data, Runnable returnToList) {
-        finishCategoryEdit(data, returnToList, false, null);
-    }
-
-    private void finishCategoryEdit(InboxData data, Runnable returnToList, boolean deferRender, Ledger.Message editedMessage) {
-        setInbox(data);
-        if (deferRender) {
-            pendingUnderlyingRefresh = true;
-        } else {
-            render();
-        }
-        toast("Spending category saved.");
-        if (returnToList != null) returnToList.run();
+        CategoryDialogCoordinator.showOwed(this);
     }
 
     private double ratio(BigDecimal amount, BigDecimal whole) {
@@ -5898,13 +3968,13 @@ public final class MainActivity extends GateActivity {
 
     private boolean canReadSms() { return PhoneSmsConsent.canRead(this); }
 
-    private String smsActionLabel() {
+    String smsActionLabel() {
         if (!BuildConfig.PHONE_SMS) return "Import bank SMS file";
         if (canReadSms()) return "Refresh from phone";
         return BuildConfig.FINANCE_ONLY ? "Connect bank SMS" : "Connect phone SMS";
     }
 
-    private void clearBankSms() {
+    void clearBankSms() {
         if (busy || !archiveReady || demo) return;
         PrivacyDialog.builder(this).setTitle(R.string.ui_title_clear_imported_bank_sms_bdae0d)
             .setMessage(R.string.ui_text_this_removes_imported_sms_from_workbench_b12e32)
@@ -5939,6 +4009,8 @@ public final class MainActivity extends GateActivity {
         preferences.edit().putBoolean("offered_import", true).apply();
         whenUnlocked(this::connectSms);
     }
+
+    void startConnectSms() { connectSms(); }
 
     private void connectSms() {
         if (store == null) return;
@@ -6222,7 +4294,7 @@ public final class MainActivity extends GateActivity {
         });
     }
 
-    private String inboxCountText() {
+    String inboxCountText() {
         String count = java.text.NumberFormat.getIntegerInstance().format(messages.size());
         return count + (messages.size() == 1 ? " message" : " messages");
     }
@@ -6463,7 +4535,7 @@ public final class MainActivity extends GateActivity {
         }
     }
 
-    private void withFullArchive(Runnable action) {
+    void withFullArchive(Runnable action) {
         if (archiveReady || demo || store == null) {
             action.run();
             return;
@@ -6489,7 +4561,7 @@ public final class MainActivity extends GateActivity {
     private record DailySaveResult(InboxData inbox, HomeSummaryCodec.Summary summary, DailyLedger journal,
                                    DeductionsModel.Prepared deductions) {}
 
-    private void saveDailyInternal(java.util.function.UnaryOperator<DailyLedger> update, Runnable done,
+    void saveDailyInternal(java.util.function.UnaryOperator<DailyLedger> update, Runnable done,
                                    boolean deferRender, Ledger.Message editedMessage) {
         if (busy || taskQueue.hasPendingUserTask() || (!archiveReady && !summaryReady) || demo) {
             toast("Open your Workbench inbox before saving finance details.");
@@ -6591,7 +4663,7 @@ public final class MainActivity extends GateActivity {
         if (store != null && !demo) store.warmMonthMerchants(msgs, startMs, endMs);
     }
 
-    private Set<String> usedRepaymentSms() {
+    Set<String> usedRepaymentSms() {
         var ids = PeopleSplit.linkedCredits(messages);
         ids.addAll(adjustments.repayments());
         return ids;
@@ -6645,7 +4717,7 @@ public final class MainActivity extends GateActivity {
         });
     }
 
-    private void setInbox(InboxData data) {
+    void setInbox(InboxData data) {
         if (data.items.isEmpty() || demo) {
             preparedCache.clear();
             invalidateForDelta(WorkbenchStore.DirtyDelta.GLOBAL);
@@ -6725,7 +4797,7 @@ public final class MainActivity extends GateActivity {
         @Override public String money(BigDecimal amount) { return MainActivity.this.money(amount); }
     };
 
-    private void choose(int action, boolean create) {
+    void choose(int action, boolean create) {
         BackupCoordinator.chooseDocument(backupHost, action, create);
     }
 
@@ -6765,15 +4837,15 @@ public final class MainActivity extends GateActivity {
         run(() -> { save(updated); return updated; }, result -> { messages = result; render(); });
     }
 
-    private void save(List<Ledger.Message> data) throws Exception {
+    void save(List<Ledger.Message> data) throws Exception {
         save(new Archive.State(data, deletedMessages));
     }
 
-    private void save(Archive.State data) throws Exception {
+    void save(Archive.State data) throws Exception {
         store.putInbox(data);
     }
 
-    private void openDemo() {
+    void openDemo() {
         if (busy || !archiveReady || !messages.isEmpty()) return;
         demo = true;
         long now = System.currentTimeMillis();
@@ -6801,7 +4873,7 @@ public final class MainActivity extends GateActivity {
         render();
     }
 
-    private void exitDemo() {
+    void exitDemo() {
         if (busy) return;
         setInbox(new InboxData(Collections.emptyList()));
         clearSelection();
@@ -6844,11 +4916,11 @@ public final class MainActivity extends GateActivity {
         }
     });
 
-    private <T> void run(Task<T> task, java.util.function.Consumer<T> done) {
+    <T> void run(Task<T> task, java.util.function.Consumer<T> done) {
         run("Working...", task, done);
     }
 
-    private <T> void run(String label, Task<T> task, java.util.function.Consumer<T> done) {
+    <T> void run(String label, Task<T> task, java.util.function.Consumer<T> done) {
         enqueueTask(label, true, task, done);
     }
 
@@ -6871,7 +4943,7 @@ public final class MainActivity extends GateActivity {
         super.onDestroy();
     }
 
-    private LinearLayout column() {
+    LinearLayout column() {
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
         return layout;
@@ -6890,7 +4962,7 @@ public final class MainActivity extends GateActivity {
         return view;
     }
 
-    private int dim(int resId) {
+    int dim(int resId) {
         return getResources().getDimensionPixelSize(resId);
     }
 
@@ -6905,20 +4977,20 @@ public final class MainActivity extends GateActivity {
         return card;
     }
 
-    private GradientDrawable outlinedSurface() {
+    GradientDrawable outlinedSurface() {
         var surface = shape(SURFACE, ThemeTokens.CARD_RADIUS);
         surface.setStroke(dp(1), OUTLINE);
         return surface;
     }
 
-    private GradientDrawable shape(int color, int radius) {
+    GradientDrawable shape(int color, int radius) {
         var surface = new GradientDrawable();
         surface.setColor(color);
         surface.setCornerRadius(dp(radius));
         return surface;
     }
 
-    private RippleDrawable touchShape(int color, int radius) {
+    RippleDrawable touchShape(int color, int radius) {
         return new RippleDrawable(ColorStateList.valueOf((PINE & 0x00FFFFFF) | 0x24000000), shape(color, radius), null);
     }
 
@@ -6948,7 +5020,7 @@ public final class MainActivity extends GateActivity {
         return button;
     }
 
-    private void styleControl(Button button, boolean selected, String style) {
+    void styleControl(Button button, boolean selected, String style) {
         int background = selected ? theme.accentSurface() : theme.chip();
         int foreground = selected ? theme.textOnAccent() : theme.ink();
         if (style.equals("mint")) { background = MINT; foreground = MINT_INK; }
@@ -6966,5 +5038,5 @@ public final class MainActivity extends GateActivity {
         return input;
     }
 
-    private void toast(String message) { Toast.makeText(this, message, Toast.LENGTH_SHORT).show(); }
+    void toast(String message) { Toast.makeText(this, message, Toast.LENGTH_SHORT).show(); }
 }
