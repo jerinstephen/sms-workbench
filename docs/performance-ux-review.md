@@ -56,3 +56,31 @@ Latest completed cached-summary run on WorkbenchMockupQA (`sdk_gphone64_x86_64`,
 No full WorkbenchStore.read or InboxData construction was logged on these cache-hit launches. All three usable-Home results were under one second. The 1k first frame missed the proposed 500 ms target; an earlier 100k run also measured 614 ms first frame / 1,147 ms usable Home, so emulator variance remains significant. These timings do not establish a universal performance SLA. PSS is sampled at Home; it is not an instrumented high-water memory measurement despite the legacy runner column label.
 
 Provider-sync integration was verified with a synthetic emulator SMS: the initial run advanced checkpoint to provider ID 8 and revision 22 → 23; an immediate repeat made no write. After force-stopping and recreating the app process, checkpoint remained 8 and revision stayed 23 → 23. Transaction rollback and incremental-summary parity also passed on the installed build.
+
+## Tab Navigation & Off-Main Computation
+
+To eliminate navigation lag when opening tabs on large inboxes (30,000+ SMS) without altering financial numbers or privacy rules:
+
+- **Shared `PreparedCache` & Privacy:** Bounded in-memory cache (`maxPerGroup = 3` months) keyed by `(screen, month, demo, scopeEpoch)` with calendar-day and timezone validation, cleared on PIN lock engagement and when locking/backgrounding with PIN enabled (`HomeSnapshot.clear` + `PreparedCache.clearAll`).
+- **Off-Main Pure Models:** Extracted `InsightsModel`, `AccountsModel`, and `DeductionsModel` so `Insights`, `Accounts`, `Balance History`, and `Deductions` run exclusively on background workers (`tabWorker`) while `Today`, `Plan`, and `Activity` compute via room-window / month-scoped `Prepared` records.
+- **Per-Month `DirtyDelta` & Lock-Free WAL Reads:** Replaced global inbox-revision invalidation and 60s expiry with transactional `DirtyDelta` tracking per affected `YearMonth` + global flags. Added `SpendingDao` / `MonthSpendSummary` aggregate fast paths for `Insights`, and allowed `monthHasPersonalShares`, `readPaged`, and `readFinancialMessagesInRange` to read committed SQLite WAL snapshots without blocking behind `syncNewSms` once `sms-index` exists.
+- **Shell Reuse & Stale-While-Revalidate:** Split `MainActivity.render()` into `buildShell()` (theme/PIN/locale/config) and `showPage()` (header/content/bottom-nav update with `NavTabItem` and per-tab `tabScrollY` preservation). Cached tabs paint immediately without modal loading flashes, validate updates by `contentSignature()`, show layout-matched skeleton bars on first miss, warm `Insights`/`Accounts`/`Activity` for the current month at background priority after the first Home frame, and defer full `WorkbenchStore.read()` hydration to raw-message screens (`Inbox`, Message Detail).
+
+### 30,000-SMS Emulator Tab-Navigation Benchmark (`sdk_gphone64_x86_64`, Android 16, `sideloadDebug`)
+
+All measurements below are from disposable emulator `emulator-5584` (`WorkbenchReview36`) seeded with 30,000 synthetic messages via `PerfBenchmarkReceiver`:
+
+| Metric | Before | After |
+| :--- | ---: | ---: |
+| `am start -W` Cold Launch | 921 ms | 833 ms |
+| Process → Home | 795 ms | 722–778 ms |
+| Peak PSS (at Home) | 170.4 MB | 138.9 MB |
+| Cold Start → First Tap `Insights` | Triggered `loadFullInboxAsync`: `WorkbenchStore.read()` 8,360.9 ms + `InboxData` 21,564.6 ms; `gfxinfo` 3/23 janky (13.04%), p95 101 ms, p99 121 ms | `ui_ms` 17.80 ms, `first_frame_ms` 20.36 ms (`archive_ready=false`); `gfxinfo` 4/46 janky (8.70%), p50 17 ms, p95 53 ms, p99 97 ms, Missed Vsync 0 |
+| Warm Tab Cycling (`Today` / `Activity` / `Plan` / `Insights` / `Deductions`) | Warm `Today` `ui_ms` 106.74 ms; `gfxinfo` 14/106 janky (13.21%), Missed Vsync 1, p50 21 ms, p90 32 ms, p95 38 ms, p99 48 ms | `archive_ready=false` throughout: `Today` 4.28–14.47 ms, `Activity` 13.08–23.22 ms, `Plan` 6.81–8.27 ms, `Insights` 6.58–10.38 ms, `Deductions` 4.08 ms skeleton / 6.50 ms bound; `gfxinfo` 37/536 janky (6.90%), Missed Vsync 0, p50 19 ms, p90 30 ms, p95 34 ms, p99 44 ms; post-cycle PSS 138.3 MB |
+
+Verification suite run after final code edits:
+- `python checks/run_all.py` (16 standalone Java suites + Python unittest discovery)
+- `python -m unittest discover -s checks -p "check_*.py" -v`
+- `.\gradlew.bat test :app:assembleSideloadDebug :app:assemblePlayDebug :app:assemblePlayManualDebug --offline`
+- `python checks/check_play_manifests.py`
+- `.\gradlew.bat :app:connectedSideloadDebugAndroidTest` (including opt-in 30,000-SMS `TabNavigationTest` & `SmsSyncIntegrationTest`) and `python checks/device_review.py` on `emulator-5584`.
