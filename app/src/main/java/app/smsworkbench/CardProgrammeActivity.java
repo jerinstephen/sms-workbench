@@ -267,7 +267,7 @@ public final class CardProgrammeActivity extends GateActivity {
     }
     private void move(String next){route=next;bind();}
     private LinearLayout panel(String heading){var p=new WorkbenchCardView(this);p.setVariant(WorkbenchCardView.VARIANT_SURFACE,theme);var lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=getResources().getDimensionPixelSize(R.dimen.card_gap);content.addView(p,lp);text(p,heading,16,true);return p;}
-    private TextView text(LinearLayout parent,String value,int size,boolean bold){var t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(theme.ink());if(bold)t.setTypeface(null,1);t.setPadding(0,dp(6),0,dp(6));parent.addView(t);if(bold&&android.os.Build.VERSION.SDK_INT>=28)t.setAccessibilityHeading(true);return t;}
+    private TextView text(LinearLayout parent,String value,int size,boolean bold){var t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(theme.ink());if(bold)t.setTypeface(null,android.graphics.Typeface.BOLD);t.setPadding(0,dp(6),0,dp(6));parent.addView(t);if(bold&&android.os.Build.VERSION.SDK_INT>=28)t.setAccessibilityHeading(true);return t;}
     private void note(LinearLayout p,String value){text(p,value,13,false).setTextColor(theme.muted());}
     private void warning(LinearLayout p,String value){var t=text(p,value,14,false);t.setTextColor(theme.attention());t.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);}
     private void row(LinearLayout p,String label,String value){text(p,label,13,false).setTextColor(theme.muted());text(p,value,18,true);}

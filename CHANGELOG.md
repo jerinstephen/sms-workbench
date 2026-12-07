@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.29.37
+
+- Move wait-list alarm and Trip dialog Room writes off the main UI thread (`WaitListReceiver` via `goAsync()`/`BroadcastWork` and `TripActivity` worker).
+- Fix Android 8–13 (`minSdk 26`) `NewApi` crashes across `AutoCategorizer` (`readAllBytes`), `CardPaymentPlan` / `MindfulProgrammeActivity` (`Stream.toList`), `FocusWidgetLayouts` (`RemoteViews` copy constructor), `MindfulProgrammeActivity` / `ParsingCoverageActivity` (`setAccessibilityHeading`), and `res/values-v27/themes.xml` (`windowLightNavigationBar`).
+- Load deferred inbox/range data asynchronously before opening Check Before You Buy, Monthly Budgets, Reminder Calendar, Manage Categories, Search All, and Original Expense SMS; move `DailyScreen.results` filtering off the UI thread.
+- Fix `WorkbenchStore.rebuildParsedIndex` `pageCache` lock race via `clearPageCache()`, clean up executors in `CategoryWidgetConfigActivity` and `QuickCashActivity`, guard `ProBilling.offer()` against failed Billing responses, align `server/report_server.py` socket timeout above upstream timeout, and clear all `:app:lintSideloadDebug` errors.
+- Includes the tab-navigation cache, off-main binders, per-month `DirtyDelta` invalidation, shell reuse, and Credit Card / Mindful Programme improvements below.
+
 ## Unreleased - Credit Card Programme Phase 0(e)
 
 - Reuse prepared tab pages and headers during navigation; update bottom navigation selection in place.

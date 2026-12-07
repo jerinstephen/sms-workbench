@@ -87,7 +87,7 @@ final class ExpenseLocation {
                 }
             } catch (NumberFormatException ignored) { /* Expected malformed optional input; preserve the existing fallback. */
             } catch (android.content.ActivityNotFoundException missing) {
-                android.widget.Toast.makeText(activity, "No app available to open the map link.", 0).show();
+                android.widget.Toast.makeText(activity, "No App Available to Open the Map Link.", android.widget.Toast.LENGTH_SHORT).show();
                 return;
             }
         }

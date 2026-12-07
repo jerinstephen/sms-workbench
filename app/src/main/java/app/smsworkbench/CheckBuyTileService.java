@@ -1,11 +1,13 @@
 package app.smsworkbench;
 
+import android.annotation.SuppressLint;
 import android.app.PendingIntent;
 import android.content.Intent;
 import android.os.Build;
 import android.service.quicksettings.TileService;
 
 public final class CheckBuyTileService extends TileService {
+    @SuppressLint("StartActivityAndCollapseDeprecated")
     @Override public void onClick() {
         var intent = new Intent(this, MainActivity.class)
             .setAction(PaydayWidgetRenderer.ACTION_CHECK_BEFORE_BUY)

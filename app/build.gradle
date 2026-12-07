@@ -6,8 +6,8 @@ android {
         applicationId 'app.smsworkbench.reports'
         minSdk 26
         targetSdk 35
-        versionCode 102
-        versionName '0.29.36'
+        versionCode 103
+        versionName '0.29.37'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         javaCompileOptions {
             annotationProcessorOptions { arguments += ['room.schemaLocation': "$projectDir/schemas".toString()] }
