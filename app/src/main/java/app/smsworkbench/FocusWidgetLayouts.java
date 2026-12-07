@@ -31,56 +31,73 @@ final class FocusWidgetLayouts {
 
     static void daily(Context context, AppWidgetManager manager, int[] ids, PendingIntent click,
             DailyWidgetTotals methods, WidgetSpendingInsights insights, LocalDate day, ExpenseForecast forecast, int status, int streakDays) {
+        var summary = buildDailyView(context, click, methods, insights, day, forecast, status, streakDays, true, true, false);
+        var small = buildDailyView(context, click, methods, insights, day, forecast, status, streakDays, false, true, false);
+        var tiny = buildDailyView(context, click, methods, insights, day, forecast, status, streakDays, false, false, false);
+        var expanded = buildDailyView(context, click, methods, insights, day, forecast, status, streakDays, true, true, true);
+        publishSizes(manager, ids, tiny, small, summary, expanded);
+    }
+
+    private static RemoteViews buildDailyView(
+            Context context,
+            PendingIntent click,
+            DailyWidgetTotals methods,
+            WidgetSpendingInsights insights,
+            LocalDate day,
+            ExpenseForecast forecast,
+            int status,
+            int streakDays,
+            boolean showReference,
+            boolean showMethods,
+            boolean showExpanded
+    ) {
         boolean active = status == 0 && methods != null && insights != null;
         var tokens = WidgetTheme.tokens(context);
-        var summary = base(context, R.layout.daily_spending_widget, click, active, status);
-        WidgetTheme.applySurface(context, summary, tokens);
-        summary.setTextColor(R.id.focus_amount, tokens.ink());
-        summary.setTextColor(R.id.daily_yesterday, tokens.ink());
-        summary.setTextColor(R.id.daily_methods, tokens.muted());
+        var views = base(context, R.layout.daily_spending_widget, click, active, status);
+        WidgetTheme.applySurface(context, views, tokens);
+        views.setTextColor(R.id.focus_amount, tokens.ink());
+        views.setTextColor(R.id.daily_yesterday, tokens.ink());
+        views.setTextColor(R.id.daily_methods, tokens.muted());
         if (active && streakDays >= 0) {
-            summary.setViewVisibility(R.id.daily_streak_slot, View.VISIBLE);
-            summary.setTextColor(R.id.daily_streak_slot, tokens.income());
-            summary.setTextViewText(R.id.daily_streak_slot, "No-spend streak: " + streakDays + (streakDays == 1 ? " day" : " days"));
+            views.setViewVisibility(R.id.daily_streak_slot, View.VISIBLE);
+            views.setTextColor(R.id.daily_streak_slot, tokens.income());
+            views.setTextViewText(R.id.daily_streak_slot, "No-spend streak: " + streakDays + (streakDays == 1 ? " day" : " days"));
         } else {
-            summary.setViewVisibility(R.id.daily_streak_slot, View.GONE);
+            views.setViewVisibility(R.id.daily_streak_slot, View.GONE);
         }
-        float density = context.getResources().getDisplayMetrics().density;
-        int horizontal = Math.round(14 * density);
-        int vertical = Math.round(8 * density);
-        summary.setViewPadding(R.id.widget_root, horizontal, vertical, horizontal, vertical);
-        summary.setViewVisibility(R.id.daily_reference, View.VISIBLE);
-        summary.setViewVisibility(R.id.daily_methods, View.VISIBLE);
-        summary.setViewVisibility(R.id.daily_forecast, View.GONE);
+        if (showMethods) {
+            float density = context.getResources().getDisplayMetrics().density;
+            int horizontal = Math.round(14 * density);
+            int vertical = Math.round(8 * density);
+            views.setViewPadding(R.id.widget_root, horizontal, vertical, horizontal, vertical);
+        } else {
+            views.setViewPadding(R.id.widget_root, 0, 0, 0, 0);
+        }
+        views.setViewVisibility(R.id.daily_reference, showReference ? View.VISIBLE : View.GONE);
+        views.setViewVisibility(R.id.daily_methods, showMethods ? View.VISIBLE : View.GONE);
+        views.setViewVisibility(R.id.daily_forecast, showExpanded && active ? View.VISIBLE : View.GONE);
         if (active) {
-            summary.setTextViewText(R.id.focus_amount, spent(context, insights.today()));
-            summary.setTextViewText(R.id.daily_yesterday, spent(context, insights.yesterday()));
+            views.setTextViewText(R.id.focus_amount, spent(context, insights.today()));
+            views.setTextViewText(R.id.daily_yesterday, spent(context, insights.yesterday()));
             var other = insights.today().subtract(methods.card()).subtract(methods.upi());
-            summary.setTextViewText(R.id.daily_methods, android.text.TextUtils.concat("UPI ", spent(context, methods.upi()),
-                " · Credit card ", spent(context, methods.card()), other.signum() > 0 ? " · Other " + spent(context,other) : ""));
+            views.setTextViewText(R.id.daily_methods, android.text.TextUtils.concat("UPI ", spent(context, methods.upi()),
+                " · Credit card ", spent(context, methods.card()), other.signum() > 0 ? " · Other " + spent(context, other) : ""));
             var comparison = SpendingComparison.from(insights.today(), insights.yesterday());
             var percent = comparison.percent();
             String change = comparison.change().signum() == 0 ? "Same so far" : percent == null
                 ? "Yesterday ₹0" : percent.abs().stripTrailingZeros().toPlainString()
                     + (comparison.change().signum() < 0 ? "% lower so far" : "% higher so far");
-            summary.setTextViewText(R.id.daily_change, change);
-            summary.setTextColor(R.id.daily_change, comparison.change().signum() < 0 ? 0xff8ce0c6 : comparison.change().signum() > 0 ? SPENT_RED : 0xffc4c8ca);
+            views.setTextViewText(R.id.daily_change, change);
+            views.setTextColor(R.id.daily_change, comparison.change().signum() < 0 ? 0xff8ce0c6 : comparison.change().signum() > 0 ? SPENT_RED : 0xffc4c8ca);
+            if (showExpanded) {
+                String label = "Monthly daily average   ";
+                var footer = new android.text.SpannableString(android.text.TextUtils.concat(label, spent(context, insights.monthAverage())));
+                footer.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), label.length(), footer.length(), 0);
+                views.setTextViewText(R.id.daily_average, footer);
+                WidgetComparisonChart.bind(context, views, day, forecast);
+            }
         }
-        var small = new RemoteViews(summary);
-        small.setViewVisibility(R.id.daily_reference, View.GONE);
-        var tiny = new RemoteViews(small);
-        tiny.setViewVisibility(R.id.daily_methods, View.GONE);
-        tiny.setViewPadding(R.id.widget_root, 0, 0, 0, 0);
-        var expanded = new RemoteViews(summary);
-        if (active) {
-            expanded.setViewVisibility(R.id.daily_forecast, View.VISIBLE);
-            String label = "Monthly daily average   ";
-            var footer = new android.text.SpannableString(android.text.TextUtils.concat(label, spent(context, insights.monthAverage())));
-            footer.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), label.length(), footer.length(), 0);
-            expanded.setTextViewText(R.id.daily_average, footer);
-            WidgetComparisonChart.bind(context, expanded, day, forecast);
-        }
-        publishSizes(manager, ids, tiny, small, summary, expanded);
+        return views;
     }
 
     private static void publishSizes(AppWidgetManager manager, int[] ids, RemoteViews tiny,
@@ -111,32 +128,9 @@ final class FocusWidgetLayouts {
     static void cards(Context context, AppWidgetManager manager, int[] ids, PendingIntent click,
             LocalDate today, CardWidgetSummary cards, CardComparison forecast, int status) {
         boolean active = status == 0 && cards != null && cards.cards() > 0;
-        var tokens = WidgetTheme.tokens(context);
-        var summary = base(context, R.layout.credit_card_widget_initial, click, active, status);
-        WidgetTheme.applySurface(context, summary, tokens);
-        summary.setTextColor(R.id.focus_amount, tokens.ink());
-        summary.setTextColor(R.id.daily_methods, tokens.muted());
-        summary.setTextColor(R.id.daily_yesterday, tokens.ink());
-        summary.setTextColor(R.id.daily_change, tokens.muted());
-        if (active) {
-            String dueLabel = cards.remaining() == null ? "Payment due unavailable"
-                : cards.rawBill() && !cards.quoted() ? "Latest bill amount" : "Estimated payment due";
-            summary.setTextViewText(R.id.cc_due_label, dueLabel);
-            summary.setTextViewText(R.id.focus_amount, money(context, cards.remaining()));
-            summary.setTextViewText(R.id.daily_methods, cards.paymentDue() == null ? "Due date unavailable"
-                : "Due · " + countdown(today, cards.paymentDue()));
-            var spending = forecast.postStatement();
-            summary.setTextViewText(R.id.cc_cycle_label, spending.label(cards.cards()));
-            summary.setTextViewText(R.id.daily_yesterday, spent(context, spending.amount()));
-            String statement = cards.cards() > 1 ? "Earliest statement" : "Next statement";
-            summary.setTextViewText(R.id.daily_change, cards.nextBill() == null ? "Statement date unavailable"
-                : statement + " · " + countdown(today, cards.nextBill()));
-        }
-        var small = new RemoteViews(summary);
-        small.setViewVisibility(R.id.daily_reference, View.GONE);
-        var tiny = new RemoteViews(small);
-        tiny.setViewVisibility(R.id.daily_methods, View.GONE);
-        tiny.setViewPadding(R.id.widget_root, 0, 0, 0, 0);
+        var summary = buildCardSummaryView(context, click, today, cards, forecast, active, status, true, true);
+        var small = buildCardSummaryView(context, click, today, cards, forecast, active, status, false, true);
+        var tiny = buildCardSummaryView(context, click, today, cards, forecast, active, status, false, false);
         var expanded = base(context, R.layout.cc_comparison, click, active, status);
         if (active) {
             String suffix = forecast.suffix();
@@ -155,6 +149,46 @@ final class FocusWidgetLayouts {
             forecast.bind(context, expanded, today);
         }
         publishSizes(manager, ids, tiny, small, summary, expanded);
+    }
+
+    private static RemoteViews buildCardSummaryView(
+            Context context,
+            PendingIntent click,
+            LocalDate today,
+            CardWidgetSummary cards,
+            CardComparison forecast,
+            boolean active,
+            int status,
+            boolean showReference,
+            boolean showMethods
+    ) {
+        var tokens = WidgetTheme.tokens(context);
+        var views = base(context, R.layout.credit_card_widget_initial, click, active, status);
+        WidgetTheme.applySurface(context, views, tokens);
+        views.setTextColor(R.id.focus_amount, tokens.ink());
+        views.setTextColor(R.id.daily_methods, tokens.muted());
+        views.setTextColor(R.id.daily_yesterday, tokens.ink());
+        views.setTextColor(R.id.daily_change, tokens.muted());
+        if (!showReference) views.setViewVisibility(R.id.daily_reference, View.GONE);
+        if (!showMethods) {
+            views.setViewVisibility(R.id.daily_methods, View.GONE);
+            views.setViewPadding(R.id.widget_root, 0, 0, 0, 0);
+        }
+        if (active) {
+            String dueLabel = cards.remaining() == null ? "Payment due unavailable"
+                : cards.rawBill() && !cards.quoted() ? "Latest bill amount" : "Estimated payment due";
+            views.setTextViewText(R.id.cc_due_label, dueLabel);
+            views.setTextViewText(R.id.focus_amount, money(context, cards.remaining()));
+            views.setTextViewText(R.id.daily_methods, cards.paymentDue() == null ? "Due date unavailable"
+                : "Due · " + countdown(today, cards.paymentDue()));
+            var spending = forecast.postStatement();
+            views.setTextViewText(R.id.cc_cycle_label, spending.label(cards.cards()));
+            views.setTextViewText(R.id.daily_yesterday, spent(context, spending.amount()));
+            String statement = cards.cards() > 1 ? "Earliest statement" : "Next statement";
+            views.setTextViewText(R.id.daily_change, cards.nextBill() == null ? "Statement date unavailable"
+                : statement + " · " + countdown(today, cards.nextBill()));
+        }
+        return views;
     }
 
     private static RemoteViews base(Context context, int layout, PendingIntent click, boolean active, int status) {

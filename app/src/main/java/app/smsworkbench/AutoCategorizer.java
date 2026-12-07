@@ -1,5 +1,6 @@
 package app.smsworkbench;
 
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -40,7 +41,11 @@ final class AutoCategorizer {
         if (cachedDictionary != null) return cachedDictionary;
         if (in == null) return BUILTIN_FALLBACK;
         try (in) {
-            String json = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            var bytes = new ByteArrayOutputStream();
+            byte[] buffer = new byte[4096];
+            int n;
+            while ((n = in.read(buffer)) != -1) bytes.write(buffer, 0, n);
+            String json = new String(bytes.toByteArray(), StandardCharsets.UTF_8);
             var map = new LinkedHashMap<String, String>();
             Matcher m = JSON_PAIR.matcher(json);
             while (m.find()) {

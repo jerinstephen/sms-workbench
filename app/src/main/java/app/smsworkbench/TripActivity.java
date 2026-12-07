@@ -660,9 +660,7 @@ public final class TripActivity extends GateActivity {
                 return;
             }
             long paise = CategorySplit.paise(new BigDecimal(raw));
-            WaitListStore.add(this, vendor.getText().toString(), paise, System.currentTimeMillis());
-            dialog.dismiss();
-            toast("Added to 24-hour wait list.");
+            addToWaitListAsync(vendor.getText().toString(), paise, dialog);
         });
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             try {
@@ -706,11 +704,7 @@ public final class TripActivity extends GateActivity {
                         .setTitle(R.string.ui_title_pause_before_a_big_spend_3d740a)
                         .setMessage(Trip.money(paise) + " is above your " + Trip.money(pauseLimit) + " pause threshold.")
                         .setNegativeButton(R.string.ui_button_cancel_19766e, null)
-                        .setNeutralButton(R.string.ui_button_wait_24h_88810d, (d, w) -> {
-                            WaitListStore.add(this, name, paise, System.currentTimeMillis());
-                            dialog.dismiss();
-                            toast("Added to 24-hour wait list.");
-                        })
+                        .setNeutralButton(R.string.ui_button_wait_24h_88810d, (d, w) -> addToWaitListAsync(name, paise, dialog))
                         .setPositiveButton(R.string.ui_button_save_anyway_7a12fd, (d, w) -> commitSave.run())
                         .show();
                     return;
@@ -1792,6 +1786,17 @@ public final class TripActivity extends GateActivity {
         button.setCompoundDrawablesRelative(image, null, null, null);
         button.setCompoundDrawablePadding(dp(6));
         if (active && image instanceof android.graphics.drawable.Animatable animation) button.post(animation::start);
+    }
+
+    private void addToWaitListAsync(String name, long paise, AlertDialog dialogToDismiss) {
+        if (busy) return;
+        run(() -> {
+            WaitListStore.add(TripActivity.this, name, paise, System.currentTimeMillis());
+            return null;
+        }, unused -> {
+            if (dialogToDismiss != null && dialogToDismiss.isShowing()) dialogToDismiss.dismiss();
+            toast("Added to 24-Hour Wait List.");
+        });
     }
 
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }

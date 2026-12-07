@@ -11,9 +11,16 @@ public final class WaitListReceiver extends BroadcastReceiver {
     private static final String CHANNEL = "wait_list_reminders";
 
     @Override public void onReceive(Context context, Intent intent) {
+        if (context == null || intent == null) return;
         String id = intent.getStringExtra("id");
-        if (id == null) return;
         String action = intent.getAction();
+        if (id == null || action == null) return;
+        Context app = context.getApplicationContext();
+        PendingResult pending = goAsync();
+        BroadcastWork.execute(pending, () -> handleAction(app, action, id));
+    }
+
+    private static void handleAction(Context context, String action, String id) {
         var manager = context.getSystemService(NotificationManager.class);
         if (ACTION_BOUGHT.equals(action)) {
             WaitListStore.markBought(context, id);
@@ -48,7 +55,7 @@ public final class WaitListReceiver extends BroadcastReceiver {
         }
         if (target == null || manager == null || !FinanceAlerts.appNotificationsEnabled(context)) return;
 
-        manager.createNotificationChannel(new NotificationChannel(CHANNEL, "24-hour wait list", NotificationManager.IMPORTANCE_DEFAULT));
+        manager.createNotificationChannel(new NotificationChannel(CHANNEL, "24-Hour Wait List", NotificationManager.IMPORTANCE_DEFAULT));
         var open = PendingIntent.getActivity(context, id.hashCode(),
             new Intent(context, MainActivity.class).setAction(PaydayWidgetRenderer.ACTION_CHECK_BEFORE_BUY)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -56,7 +63,7 @@ public final class WaitListReceiver extends BroadcastReceiver {
         String body = target.name() + " · " + MoneyFormat.compactPaise(target.amountPaise());
         var builder = new Notification.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.nav_spending)
-            .setContentTitle("Still want it?")
+            .setContentTitle("Still Want It?")
             .setContentText(body)
             .setContentIntent(open)
             .setAutoCancel(true)
@@ -65,7 +72,7 @@ public final class WaitListReceiver extends BroadcastReceiver {
             .addAction(actionBtn(context, id, ACTION_BOUGHT, "Bought", 1))
             .addAction(actionBtn(context, id, ACTION_SKIP, "Skip", 2))
             .addAction(actionBtn(context, id, ACTION_SNOOZE, "Snooze", 3));
-        NotificationFactory.privacy(context, builder, "24-hour wait list", false);
+        NotificationFactory.privacy(context, builder, "24-Hour Wait List", false);
         FinanceAlerts.post(context, "wait:" + id, id.hashCode(), builder.build());
     }
 

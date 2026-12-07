@@ -2,6 +2,7 @@ package app.smsworkbench;
 import java.math.*;
 import java.time.*;
 import java.util.*;
+import java.util.stream.Collectors;
 
 /** New planning projection; does not modify posted payments, spending or bank estimates. */
 final class CardPaymentPlan {
@@ -27,13 +28,14 @@ final class CardPaymentPlan {
         }
         var resolved = new ArrayList<Account>();
         for (var account : accounts) {
-            var matching = rows.stream().filter(c -> c.accountHint() == null || c.accountHint().isEmpty()
+            var matching = Collections.unmodifiableList(rows.stream()
+                .filter(c -> c.accountHint() == null || c.accountHint().isEmpty()
                     || account.key().equals(c.accountHint()) || account.title().equals(c.accountHint()))
-                .toList();
+                .collect(Collectors.toList()));
             var amount=matching.stream().map(c -> CategorySplit.rupees(c.remainingUnpaidPaise())).reduce(BigDecimal.ZERO,BigDecimal::add);
             resolved.add(new Account(account.key(), account.title(), account.balance(), amount,matching));
         }
-        return new Prepared(List.copyOf(resolved), List.copyOf(rows), reserve, due, unassigned);
+        return new Prepared(Collections.unmodifiableList(resolved), Collections.unmodifiableList(rows), reserve, due, unassigned);
     }
     static Projection project(Prepared plan, Account account, BigDecimal payment) {
         var after = account.balance().subtract(payment);
