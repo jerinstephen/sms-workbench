@@ -3255,6 +3255,7 @@ public final class MainActivity extends GateActivity {
             }
             @Override public void onOpenMessage(Ledger.Message message) { showMessage(message); }
             @Override public void onOpenMessageWithAmount(Ledger.Message message, BigDecimal amount) { showMessage(message, amount); }
+            @Override public void onOpenCardDetail(CardAccounts.Id id) { openCardDetail(id); }
             @Override public void onOpenBillingCycle(CardAccounts.Id id) { configureCard(id); }
             @Override public void onHideCard(CardAccounts.Id id) {
                 cardPrefs().edit().putBoolean("hidden:" + id, true).apply();
@@ -3279,6 +3280,10 @@ public final class MainActivity extends GateActivity {
 
     private android.content.SharedPreferences cardPrefs() {
         return getSharedPreferences("card_settings", MODE_PRIVATE);
+    }
+
+    private void openCardDetail(CardAccounts.Id id) {
+        startActivity(CardProgrammeActivity.intent(this, id.toString(), "detail"));
     }
 
     private void configureCard(CardAccounts.Id id) {
@@ -6382,7 +6387,7 @@ public final class MainActivity extends GateActivity {
             if (exporting) {
                 run(() -> {
                     try {
-                        byte[] file = Vault.encrypt(store.read().encode(), key);
+                        byte[] file = Vault.encrypt(store.readForBackup().encode(), key);
                         try (var output = getContentResolver().openOutputStream(uri, "wt")) {
                             if (output == null) throw new IOException("Could not open the destination.");
                             output.write(file);

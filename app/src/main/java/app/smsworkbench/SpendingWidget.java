@@ -163,7 +163,7 @@ public class SpendingWidget extends AppWidgetProvider {
                     String limitSetting = settings.getString("limit:" + id, "");
                     postStatement.add(card, day, zone, configured ? settings.getInt("close:" + id, 19) : null, adjustments);
                     summary.add(card, CardBillingSummary.from(card, day, zone, configured,
-                        settings.getInt("close:" + id, 19), settings.getInt("due:" + id, 8), limitSetting), day);
+                        settings.getInt("close:" + id, 19), settings.getInt("due:" + id, 8), limitSetting), day, zone, configured ? settings.getInt("close:" + id, 19) : 0);
                 }
                 cardTotals = summary.build();
                 var selected = ExpenseForecast.selectedModel(model);
@@ -204,6 +204,9 @@ public class SpendingWidget extends AppWidgetProvider {
                 }
                 paydaySplit = PaydayPlan.split(data.daily(), messages, adjustments, day, zone,
                     BankBalances.history(messages, zone, data.daily()), cardAccounts, primaryCard, primarySummary, userCardBudget);
+                if (primaryCard != null && primarySummary != null) paydaySplit = paydaySplit.withCardFigures(
+                    CardAccounts.totalOutstanding(primaryCard,primarySummary.limit(),settings.contains("close:"+primaryCard.id())?settings.getInt("close:"+primaryCard.id(),19):0,zone,day),
+                    primarySummary.paid(),primaryCard.statement()==null?null:primaryCard.statement().amount(),primarySummary.paymentDue());
             }
             var financial = ParsedSmsIndex.filterFinancial(messages);
             int streak = MindfulGoals.noSpendStreak(financial, data.daily(), adjustments, day, zone);
@@ -251,8 +254,8 @@ public class SpendingWidget extends AppWidgetProvider {
             var cards = day == null ? null : result.card();
             int status = cardPrivacy != 0 ? cardPrivacy : cards == null ? R.string.widget_unavailable
                 : cards.cards() == 0 ? R.string.widget_no_cards : 0;
-            FocusWidgetLayouts.cards(context, hosts.manager(), hosts.card(),
-                click(context, CreditCardWidget.OPEN), day, cards, day == null ? null : result.cardForecast(), status);
+            CardProgrammeWidget.publish(context, hosts.manager(), hosts.card(),
+                CardWidgetPresentation.from(cards, day == null ? LocalDate.now() : day), status);
         }
     }
 

@@ -26,6 +26,7 @@ final class AccountsScreenBinder {
         void onOpenMessage(Ledger.Message message);
         void onOpenMessageWithAmount(Ledger.Message message, BigDecimal amount);
         void onOpenBillingCycle(CardAccounts.Id id);
+        void onOpenCardDetail(CardAccounts.Id id);
         void onHideCard(CardAccounts.Id id);
         void onRestoreHiddenCard(CardAccounts.Id id);
         void onSelectBalanceAccount(String label);
@@ -192,6 +193,7 @@ final class AccountsScreenBinder {
             activity.financeRow(account, "Daily Cycle Allowance", item.allowanceValueText(), item.allowanceDetailText());
         }
         var id = item.id();
+        activity.button(account, "Card Detail", () -> cb.onOpenCardDetail(id));
         activity.button(account, "Billing Cycle", () -> cb.onOpenBillingCycle(id));
         activity.button(account, "Hide Card", () -> new AlertDialog.Builder(activity.dialogContext())
             .setTitle(R.string.ui_title_hide_card_from_accounts_c15cc9)

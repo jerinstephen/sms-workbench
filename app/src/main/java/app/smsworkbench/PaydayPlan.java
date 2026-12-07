@@ -20,10 +20,26 @@ final class PaydayPlan {
     record CardToday(String cardId, String cardLabel, BigDecimal dayBudget, BigDecimal left, BigDecimal spent,
                      BigDecimal overToday, BigDecimal tomorrow, BigDecimal toPayday, BigDecimal cycleSpend,
                      BigDecimal estimatedBill, Long dueInDays, boolean estimatedBudget, String budgetSource,
-                     boolean hasCycle, String invitation) {}
+                     boolean hasCycle, String invitation, CardAccounts.Outstanding outstanding,
+                     BigDecimal paid, BigDecimal statement, LocalDate paymentDate) {
+        CardToday(String cardId, String cardLabel, BigDecimal dayBudget, BigDecimal left, BigDecimal spent,
+            BigDecimal overToday, BigDecimal tomorrow, BigDecimal toPayday, BigDecimal cycleSpend,
+            BigDecimal estimatedBill, Long dueInDays, boolean estimatedBudget, String budgetSource, boolean hasCycle, String invitation) {
+            this(cardId,cardLabel,dayBudget,left,spent,overToday,tomorrow,toPayday,cycleSpend,estimatedBill,dueInDays,
+                estimatedBudget,budgetSource,hasCycle,invitation,null,null,null,null);
+        }
+        CardToday withFigures(CardAccounts.Outstanding out, BigDecimal paid, BigDecimal statement, LocalDate due) {
+            return new CardToday(cardId,cardLabel,dayBudget,left,spent,overToday,tomorrow,toPayday,cycleSpend,estimatedBill,dueInDays,
+                estimatedBudget,budgetSource,hasCycle,invitation,out,paid,statement,due);
+        }
+    }
 
     record SplitOverview(UpiToday upi, CardToday card, BigDecimal combinedDaily, int upiSharePercent,
-                         long days, String invitation) {}
+                         long days, String invitation) {
+        SplitOverview withCardFigures(CardAccounts.Outstanding out, BigDecimal paid, BigDecimal statement, LocalDate due) {
+            return new SplitOverview(upi,card==null?null:card.withFigures(out,paid,statement,due),combinedDaily,upiSharePercent,days,invitation);
+        }
+    }
 
     static LocalDate autoPayday(List<Ledger.Message> messages, LocalDate today, ZoneId zone) {
         int salaryDay = -1;

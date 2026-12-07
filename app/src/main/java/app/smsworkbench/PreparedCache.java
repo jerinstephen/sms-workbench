@@ -117,6 +117,14 @@ final class PreparedCache<K, V> {
         }
     }
 
+    boolean putIfCurrentEpoch(K key, V value, long expectedEpoch) {
+        synchronized (INSTANCES) {
+            if (CLEAR_EPOCH.get() != expectedEpoch) return false;
+            put(key, value);
+            return true;
+        }
+    }
+
     void put(K key, V value) {
         if (key == null) return;
         synchronized (lock) {

@@ -88,6 +88,35 @@ final class CardAccounts {
         return new Estimate(closing, purchases, payments, available, snapshot);
     }
 
+    /** Derive liability from the existing available-credit calculation, without changing it. */
+    record Outstanding(BigDecimal amount, BigDecimal available, boolean estimated) {}
+    static Outstanding totalOutstanding(Account card, BigDecimal limit, int closeDay, ZoneId zone, LocalDate today) {
+        if (limit != null && limit.signum() > 0 && closeDay >= 1 && closeDay <= 31) {
+            var existing = estimate(card, limit, closeDay, zone, today);
+            if (existing != null) return new Outstanding(limit.subtract(existing.available()).max(BigDecimal.ZERO), existing.available(), true);
+        }
+        var end = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli();
+        if (card.available() != null && limit != null && limit.signum() > 0 && card.available().source().date < end) {
+            var available = card.available().amount();
+            for (var event : card.events()) {
+                long at = Trip.time(event.message(), zone).instant().toEpochMilli();
+                if (at > card.available().source().date && at < end) available = available.add(event.amount());
+            }
+            return new Outstanding(limit.subtract(available).max(BigDecimal.ZERO), available, true);
+        }
+        if (card.outstanding() != null && card.outstanding().source().date < end) {
+            var amount = card.outstanding().amount();
+            boolean adjusted = false;
+            for (var event : card.events()) {
+                long at = Trip.time(event.message(), zone).instant().toEpochMilli();
+                if (at > card.outstanding().source().date && at < end) { amount = amount.subtract(event.amount()); adjusted = true; }
+            }
+            amount = amount.max(BigDecimal.ZERO);
+            return new Outstanding(amount, limit == null ? null : limit.subtract(amount), adjusted);
+        }
+        return null;
+    }
+
     static BigDecimal paymentsSince(Account card, LocalDate closing, LocalDate today, ZoneId zone) {
         return card.payments().stream().filter(payment -> {
             var day = Trip.time(payment.message(), zone).instant().atZone(zone).toLocalDate();

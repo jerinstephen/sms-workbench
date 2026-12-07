@@ -1356,6 +1356,16 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         }
     }
 
+    WorkbenchData readForBackup() throws Exception {
+        synchronized (LOCK) {
+            var data = readLocked();
+            var journal = data.daily().with("aux:pause-version", "1");
+            for (var row : db.spending().allPauseItems()) journal = journal.with("aux:pause:" + row.id,
+                PauseItemBackup.encode(new PauseItemBackup.Item(row.id, row.name, row.amountPaise, row.createdAt, row.remindAt, row.status)));
+            return new WorkbenchData(data.inbox(), data.trips(), journal);
+        }
+    }
+
     WorkbenchData restore(WorkbenchData imported) throws Exception {
         synchronized (LOCK) {
             var previous = readLocked();
@@ -1363,7 +1373,20 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
                 var bank = BankSmsScope.filter(imported.inbox());
                 imported = new WorkbenchData(bank, imported.trips(), imported.daily().withMessageDetailsFor(bank.messages()));
             }
-            return write(previous, previous.merge(imported));
+            var result = write(previous, previous.merge(imported));
+            CardJournal.syncPreferences(context, result.daily());
+            if ("1".equals(imported.daily().get("aux:pause-version"))) {
+                var restoredPause = new ArrayList<WorkbenchDatabase.PauseItemRow>();
+                for (String key : imported.daily().keys()) if (key.startsWith("aux:pause:")) {
+                    var item = PauseItemBackup.decode(imported.daily().get(key));
+                    var row = new WorkbenchDatabase.PauseItemRow();
+                    row.id=item.id(); row.name=item.name(); row.amountPaise=item.amount(); row.createdAt=item.created(); row.remindAt=item.remind(); row.status=item.status();
+                    restoredPause.add(row);
+                }
+                db.runInTransaction(() -> { db.spending().clearPauseItems(); for (var row : restoredPause) db.spending().upsertPauseItem(row); });
+                WaitListStore.skippedTotalPaiseSync(context);
+            }
+            return result;
         }
     }
 
