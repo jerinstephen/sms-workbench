@@ -39,6 +39,7 @@ def main():
 
     # Stopped packages cannot auto-import receipt while the synthetic boundary fixture is staged.
     adb("shell", "am", "force-stop", pkg)
+    adb("shell", "pm", "grant", pkg, "android.permission.READ_SMS")
     before = len(adb("shell", "content", "query", "--uri", "content://sms", "--projection", "_id").splitlines())
     reference = str(time.time_ns())[-12:]
     adb("emu", "sms", "send", "HDFCBK", f"INR 777.45 debited from a/c XX1234 via UPI to Fictional Cafe Ref {reference}")

@@ -14,7 +14,7 @@ final class SupportReminderBinder {
         if (!prefs.getBoolean("enabled", true)) return;
         long now = System.currentTimeMillis();
         if (!prefs.contains("eligible_at")) {
-            prefs.edit().putLong("eligible_at", now + 7L * 86_400_000).commit();
+            prefs.edit().putLong("eligible_at", now + 7L * 86_400_000).apply();
             return;
         }
         if (now < prefs.getLong("eligible_at", Long.MAX_VALUE)) return;

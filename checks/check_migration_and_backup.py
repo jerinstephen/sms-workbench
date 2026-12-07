@@ -203,6 +203,31 @@ class MigrationAndBackupTest(unittest.TestCase):
             self.assertEqual(cur.execute("PRAGMA user_version").fetchone()[0], 10)
             conn.close()
 
+    def test_migration_11_to_12_adds_account_label_and_index(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_path = os.path.join(tmpdir, "workbench_v11.sqlite")
+            conn = sqlite3.connect(db_path)
+            cur = conn.cursor()
+            cur.execute("CREATE TABLE transactions (fingerprint TEXT NOT NULL PRIMARY KEY, timestamp INTEGER NOT NULL, amount INTEGER NOT NULL, direction TEXT NOT NULL, method TEXT NOT NULL, bank TEXT, account_suffix TEXT, merchant TEXT, merchant_display TEXT, category TEXT, category_source TEXT, confidence TEXT, is_financial INTEGER NOT NULL, parser_version INTEGER NOT NULL, rules_version INTEGER NOT NULL, balance_paise INTEGER, balance_daily_report INTEGER NOT NULL, credit_card INTEGER NOT NULL, flow_type TEXT NOT NULL DEFAULT 'SPEND', flow_type_source TEXT NOT NULL DEFAULT 'AUTO', paired_transaction_id TEXT, effective_spend_paise INTEGER NOT NULL DEFAULT 0, held_until INTEGER, note TEXT, trip_tag TEXT, source TEXT NOT NULL DEFAULT 'SMS')")
+            cur.execute("INSERT INTO transactions VALUES ('fp_v11', 1764300000000, 64900, 'DEBIT', 'UPI', 'HDFC Bank', '6897', 'swiggy', 'Swiggy', 'Food', 'user', 'high', 1, 7, 1, 7232411, 0, 0, 'SPEND', 'AUTO', NULL, 64900, NULL, NULL, NULL, 'SMS')")
+            cur.execute("PRAGMA user_version = 11")
+            conn.commit()
+
+            # Apply exact MIGRATION_11_12 statements from WorkbenchDatabase.java
+            cur.execute("ALTER TABLE `transactions` ADD COLUMN `account_label` TEXT")
+            cur.execute("CREATE INDEX IF NOT EXISTS `index_transactions_is_financial_account_label_timestamp_fingerprint` ON `transactions` (`is_financial`, `account_label`, `timestamp` DESC, `fingerprint` ASC)")
+            cur.execute("PRAGMA user_version = 12")
+            conn.commit()
+
+            cur.execute("INSERT INTO transactions VALUES ('fp_v12', 1764300005000, 12000, 'DEBIT', 'UPI', 'HDFC Bank', '6897', 'tea', 'Tea', 'Food', 'auto', 'high', 1, 8, 1, NULL, 0, 0, 'SPEND', 'AUTO', NULL, 12000, NULL, NULL, NULL, 'SMS', 'HDFC Bank · •••• 6897')")
+            conn.commit()
+            rows = cur.execute("SELECT fingerprint FROM transactions WHERE is_financial = 1 AND account_label = 'HDFC Bank · •••• 6897' AND direction IN ('DEBIT', 'CREDIT', 'REFUND', 'TRANSFER') ORDER BY timestamp DESC, fingerprint ASC LIMIT 10").fetchall()
+            self.assertEqual(rows, [("fp_v12",)])
+            preserved = cur.execute("SELECT amount, account_label FROM transactions WHERE fingerprint = 'fp_v11'").fetchone()
+            self.assertEqual(preserved, (64900, None))
+            self.assertEqual(cur.execute("PRAGMA user_version").fetchone()[0], 12)
+            conn.close()
+
 
 if __name__ == "__main__":
     unittest.main()

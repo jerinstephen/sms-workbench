@@ -14,7 +14,7 @@ import java.util.*;
  */
 final class CommitmentsRepository {
     static final String PART_SNAPSHOT = "commitments/snapshot";
-    private static final int CALCULATION_VERSION = 2;
+    private static final int CALCULATION_VERSION = 3;
     private static final Object COMPUTE_LOCK = new Object();
 
     private static volatile CommitmentsSnapshotCodec.PersistedEnvelope memoryCache;

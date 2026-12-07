@@ -22,7 +22,7 @@ import java.util.*;
         WorkbenchDatabase.ParsingRuleRow.class
     },
     views = {WorkbenchDatabase.SpendTransactionRow.class},
-    version = 11,
+    version = 12,
     exportSchema = true
 )
 public abstract class WorkbenchDatabase extends RoomDatabase {
@@ -54,7 +54,8 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
         @Index(value = {"timestamp", "fingerprint"}, orders = {Index.Order.DESC, Index.Order.ASC}),
         @Index(value = {"is_financial", "timestamp", "fingerprint"}, orders = {Index.Order.ASC, Index.Order.DESC, Index.Order.ASC}),
         @Index(value = {"is_financial", "category", "timestamp", "fingerprint"}, orders = {Index.Order.ASC, Index.Order.ASC, Index.Order.DESC, Index.Order.ASC}),
-        @Index(value = {"is_financial", "flow_type", "timestamp"}, orders = {Index.Order.ASC, Index.Order.ASC, Index.Order.DESC})
+        @Index(value = {"is_financial", "flow_type", "timestamp"}, orders = {Index.Order.ASC, Index.Order.ASC, Index.Order.DESC}),
+        @Index(value = {"is_financial", "account_label", "timestamp", "fingerprint"}, orders = {Index.Order.ASC, Index.Order.ASC, Index.Order.DESC, Index.Order.ASC})
     })
     public static class TransactionRow {
         @PrimaryKey @NonNull public String fingerprint = "";
@@ -83,6 +84,7 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
         @ColumnInfo(name = "note") public String note;
         @ColumnInfo(name = "trip_tag") public String tripTag;
         @NonNull @ColumnInfo(name = "source") public String source = "SMS";
+        @ColumnInfo(name = "account_label") public String accountLabel;
     }
 
     @Entity(tableName = "payee_rules")
@@ -213,6 +215,22 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
         List<MerchantDisplayRow> monthMerchantDisplay(long start, long end);
         @Query("SELECT fingerprint, merchant_display FROM transactions WHERE is_financial = 1 AND merchant_display IS NOT NULL")
         List<MerchantDisplayRow> allMerchantDisplay();
+        @Query("SELECT fingerprint FROM transactions WHERE is_financial = 1 AND account_label = :accountLabel AND direction IN ('DEBIT', 'CREDIT', 'REFUND', 'TRANSFER') ORDER BY timestamp DESC, fingerprint ASC LIMIT :limit")
+        List<String> recentAccountFingerprints(String accountLabel, int limit);
+        @Query("SELECT p.owner, p.payload FROM parts p INNER JOIN transactions t ON p.owner = ('sms:' || t.fingerprint) WHERE t.is_financial = 1 ORDER BY t.timestamp DESC, t.fingerprint ASC, p.part ASC")
+        android.database.Cursor financialSmsChunks();
+        @Query("SELECT COALESCE(MIN(last_ts), 0) FROM (SELECT MAX(timestamp) AS last_ts FROM transactions WHERE is_financial = 1 AND balance_paise IS NOT NULL AND bank IS NOT NULL GROUP BY account_label)")
+        long earliestLatestBankBalanceMs();
+        @Query("SELECT p.owner, p.payload FROM parts p INNER JOIN transactions t ON p.owner = ('sms:' || t.fingerprint) WHERE t.is_financial = 1 AND (t.balance_paise IS NOT NULL OR t.credit_card = 1 OR t.direction IN ('BILL', 'TRANSFER') OR t.timestamp >= :sinceMs OR (t.account_suffix IS NOT NULL AND t.account_label IS NULL)) ORDER BY t.timestamp DESC, t.fingerprint ASC, p.part ASC")
+        android.database.Cursor balanceCardSmsChunks(long sinceMs);
+        @Query("SELECT EXISTS(SELECT 1 FROM transactions WHERE is_financial = 1 AND parser_version != :pv LIMIT 1)")
+        boolean hasStaleFinancialParser(int pv);
+        @Query("SELECT fingerprint, timestamp, bank, account_label AS accountLabel, balance_paise AS balancePaise, balance_daily_report AS balanceDailyReport, direction FROM transactions WHERE is_financial = 1 AND balance_paise IS NOT NULL AND bank IS NOT NULL ORDER BY timestamp ASC, fingerprint ASC")
+        List<BalanceSnapshotMeta> balanceSnapshotMetas();
+        @Query("SELECT fingerprint, timestamp, direction, bank, account_label AS accountLabel, credit_card AS creditCard FROM transactions WHERE is_financial = 1 AND bank IS NOT NULL AND direction IN ('DEBIT', 'CREDIT', 'REFUND', 'TRANSFER') AND timestamp >= :minSinceMs AND (credit_card = 0 OR direction = 'TRANSFER') ORDER BY timestamp DESC, fingerprint ASC")
+        List<BankMovementMeta> bankMovementMetasSince(long minSinceMs);
+        @Query("SELECT fingerprint, timestamp, amount, direction, bank, account_suffix AS accountSuffix, credit_card AS creditCard, flow_type AS flowType, effective_spend_paise AS effectiveSpendPaise, merchant FROM transactions WHERE is_financial = 1 AND bank IS NOT NULL AND (credit_card = 1 OR (account_suffix IS NOT NULL AND direction IN ('BILL', 'TRANSFER', 'REFUND'))) ORDER BY timestamp DESC, fingerprint ASC")
+        List<CardTxMeta> cardTransactionMetas();
     }
 
     @Dao
@@ -332,6 +350,38 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
         public long totalPaise;
     }
 
+    public static class BalanceSnapshotMeta {
+        @NonNull public String fingerprint = "";
+        public long timestamp;
+        public String bank;
+        public String accountLabel;
+        public long balancePaise;
+        public boolean balanceDailyReport;
+        @NonNull public String direction = "";
+    }
+
+    public static class BankMovementMeta {
+        @NonNull public String fingerprint = "";
+        public long timestamp;
+        @NonNull public String direction = "";
+        public String bank;
+        public String accountLabel;
+        public boolean creditCard;
+    }
+
+    public static class CardTxMeta {
+        @NonNull public String fingerprint = "";
+        public long timestamp;
+        public long amount;
+        @NonNull public String direction = "";
+        public String bank;
+        public String accountSuffix;
+        public boolean creditCard;
+        @NonNull public String flowType = "";
+        public long effectiveSpendPaise;
+        public String merchant;
+    }
+
     abstract Parts parts();
     abstract SpendingDao spending();
     private static WorkbenchDatabase instance;
@@ -384,10 +434,17 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
     static synchronized WorkbenchDatabase open(Context context) {
         if (instance == null) instance = Room.databaseBuilder(context.getApplicationContext(),
             WorkbenchDatabase.class, "workbench.sqlite").addMigrations(
-                MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11
+                MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12
             ).build();
         return instance;
     }
+
+    static final Migration MIGRATION_11_12 = new Migration(11, 12) {
+        @Override public void migrate(@NonNull SupportSQLiteDatabase db) {
+            db.execSQL("ALTER TABLE `transactions` ADD COLUMN `account_label` TEXT");
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_is_financial_account_label_timestamp_fingerprint` ON `transactions` (`is_financial`, `account_label`, `timestamp` DESC, `fingerprint` ASC)");
+        }
+    };
 
     static final Migration MIGRATION_8_9 = new Migration(8, 9) {
         @Override public void migrate(@NonNull SupportSQLiteDatabase db) {

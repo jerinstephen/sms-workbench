@@ -1,5 +1,6 @@
 """Audit and JVM regression checks for lock-free UI reads and background binder preparation."""
 
+import re
 import subprocess
 import unittest
 from pathlib import Path
@@ -43,16 +44,31 @@ class MainThreadSafetyCheck(unittest.TestCase):
         today_bind = today_binder.split("static View inflateAndBind(", 2)[-1]
         self.assertNotIn("WaitListStore.", today_bind)
         self.assertNotIn("messages.stream()", today_bind)
+        heavy_ui_calls = (
+            "CardBillingSummary.from(",
+            "CardBillingSummary.nextUpcomingDue(",
+            "BankBalances.history",
+            "CardAccounts.index",
+            "CardAccounts.estimate",
+        )
+        for heavy in (*heavy_ui_calls, "SpendingLedger.build"):
+            self.assertNotIn(heavy, today_bind)
 
         plan_binder = read("app/src/main/java/app/smsworkbench/PlanScreenBinder.java")
         self.assertIn("record Prepared(", plan_binder)
         self.assertIn("static String quickSubtitle(", plan_binder)
         self.assertIn("static Prepared prepare(", plan_binder)
+        plan_bind = plan_binder.split("static View inflateAndBind(", 2)[-1]
+        for heavy in heavy_ui_calls:
+            self.assertNotIn(heavy, plan_bind)
 
         activity_binder = read("app/src/main/java/app/smsworkbench/ActivityScreenBinder.java")
         self.assertIn("record Prepared(", activity_binder)
         self.assertIn("static Prepared prepare(", activity_binder)
         self.assertIn("ParsedSmsIndex.filterFinancial(", activity_binder)
+        activity_bind = activity_binder.split("static View inflateAndBind(", 2)[-1]
+        for heavy in heavy_ui_calls:
+            self.assertNotIn(heavy, activity_bind)
 
         self.assertIn("ParsedSmsIndex.filterFinancial(", plan_binder)
 
@@ -65,12 +81,13 @@ class MainThreadSafetyCheck(unittest.TestCase):
         self.assertNotIn("new SpendingReport(", insights_inflate)
         self.assertNotIn("DerivedInsights.", insights_inflate)
         self.assertNotIn("WaitListStore.", insights_inflate)
+        for heavy in heavy_ui_calls:
+            self.assertNotIn(heavy, insights_inflate)
 
         accounts_binder = read("app/src/main/java/app/smsworkbench/AccountsScreenBinder.java")
         accounts_bind = accounts_binder.split("static void bindAccounts(", 1)[1]
-        self.assertNotIn("CardBillingSummary.from", accounts_bind)
-        self.assertNotIn("CardAccounts.estimate", accounts_bind)
-        self.assertNotIn("BankBalances.history", accounts_bind)
+        for heavy in heavy_ui_calls:
+            self.assertNotIn(heavy, accounts_bind)
         self.assertNotIn("BankBalances.accountLabel", accounts_bind)
 
         report_src = read("app/src/main/java/app/smsworkbench/SpendingReport.java")
@@ -136,6 +153,20 @@ class MainThreadSafetyCheck(unittest.TestCase):
         self.assertIn("monthSpendSummary(", store)
         self.assertIn("hasFreshTransactionIndex(", store)
         self.assertIn("readFinancialMessagesInRange(", store)
+        self.assertIn("readBalanceCardSource()", store)
+        self.assertIn("readRecentAccountMessages(", store)
+        self.assertIn("accountKeys", store)
+        self.assertIn("cardKeys", store)
+        self.assertIn("deltaForMessages(", store)
+
+        room_db = read("app/src/main/java/app/smsworkbench/WorkbenchDatabase.java")
+        self.assertIn("MIGRATION_11_12", room_db)
+        self.assertIn("recentAccountFingerprints(", room_db)
+
+        summary_ctrl = read("app/src/main/java/app/smsworkbench/HomeSummaryController.java")
+        self.assertIn("refreshBalancesAndCards(", summary_ctrl)
+        self.assertIn("warmWorker", main)
+        self.assertIn("homeCardWorker", main)
 
         gate = read("app/src/main/java/app/smsworkbench/GateActivity.java")
         self.assertIn("PreparedCache.clearAll()", gate)
@@ -155,13 +186,32 @@ class MainThreadSafetyCheck(unittest.TestCase):
         self.assertNotIn("WaitListStore.", insights_block)
         self.assertNotIn("InsightsScreenBinder.prepare(", insights_block)
 
-        accounts_block = main.split("private void accountsScreen()", 1)[1].split("private AccountsScreenBinder.Callbacks accountsCallbacks()", 1)[0]
+        accounts_block = main.split("private void accountsScreen()", 1)[1].split("private void toggleShowBalanceInPlace()", 1)[0]
         self.assertIn("prepareAccountsInBackground()", accounts_block)
         self.assertNotIn("CardBillingSummary.", accounts_block)
         self.assertNotIn("CardAccounts.estimate", accounts_block)
         self.assertNotIn("BankBalances.history", accounts_block)
 
+        toggle_block = main.split("private void toggleShowBalanceInPlace()", 1)[1].split("private AccountsScreenBinder.Callbacks accountsCallbacks()", 1)[0]
+        self.assertNotIn("render()", toggle_block)
+        self.assertNotIn("showPage(", toggle_block)
+
+        callbacks_head = main.split("private AccountsScreenBinder.Callbacks accountsCallbacks()", 1)[1].split("@Override public void onHideCard(", 1)[0]
+        self.assertNotIn("render()", callbacks_head)
+        self.assertNotIn("showPage(", callbacks_head)
+        select_acct_block = main.split("@Override public void onSelectBalanceAccount(", 1)[1].split("@Override public void bindBalanceVisibilityUpdater(", 1)[0]
+        self.assertNotIn("render()", select_acct_block)
+        self.assertNotIn("showPage(", select_acct_block)
+        accounts_header = show_block.split("\"Accounts\".equals(page)", 1)[1].split("if (messagePage() && archiveReady)", 1)[0]
+        self.assertNotIn("showPage(", accounts_header)
+        self.assertNotIn("render()", accounts_header)
+
         self.assertIn("prepareBalanceHistoryInBackground()", main)
+        self.assertIn("dirtyAccountKeys", main)
+        self.assertIn("dirtyCardKeys", main)
+        self.assertIn("needBalanceHistory", main)
+        self.assertIn("\":bank:\"", main)
+        self.assertIn("\":card:\"", main)
 
         activity_block = main.split("private void activityScreen()", 1)[1].split("private boolean showBalance = true;", 1)[0]
         self.assertIn("payeeRulesForUi(", activity_block)
@@ -204,6 +254,56 @@ class MainThreadSafetyCheck(unittest.TestCase):
         lock_block = gate.split("void configureLock()", 1)[1].split("private EditText secretEntry(", 1)[0]
         self.assertIn("typed.length() < 6 || typed.length() > 12", lock_block)
         self.assertEqual(lock_block.count("WidgetUpdater.updateAll(this);"), 2)
+
+    def test_stability_and_api26_regression_guards(self):
+        wait_receiver = read("app/src/main/java/app/smsworkbench/WaitListReceiver.java")
+        on_receive = wait_receiver.split("public void onReceive(", 1)[1].split("private static void handleAction(", 1)[0]
+        self.assertIn("goAsync()", on_receive)
+        self.assertIn("BroadcastWork.execute(", on_receive)
+        self.assertNotIn("WaitListStore.", on_receive)
+
+        trip = read("app/src/main/java/app/smsworkbench/TripActivity.java")
+        manual_block = trip.split("private void manualExpense(", 1)[1].split("private void addToWaitListAsync(", 1)[0]
+        self.assertNotIn("WaitListStore.", manual_block)
+        self.assertIn("addToWaitListAsync(", manual_block)
+
+        store = read("app/src/main/java/app/smsworkbench/WorkbenchStore.java")
+        rebuild_block = store.split("int rebuildParsedIndex(", 1)[1].split("private Map<String, SpendingLedger.WorkbenchStoreFlowOverride>", 1)[0]
+        self.assertIn("clearPageCache();", rebuild_block)
+        self.assertNotIn("pageCache.clear();", rebuild_block)
+
+        for activity in ("CategoryWidgetConfigActivity.java", "QuickCashActivity.java"):
+            src = read("app/src/main/java/app/smsworkbench/" + activity)
+            self.assertNotIn("Executors.newSingleThreadExecutor().execute(", src)
+            self.assertIn("worker.shutdown();", src)
+
+        self.assertNotIn("readAllBytes()", read("app/src/main/java/app/smsworkbench/AutoCategorizer.java"))
+        for cls in ("CardPaymentPlan.java", "MindfulProgrammeActivity.java"):
+            self.assertNotRegex(read("app/src/main/java/app/smsworkbench/" + cls), r"(?<!Collectors)\.toList\(")
+        layouts = read("app/src/main/java/app/smsworkbench/FocusWidgetLayouts.java")
+        self.assertNotIn("new RemoteViews(summary)", layouts)
+        self.assertNotIn("new RemoteViews(small)", layouts)
+        for cls in ("MindfulProgrammeActivity.java", "ParsingCoverageActivity.java"):
+            src = read("app/src/main/java/app/smsworkbench/" + cls)
+            self.assertIn("SDK_INT>=28", src.replace(" ", ""))
+
+        main = read("app/src/main/java/app/smsworkbench/MainActivity.java")
+        check_buy = main.split("private void checkBeforeYouBuy()", 1)[1].split("private record PauseSheetPrep", 1)[0]
+        self.assertIn("readFinancialMessagesInRange(", check_buy)
+        for needle in (
+            "withFullArchive(() -> dailyScreen().budgets())",
+            "withFullArchive(() -> dailyScreen().reminders())",
+            "withFullArchive(() -> dailyScreen().search())",
+            "withFullArchive(() -> dailyScreen().originalMessages())",
+            "withFullArchive(() -> dailyScreen().manageCategories())",
+        ):
+            self.assertIn(needle, main)
+        daily_screen = read("app/src/main/java/app/smsworkbench/DailyScreen.java")
+        results_block = daily_screen.split("void results(DailyLedger.Query query, int page)", 1)[1].split("void edit(Ledger.Message message)", 1)[0]
+        self.assertIn("host.runOffMain(", results_block)
+
+        pro_billing = read("app/src/store/java/app/smsworkbench/ProBilling.java")
+        self.assertIn("BillingResponseCode.OK", pro_billing)
 
     def test_java_main_thread_safety_suite_passes(self):
         excluded = {

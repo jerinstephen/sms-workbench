@@ -84,3 +84,21 @@ Verification suite run after final code edits:
 - `.\gradlew.bat test :app:assembleSideloadDebug :app:assemblePlayDebug :app:assemblePlayManualDebug --offline`
 - `python checks/check_play_manifests.py`
 - `.\gradlew.bat :app:connectedSideloadDebugAndroidTest` (including opt-in 30,000-SMS `TabNavigationTest` & `SmsSyncIntegrationTest`) and `python checks/device_review.py` on `emulator-5584`.
+
+## 0.29.38 — Accounts Screen Performance & CC Balance Isolation
+
+- **CC vs Bank Balance Classification (`PARSER_VERSION = 8`, `CALCULATION_VERSION = 3`):** Excluded credit card available limits and card balances from `BankBalances.history` (`CARD_LIMIT`, `NON_BANK_ACCOUNT_PREFIX`, `NON_BANK_CARD_MENTION`, `hasExplicitBankAccount`), keeping `CommitmentEngine` / Balance After Commitments scoped strictly to bank accounts.
+- **Immediate `Accounts` Render & `"Updating"` Pill:** `Accounts` now renders directly from `home_summary` (`summaryReady`) or fast financial projection (`balancesAndCardsReady`), showing an `"Updating"` pill until `detailsReady` (`archiveReady` or indexed `transactions`), without triggering `loadFullInboxAsync()`.
+- **Room `11 -> 12` Indexed `account_label` & Fast Cold Projection:** Added `transactions.account_label` and composite index `index_transactions_is_financial_account_label_timestamp_fingerprint` for `recentAccountFingerprints(accountLabel, 10)`. Cold visits with a missing `home_summary` use lock-free `WorkbenchStore.readFastBalanceCardProjection` + `BankBalances.historyIndexed` + `CardAccounts.indexIndexed` plus `DeviceSecrets` `SecretKey` caching to decrypt only targeted notices, daily reports, and recent movements instead of scanning or decrypting full history.
+- **Off-Main `AccountsModel` & In-Place UI Toggles:** `AccountsScreenBinder` consumes immutable `AccountsModel.AccountsPrepared` slices (with per-account/per-card `DirtyDelta` reuse via `PreparedCache`), expands `Balance & Transaction History` / `Repayment History` / `Card Activity` lazily in place, and toggles `Hide Balances` / `Show Balances` without calling `render()`. Enforced via `check_main_thread_safety.py` and 30,000-SMS golden parity assertions in `MainThreadSafetyCheck`.
+
+### 30,000-SMS Emulator Accounts Benchmark (`emulator-5586`, `WorkbenchCreditCard`, `sdk_gphone64_x86_64`, API 35, `sideloadDebug`)
+
+Measured in `TabNavigationTest#accountsOpensFastShowsCorrectNumbersAndTogglesInPlace30k` on a 30,006-message inbox:
+
+| Scenario | Before | After |
+| :--- | :--- | :--- |
+| Warm Saved Summary → `Accounts` First Paint | Triggered `loadFullInboxAsync()` (`store.read()` + `InboxData`), blocking behind full rebuild | **28–35 ms** (`ui_ms` 15.0–17.5 ms first bind / 5.0–6.6 ms warm, `first_frame_ms` 7.0–15.2 ms, `archive_ready=false`) |
+| Cold Missing Summary → `Accounts` Data Bound | 6,731 ms (full inbox fallback) / 2,887 ms (`balance_card_fallback` decrypting 6,509 blobs: `read_ms=2187.0`, `balances_ms=169.5`, `cards_ms=483.3`) | **105–126 ms** (`balance_card_indexed total_ms=58.8–66.0 ms` decoding 6 targeted blobs, `archive_ready=false`) |
+| In-Place Toggles (`Balance & Transaction History` / `Hide Balances`) | Called full `render()` and rescanned messages on UI thread | Expand **10–13 ms**, Hide/Show **1–2 ms** (zero content rebuilds) |
+| Warm Reopen `Today` → `Accounts` | Recomputed inline (`CardBillingSummary.from` / `CardAccounts.estimate`) | **27–42 ms** (`reopen_ui_ms` 5–12 ms, `accountsEpoch` unchanged — zero recomputation) |

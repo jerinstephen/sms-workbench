@@ -10,7 +10,7 @@ import java.util.regex.Pattern;
 
 final class CardAccounts {
     private static final String MONEY = "\\s*(?:of\\s+|is\\s+)?[:=-]?\\s*(?:INR|Rs\\.?|₹)\\s*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)(?![\\d,]|\\.\\d)";
-    private static final Pattern AVAILABLE = Pattern.compile("(?i)\\b(?:avl|avail(?:able)?)\\.?\\s+(?:credit(?:\\s+limit)?|limit|bal(?:ance)?)\\b(?:[ \\t]+(?:on|for)[^\\r\\n:]{1,55}:)?"+ MONEY);
+    private static final Pattern AVAILABLE = Pattern.compile("(?i)\\b(?:avl|avbl|avail(?:able)?)\\.?\\s*(?:credit(?:\\s+(?:limit|lmt|bal(?:ance)?))?|limit|lmt|bal(?:ance)?)\\b\\.?(?:[ \\t]+(?:on|for)[^\\r\\n:]{1,55}(?::|\\bis\\b))?"+ MONEY);
     private static final Pattern OUTSTANDING = Pattern.compile("(?i)\\b(?:(?:total|current)\\s+)?outstanding(?:\\s+(?:balance|amount))?\\b" + MONEY);
     private static final Pattern DUE = Pattern.compile("(?i)\\b(?:total\\s+(?:amount\\s+)?due|(?:bill|statement)\\s+amount|amount\\s+due)\\b" + MONEY);
     private static final Pattern BILL_OFFER = Pattern.compile("(?i)\\bbill\\s+of" + MONEY + "\\s+can be paid in parts\\b");
@@ -42,7 +42,7 @@ final class CardAccounts {
     }
     private static final Pattern STATEMENT = Pattern.compile("(?i)\\b(?:statement|bill|total (?:amount )?due)\\b");
     private static final Pattern PAYMENT = Pattern.compile("(?i)\\b(?:payment received|received (?:your )?payment|paid towards)\\b");
-    private static final Pattern CREDIT_CARD = Pattern.compile("(?i)\\b(?:credit[ -]?card|cc ending|block cc)\\b");
+    private static final Pattern CREDIT_CARD = Pattern.compile("(?i)(?:\\bcredit\\s*-?\\s*card\\b|\\bc/c\\b|\\bblock\\s+cc\\b|\\bcc\\s+(?:ending|no\\.?|number|a/c|acct|account|bill|stmt|statement|[x*]+\\d{4}|\\d{4})\\b|\\bcard\\s+(?:a/c|acct|account)\\b)");
     private static final Pattern DEBIT_CARD = Pattern.compile("(?i)\\bdebit[ -]?card\\b");
     private static final Pattern BLOCK_DC = Pattern.compile("(?i)\\bblock\\s+dc\\s+([0-9]{4})\\b");
 
@@ -58,6 +58,7 @@ final class CardAccounts {
     record Charge(Ledger.Message message, BigDecimal amount) {}
     record Account(Id id, boolean credit, Balance available, Balance outstanding, Balance statement,
                    Map<YearMonth, BigDecimal> spending, Map<LocalDate, BigDecimal> daily, List<Charge> recent, List<Charge> payments, List<Charge> events, Ledger.Message issuedNotice) {}
+    record IndexedCardDebit(String fingerprint, long timestamp, BigDecimal amount, Id id, boolean creditCard, boolean countsAsSpend) {}
 
     record Estimate(LocalDate closing, BigDecimal purchases, BigDecimal payments, BigDecimal available, boolean fromSnapshot) {}
     static LocalDate statementClose(LocalDate received, int closeDay) {
@@ -150,10 +151,22 @@ final class CardAccounts {
     }
 
     static List<Account> index(Iterable<Ledger.Message> messages, ZoneId zone, FinanceAdjustments adjustments, DailyLedger daily) {
+        return indexIndexed(Collections.emptyList(), messages, zone, adjustments, daily);
+    }
+
+    static List<Account> indexIndexed(
+            List<IndexedCardDebit> indexedDebits,
+            Iterable<Ledger.Message> messages,
+            ZoneId zone,
+            FinanceAdjustments adjustments,
+            DailyLedger daily
+    ) {
         var payeeRules = PayeeRule.fromDaily(daily);
         var byId = new LinkedHashMap<Id, Running>();
+        var decodedFingerprints = new HashSet<String>();
         var sorted = new ArrayList<Ledger.Message>();
         for (var item : messages) {
+            decodedFingerprints.add(item.fingerprint());
             if (item.type == 1 && !item.toll && TransactionParties.hasCardDetails(item.body)
                     && !isDebitCard(item.body) && !OtpCode.isOtp(item.body)
                     && (item.transaction() != null || hasBalanceNotice(item.body))) sorted.add(item);
@@ -197,6 +210,23 @@ final class CardAccounts {
             running.daily.merge(Trip.time(item, zone).instant().atZone(zone).toLocalDate(), expense, BigDecimal::add);
             running.spending.merge(month, expense, BigDecimal::add);
             if (running.recent.size() < 10) running.recent.add(new Charge(item, expense));
+        }
+        if (indexedDebits != null && !indexedDebits.isEmpty()) {
+            for (var d : indexedDebits) {
+                if (decodedFingerprints.contains(d.fingerprint())
+                        || adjustments.duplicates().contains(d.fingerprint())) continue;
+                var running = byId.computeIfAbsent(d.id(), ignored -> new Running());
+                running.credit |= d.creditCard();
+                if (!running.references.add(FinanceSms.Kind.EXPENSE + ":" + d.fingerprint() + ":" + d.amount().stripTrailingZeros())) continue;
+                if (!d.countsAsSpend()) continue;
+                BigDecimal expense = adjustments.refunds().isEmpty()
+                    ? d.amount()
+                    : d.amount().subtract(CategorySplit.rupees(adjustments.refunds().getOrDefault(d.fingerprint(), 0L))).max(BigDecimal.ZERO);
+                if (expense.signum() <= 0) continue;
+                var instant = Instant.ofEpochMilli(d.timestamp()).atZone(zone);
+                running.daily.merge(instant.toLocalDate(), expense, BigDecimal::add);
+                running.spending.merge(YearMonth.from(instant), expense, BigDecimal::add);
+            }
         }
         var accounts = new ArrayList<Account>();
         byId.forEach((id, running) -> accounts.add(new Account(id, running.credit, running.available, running.outstanding,

@@ -9,6 +9,20 @@ import java.time.ZoneId;
 
 record CardBillingSummary(BigDecimal spending, CardAccounts.Cycle cycle, BigDecimal paid,
         BigDecimal remaining, LocalDate paymentDue, boolean quoted, BigDecimal limit, BigDecimal ccSafeToSpend, long daysLeftInCycle) {
+    record UpcomingCardDue(String issuer, BigDecimal remaining, LocalDate dueDate) {}
+
+    static UpcomingCardDue nextUpcomingDue(java.util.List<CardAccounts.Account> cardAccounts, LocalDate today, ZoneId zone) {
+        if (cardAccounts == null) return null;
+        for (var acc : cardAccounts) {
+            if (!acc.credit() || acc.statement() == null || acc.statement().amount().signum() <= 0) continue;
+            var bill = from(acc, today, zone, false, 19, 8);
+            if (bill.remaining() == null || bill.remaining().signum() <= 0 || bill.paymentDue() == null) continue;
+            if (bill.paymentDue().isBefore(today)) continue;
+            return new UpcomingCardDue(acc.id().issuer(), bill.remaining(), bill.paymentDue());
+        }
+        return null;
+    }
+
     static CardBillingSummary from(CardAccounts.Account account, LocalDate today, ZoneId zone,
             boolean configured, int closeDay, int dueDay) {
         return from(account, today, zone, configured, closeDay, dueDay, null);

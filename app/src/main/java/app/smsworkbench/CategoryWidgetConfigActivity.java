@@ -16,12 +16,14 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
  * Translucent bottom-sheet activity launched when adding or reconfiguring W6 Category Limit 2x2.
  */
 public final class CategoryWidgetConfigActivity extends Activity {
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private int appWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
@@ -77,7 +79,7 @@ public final class CategoryWidgetConfigActivity extends Activity {
         outer.addView(sheet, new LinearLayout.LayoutParams(-1, -2));
         setContentView(outer);
 
-        Executors.newSingleThreadExecutor().execute(() -> {
+        worker.execute(() -> {
             record Entry(String id, String label, String detail) {}
             List<Entry> entries = new ArrayList<>();
             try {
@@ -140,5 +142,10 @@ public final class CategoryWidgetConfigActivity extends Activity {
                 }
             });
         });
+    }
+
+    @Override protected void onDestroy() {
+        worker.shutdown();
+        super.onDestroy();
     }
 }

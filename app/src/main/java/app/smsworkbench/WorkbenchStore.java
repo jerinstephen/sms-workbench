@@ -24,25 +24,52 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
             Set<java.time.YearMonth> months,
             boolean touchesBalances,
             boolean touchesCards,
-            boolean touchesDaily
+            boolean touchesDaily,
+            Set<String> accountKeys,
+            Set<String> cardKeys
     ) {
-        static final DirtyDelta NONE = new DirtyDelta(false, Collections.emptySet(), false, false, false);
-        static final DirtyDelta GLOBAL = new DirtyDelta(true, Collections.emptySet(), true, true, true);
-        boolean isEmpty() {
-            return !globalReset && months.isEmpty() && !touchesBalances && !touchesCards && !touchesDaily;
+        static final String ALL_ACCOUNTS_SENTINEL = "*";
+        static final DirtyDelta NONE = new DirtyDelta(
+            false, Collections.emptySet(), false, false, false, Collections.emptySet(), Collections.emptySet());
+        static final DirtyDelta GLOBAL = new DirtyDelta(
+            true, Collections.emptySet(), true, true, true, Collections.emptySet(), Collections.emptySet());
+
+        DirtyDelta(boolean globalReset, Set<java.time.YearMonth> months,
+                   boolean touchesBalances, boolean touchesCards, boolean touchesDaily) {
+            this(
+                globalReset,
+                months,
+                touchesBalances,
+                touchesCards,
+                touchesDaily,
+                touchesBalances ? Collections.singleton(ALL_ACCOUNTS_SENTINEL) : Collections.emptySet(),
+                touchesCards ? Collections.singleton(ALL_ACCOUNTS_SENTINEL) : Collections.emptySet()
+            );
         }
+
+        boolean isEmpty() {
+            return !globalReset && months.isEmpty() && !touchesBalances && !touchesCards && !touchesDaily
+                && accountKeys.isEmpty() && cardKeys.isEmpty();
+        }
+
         DirtyDelta merge(DirtyDelta other) {
             if (other == null || other.isEmpty()) return this;
             if (this.isEmpty()) return other;
             if (this.globalReset || other.globalReset) return GLOBAL;
             var merged = new java.util.LinkedHashSet<java.time.YearMonth>(this.months);
             merged.addAll(other.months);
+            var mergedAccounts = new java.util.LinkedHashSet<String>(this.accountKeys);
+            mergedAccounts.addAll(other.accountKeys);
+            var mergedCards = new java.util.LinkedHashSet<String>(this.cardKeys);
+            mergedCards.addAll(other.cardKeys);
             return new DirtyDelta(
                 false,
                 Collections.unmodifiableSet(merged),
                 this.touchesBalances || other.touchesBalances,
                 this.touchesCards || other.touchesCards,
-                this.touchesDaily || other.touchesDaily
+                this.touchesDaily || other.touchesDaily,
+                Collections.unmodifiableSet(mergedAccounts),
+                Collections.unmodifiableSet(mergedCards)
             );
         }
     }
@@ -61,6 +88,8 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
             boolean touchesCards = false;
             boolean touchesDaily = false;
             var months = new java.util.LinkedHashSet<java.time.YearMonth>();
+            var accountKeys = new java.util.LinkedHashSet<String>();
+            var cardKeys = new java.util.LinkedHashSet<String>();
             boolean matchedAny = false;
             for (var rec : DELTA_HISTORY) {
                 if (rec.revision() <= fromRevision) continue;
@@ -71,15 +100,36 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
                 touchesBalances |= d.touchesBalances();
                 touchesCards |= d.touchesCards();
                 touchesDaily |= d.touchesDaily();
+                accountKeys.addAll(d.accountKeys());
+                cardKeys.addAll(d.cardKeys());
             }
             if (!matchedAny) return DirtyDelta.GLOBAL;
-            return new DirtyDelta(false, Collections.unmodifiableSet(months), touchesBalances, touchesCards, touchesDaily);
+            return new DirtyDelta(
+                false,
+                Collections.unmodifiableSet(months),
+                touchesBalances,
+                touchesCards,
+                touchesDaily,
+                Collections.unmodifiableSet(accountKeys),
+                Collections.unmodifiableSet(cardKeys)
+            );
         }
     }
 
     private static DirtyDelta deltaForMessages(Iterable<Ledger.Message> messages, java.time.ZoneId zone, boolean forceDaily) {
+        return deltaForMessages(messages, null, zone, forceDaily);
+    }
+
+    private static DirtyDelta deltaForMessages(
+            Iterable<Ledger.Message> messages,
+            DailyLedger daily,
+            java.time.ZoneId zone,
+            boolean forceDaily
+    ) {
         if (messages == null) return DirtyDelta.NONE;
         var months = new java.util.LinkedHashSet<java.time.YearMonth>();
+        var accountKeys = new java.util.LinkedHashSet<String>();
+        var cardKeys = new java.util.LinkedHashSet<String>();
         boolean touchesBalances = false;
         boolean touchesCards = false;
         boolean any = false;
@@ -87,14 +137,29 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
             if (m == null) continue;
             any = true;
             months.add(java.time.YearMonth.from(java.time.Instant.ofEpochMilli(m.date).atZone(zone)));
-            if (BankBalances.bankFor(m) != null || FinanceSms.cardPayment(m.body)) touchesBalances = true;
+            if (BankBalances.bankFor(m) != null || FinanceSms.cardPayment(m.body)) {
+                touchesBalances = true;
+                String acctKey = BankBalances.accountKey(m, daily);
+                accountKeys.add(acctKey != null ? acctKey : DirtyDelta.ALL_ACCOUNTS_SENTINEL);
+            }
             if (CardAccounts.isCreditCard(m.body) || CardAccounts.hasBalanceNotice(m.body)
                     || (m.transaction() != null && TransactionParties.hasCardDetails(m.body))) {
                 touchesCards = true;
+                String issuer = BankBalances.bankFor(m);
+                String last4 = TransactionParties.cardSuffix(m.body);
+                cardKeys.add((issuer != null && !last4.isEmpty()) ? (issuer + "|" + last4) : DirtyDelta.ALL_ACCOUNTS_SENTINEL);
             }
         }
         if (!any) return DirtyDelta.NONE;
-        return new DirtyDelta(false, Collections.unmodifiableSet(months), touchesBalances, touchesCards, forceDaily);
+        return new DirtyDelta(
+            false,
+            Collections.unmodifiableSet(months),
+            touchesBalances,
+            touchesCards,
+            forceDaily,
+            Collections.unmodifiableSet(accountKeys),
+            Collections.unmodifiableSet(cardKeys)
+        );
     }
 
     private DirtyDelta deltaForDailyDiff(DailyLedger previous, DailyLedger next, java.time.ZoneId zone) {
@@ -103,6 +168,8 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         if (previous != null) allKeys.addAll(previous.keys());
         if (next != null) allKeys.addAll(next.keys());
         var months = new java.util.LinkedHashSet<java.time.YearMonth>();
+        var accountKeys = new java.util.LinkedHashSet<String>();
+        var cardKeys = new java.util.LinkedHashSet<String>();
         boolean touchesBalances = false;
         boolean touchesCards = false;
         boolean touchesDaily = false;
@@ -111,9 +178,20 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
             String nextVal = next == null ? "" : next.get(key);
             if (java.util.Objects.equals(prevVal, nextVal)) continue;
             touchesDaily = true;
-            if ("self_ids".equals(key) || key.startsWith("cardpayacct:")) {
+            if (key.startsWith("cardpayacct:")) {
                 touchesBalances = true;
                 touchesCards = true;
+                String cKey = key.substring("cardpayacct:".length());
+                cardKeys.add(!cKey.isEmpty() ? cKey : DirtyDelta.ALL_ACCOUNTS_SENTINEL);
+                if (!prevVal.isEmpty()) accountKeys.add(prevVal.indexOf('|') > 0 ? prevVal : DirtyDelta.ALL_ACCOUNTS_SENTINEL);
+                if (!nextVal.isEmpty()) accountKeys.add(nextVal.indexOf('|') > 0 ? nextVal : DirtyDelta.ALL_ACCOUNTS_SENTINEL);
+                continue;
+            }
+            if ("self_ids".equals(key)) {
+                touchesBalances = true;
+                touchesCards = true;
+                accountKeys.add(DirtyDelta.ALL_ACCOUNTS_SENTINEL);
+                cardKeys.add(DirtyDelta.ALL_ACCOUNTS_SENTINEL);
                 continue;
             }
             if (key.startsWith("merchant:") || key.startsWith("merchantdate:")
@@ -142,6 +220,8 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
                             || "split".equals(prefix) || "method".equals(prefix) || "exclude".equals(prefix)) {
                         touchesBalances = true;
                         touchesCards = true;
+                        accountKeys.add(DirtyDelta.ALL_ACCOUNTS_SENTINEL);
+                        cardKeys.add(DirtyDelta.ALL_ACCOUNTS_SENTINEL);
                     }
                     Long ts = db.spending().timestampFor(rest);
                     if (ts != null) {
@@ -153,7 +233,15 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
             }
         }
         if (!touchesDaily) return DirtyDelta.NONE;
-        return new DirtyDelta(false, Collections.unmodifiableSet(months), touchesBalances, touchesCards, true);
+        return new DirtyDelta(
+            false,
+            Collections.unmodifiableSet(months),
+            touchesBalances,
+            touchesCards,
+            true,
+            Collections.unmodifiableSet(accountKeys),
+            Collections.unmodifiableSet(cardKeys)
+        );
     }
 
     private static void ensureRevisionsLoaded(Context context) {
@@ -241,6 +329,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         e.note = r.note();
         e.tripTag = r.tripTag();
         e.source = r.type() == ManualCash.TYPE ? ManualCash.SOURCE_MANUAL : "SMS";
+        e.accountLabel = r.accountLabel();
         return e;
     }
 
@@ -369,7 +458,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
                 if (!allocBatch.isEmpty()) db.spending().saveAllocations(allocBatch);
                 return null;
             });
-            pageCache.clear();
+            clearPageCache();
         }
         return messages.size();
     }
@@ -700,7 +789,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
                 out.add(new ParsedSmsIndex.Row(e.fingerprint, e.timestamp, 1, e.isFinancial, e.parserVersion, e.rulesVersion,
                     kind, e.amount, e.method, e.bank, e.accountSuffix, e.creditCard, e.category, e.merchant, e.balancePaise, e.balanceDailyReport,
                     e.categorySource, e.confidence, e.merchantDisplay,
-                    e.flowType, e.flowTypeSource, e.pairedTransactionId, e.effectiveSpendPaise, e.heldUntil, e.note, e.tripTag));
+                    e.flowType, e.flowTypeSource, e.pairedTransactionId, e.effectiveSpendPaise, e.heldUntil, e.note, e.tripTag, e.accountLabel));
                 if (e.merchantDisplay != null) displayByFp.put(e.fingerprint, e.merchantDisplay);
             }
             if (!displayByFp.isEmpty()) {
@@ -884,6 +973,37 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         return decodeMessagesForFingerprints(fps);
     }
 
+    Map<String, List<Ledger.Message>> readRecentAccountMessages(List<BankBalances.History> balances, int limitPerAccount) throws Exception {
+        if (balances == null || balances.isEmpty() || limitPerAccount <= 0 || !db.parts().exists("sms-index")) {
+            return Collections.emptyMap();
+        }
+        var fpsByLabel = new LinkedHashMap<String, List<String>>(balances.size());
+        var uniqueFps = new LinkedHashSet<String>();
+        for (var history : balances) {
+            var latest = history.latest();
+            String label = latest.bank() + " · •••• " + latest.account();
+            if (fpsByLabel.containsKey(label)) continue;
+            var fps = db.parts().recentAccountFingerprints(label, limitPerAccount);
+            fpsByLabel.put(label, fps);
+            uniqueFps.addAll(fps);
+        }
+        if (uniqueFps.isEmpty()) return Collections.emptyMap();
+        var decoded = decodeMessagesForFingerprints(new ArrayList<>(uniqueFps));
+        var byFp = new HashMap<String, Ledger.Message>(decoded.size() * 2 + 1);
+        for (var msg : decoded) byFp.put(msg.fingerprint(), msg);
+        var out = new HashMap<String, List<Ledger.Message>>(fpsByLabel.size() * 2 + 1);
+        fpsByLabel.forEach((label, fps) -> {
+            if (fps.isEmpty()) return;
+            var list = new ArrayList<Ledger.Message>(fps.size());
+            for (String fp : fps) {
+                var msg = byFp.get(fp);
+                if (msg != null) list.add(msg);
+            }
+            if (!list.isEmpty()) out.put(label, Collections.unmodifiableList(list));
+        });
+        return out;
+    }
+
     private List<Ledger.Message> decodeMessagesForFingerprints(List<String> fps) throws Exception {
         if (fps == null || fps.isEmpty()) return Collections.emptyList();
         var result = new ArrayList<Ledger.Message>(fps.size());
@@ -900,6 +1020,25 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
                 var bos = byOwner.get("sms:" + fp);
                 if (bos == null) continue;
                 byte[] clear = WorkbenchDatabase.decodePayload(bos.toByteArray());
+                var msgs = Archive.decodeRows(clear).messages();
+                if (!msgs.isEmpty()) result.add(msgs.get(0));
+            }
+        }
+        return result;
+    }
+
+    private static List<Ledger.Message> decodeChunksCursor(android.database.Cursor cursor) throws Exception {
+        var result = new ArrayList<Ledger.Message>();
+        try (cursor) {
+            boolean more = cursor.moveToFirst();
+            while (more) {
+                String owner = cursor.getString(0);
+                var bytes = new ByteArrayOutputStream();
+                do {
+                    bytes.write(cursor.getBlob(1));
+                    more = cursor.moveToNext();
+                } while (more && owner.equals(cursor.getString(0)));
+                byte[] clear = WorkbenchDatabase.decodePayload(bytes.toByteArray());
                 var msgs = Archive.decodeRows(clear).messages();
                 if (!msgs.isEmpty()) result.add(msgs.get(0));
             }
@@ -973,31 +1112,411 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
     }
 
     FinanceState readFinanceState() throws Exception {
+        DailyLedger journal;
+        int count;
+        long snapRev;
         synchronized (LOCK) {
             TeachingRuleStore.load(db);
             if (cachedFinanceState != null && cachedFinanceRevision == revision()
                     && !parsedIndexNeedsRebuild(cachedFinanceState.data().daily(), cachedFinanceState.data().adjustments(), cachedFinanceState.messageCount()))
                 return cachedFinanceState;
             if (!db.parts().exists("sms-index")) readLocked();
-            var journal = DailyLedger.decode(db.get("daily"));
+            journal = DailyLedger.decode(db.get("daily"));
             int expected;
             try (var index = new DataInputStream(new ByteArrayInputStream(db.get("sms-index")))) { expected = index.readInt(); }
             if (db.parts().transactionCount() != expected) {
                 var full = readLocked();
                 rebuildParsedIndex(full.inbox().messages(), full.daily(), full.adjustments(), java.time.ZoneId.systemDefault());
             }
-            int count = db.parts().transactionCount();
-            var rows = decodeMessagesForFingerprints(db.parts().financialFingerprints());
-            var snapshot = new WorkbenchData(new Archive.State(rows, readDeletedOnly()), readTrips(), journal);
+            count = db.parts().transactionCount();
+            snapRev = revision();
+        }
+        var rows = decodeChunksCursor(db.parts().financialSmsChunks());
+        var snapshot = new WorkbenchData(new Archive.State(rows, readDeletedOnly()), readTrips(), journal);
+        synchronized (LOCK) {
+            if (snapRev != revision()) return readFinanceState();
             if (parsedIndexNeedsRebuild(journal, snapshot.adjustments(), count)) {
                 var full = readLocked();
                 rebuildParsedIndex(full.inbox().messages(), full.daily(), full.adjustments(), java.time.ZoneId.systemDefault());
                 return readFinanceState();
             }
             cachedFinanceState = new FinanceState(snapshot, count);
-            cachedFinanceRevision = revision();
+            cachedFinanceRevision = snapRev;
             return cachedFinanceState;
         }
+    }
+
+    record BalanceCardSource(long revision, List<Ledger.Message> financialMessages,
+                             DailyLedger daily, FinanceAdjustments adjustments) {}
+
+    /**
+     * Lock-free indexed Accounts/Balances projection: reads cleartext SQLite metadata and batch-decrypts
+     * only the small subset of messages needed for notices, recent card charges, daily reports, and
+     * post-snapshot bank movements. Returns null when index is absent or parser-stale.
+     */
+    HomeSummaryController.BalanceCardProjection readFastBalanceCardProjection(java.time.ZoneId zone) throws Exception {
+        FinanceState mem = cachedFinanceState;
+        long rev = revision();
+        if (mem != null && cachedFinanceRevision == rev) {
+            var data = mem.data();
+            var rows = data.inbox().messages();
+            var journal = data.daily();
+            var adjusted = data.adjustments();
+            return new HomeSummaryController.BalanceCardProjection(
+                rev, journal, adjusted,
+                BankBalances.history(rows, zone, journal),
+                CardAccounts.index(rows, zone, adjusted, journal));
+        }
+        if (!db.parts().exists("sms-index") || db.parts().transactionCount() == 0
+                || db.parts().hasStaleFinancialParser(ParsedSmsIndex.PARSER_VERSION)) {
+            return null;
+        }
+        long t0 = System.nanoTime();
+        long snapRev = revision();
+        var journal = DailyLedger.decode(db.get("daily"));
+        var deleted = readDeletedOnly();
+        var trips = db.parts().exists("order") ? readTrips() : Collections.<Trip>emptyList();
+        var payeeRules = PayeeRule.fromDaily(journal);
+
+        var bankMetas = db.parts().balanceSnapshotMetas();
+        var cardMetas = db.parts().cardTransactionMetas();
+
+        var bankDecodeFps = new LinkedHashSet<String>();
+        var cardDecodeFps = new LinkedHashSet<String>();
+        var adjDecodeFps = new LinkedHashSet<String>();
+
+        collectAdjustmentFingerprints(journal, trips, adjDecodeFps);
+        var bankSeeds = collectBankSelection(bankMetas, deleted, journal, bankDecodeFps);
+        var cardGroups = groupCardMetas(cardMetas, deleted);
+        collectCardRound1Selection(cardGroups, cardDecodeFps);
+
+        var allFps = new LinkedHashSet<String>(bankDecodeFps.size() + cardDecodeFps.size() + adjDecodeFps.size());
+        allFps.addAll(bankDecodeFps);
+        allFps.addAll(cardDecodeFps);
+        allFps.addAll(adjDecodeFps);
+
+        var decodedByFp = decodeFingerprintsMap(allFps);
+        var cardDecoded = collectMessagesFor(cardDecodeFps, decodedByFp);
+        var adjList = collectMessagesFor(allFps, decodedByFp);
+        FinanceAdjustments adjusted = buildAdjustments(adjList, deleted, trips, journal);
+
+        var initialCards = CardAccounts.indexIndexed(Collections.emptyList(), cardDecoded, zone, adjusted, journal);
+        var round2Fps = collectCardRound2Selection(cardGroups, initialCards, cardDecodeFps);
+        if (!round2Fps.isEmpty()) {
+            var extraDecoded = decodeFingerprintsMap(round2Fps);
+            decodedByFp.putAll(extraDecoded);
+            cardDecodeFps.addAll(round2Fps);
+            cardDecoded = collectMessagesFor(cardDecodeFps, decodedByFp);
+            adjList = collectMessagesFor(decodedByFp.keySet(), decodedByFp);
+            adjusted = buildAdjustments(adjList, deleted, trips, journal);
+        }
+
+        var bankDecoded = collectMessagesFor(bankDecodeFps, decodedByFp);
+        var olderCardDebits = buildOlderCardDebits(cardGroups, decodedByFp, journal, payeeRules);
+        var balances = BankBalances.historyIndexed(bankSeeds, bankDecoded, zone, journal);
+        var cards = CardAccounts.indexIndexed(olderCardDebits, cardDecoded, zone, adjusted, journal);
+
+        long t1 = System.nanoTime();
+        android.util.Log.i("SmsWorkbenchPerf", String.format(Locale.ENGLISH,
+            "balance_card_indexed bank_meta=%d card_meta=%d decoded_blobs=%d total_ms=%.1f",
+            bankMetas.size(), cardMetas.size(), decodedByFp.size(), (t1 - t0) / 1e6));
+        if (snapRev != revision()) return null;
+        return new HomeSummaryController.BalanceCardProjection(snapRev, journal, adjusted, balances, cards);
+    }
+
+    private List<BankBalances.IndexedSnapshot> collectBankSelection(
+            List<WorkbenchDatabase.BalanceSnapshotMeta> bankMetas,
+            Set<String> deleted,
+            DailyLedger journal,
+            Set<String> bankDecodeFps
+    ) {
+        if (bankMetas.isEmpty()) return Collections.emptyList();
+        var seeds = new ArrayList<BankBalances.IndexedSnapshot>(bankMetas.size());
+        var perAcctMaxTs = new HashMap<String, Long>();
+        var perLabelMaxTs = new HashMap<String, Long>();
+        var perBankMinLatest = new HashMap<String, Long>();
+        var snapshotBanks = new HashSet<String>();
+        long overallMinLatest = Long.MAX_VALUE;
+        for (var m : bankMetas) {
+            if (deleted.contains(m.fingerprint) || m.bank == null) continue;
+            String suffix = suffixFromAccountLabel(m.accountLabel);
+            seeds.add(new BankBalances.IndexedSnapshot(
+                m.fingerprint, m.bank, suffix, CategorySplit.rupees(m.balancePaise), m.timestamp, m.balanceDailyReport));
+            snapshotBanks.add(m.bank);
+            String key = m.bank + "|" + suffix;
+            perAcctMaxTs.merge(key, m.timestamp, Math::max);
+            if (m.accountLabel != null && !m.accountLabel.isEmpty()) {
+                perLabelMaxTs.merge(m.accountLabel, m.timestamp, Math::max);
+            }
+        }
+        if (seeds.isEmpty()) return Collections.emptyList();
+        for (var entry : perAcctMaxTs.entrySet()) {
+            long ts = entry.getValue();
+            if (ts < overallMinLatest) overallMinLatest = ts;
+            int sep = entry.getKey().indexOf('|');
+            if (sep > 0) perBankMinLatest.merge(entry.getKey().substring(0, sep), ts, Math::min);
+        }
+        boolean decodeAllSnapshots = seeds.size() <= 250;
+        for (var s : seeds) {
+            long maxTs = perAcctMaxTs.getOrDefault(s.bank() + "|" + s.suffix(), 0L);
+            if (decodeAllSnapshots || s.dailyReport() || s.received() >= Math.max(0L, maxTs - 2L * 86_400_000L)) {
+                bankDecodeFps.add(s.fingerprint());
+            }
+        }
+        long minSinceMs = overallMinLatest == Long.MAX_VALUE ? 0L : Math.max(0L, overallMinLatest - 3L * 86_400_000L);
+        boolean hasCardPayLink = false;
+        for (String key : journal.keys()) {
+            if (key.startsWith("cardpayacct:")) { hasCardPayLink = true; break; }
+        }
+        for (var mv : db.parts().bankMovementMetasSince(minSinceMs)) {
+            if (deleted.contains(mv.fingerprint) || mv.bank == null || !snapshotBanks.contains(mv.bank)) continue;
+            if (mv.accountLabel != null && !mv.accountLabel.isEmpty()) {
+                Long labelMax = perLabelMaxTs.get(mv.accountLabel);
+                if (labelMax != null && mv.timestamp >= Math.max(0L, labelMax - 3L * 86_400_000L)) {
+                    bankDecodeFps.add(mv.fingerprint);
+                }
+            } else {
+                long bankSince = Math.max(0L, perBankMinLatest.getOrDefault(mv.bank, Long.MAX_VALUE) - 3L * 86_400_000L);
+                boolean relevantTransfer = hasCardPayLink && "TRANSFER".equals(mv.direction) && mv.timestamp >= minSinceMs;
+                if ((!mv.creditCard && mv.timestamp >= bankSince) || relevantTransfer) {
+                    bankDecodeFps.add(mv.fingerprint);
+                }
+            }
+        }
+        return seeds;
+    }
+
+    private static Map<CardAccounts.Id, List<WorkbenchDatabase.CardTxMeta>> groupCardMetas(
+            List<WorkbenchDatabase.CardTxMeta> cardMetas,
+            Set<String> deleted
+    ) {
+        var byCard = new LinkedHashMap<CardAccounts.Id, List<WorkbenchDatabase.CardTxMeta>>();
+        for (var m : cardMetas) {
+            if (deleted.contains(m.fingerprint) || m.bank == null) continue;
+            String suffix = m.accountSuffix == null ? "" : m.accountSuffix;
+            byCard.computeIfAbsent(new CardAccounts.Id(m.bank, suffix), ignored -> new ArrayList<>()).add(m);
+        }
+        return byCard;
+    }
+
+    private static void collectCardRound1Selection(
+            Map<CardAccounts.Id, List<WorkbenchDatabase.CardTxMeta>> byCard,
+            Set<String> cardDecodeFps
+    ) {
+        for (var list : byCard.values()) {
+            int debits = 0;
+            int bills = 0;
+            for (var m : list) {
+                if ("TRANSFER".equals(m.direction) || "REFUND".equals(m.direction)) {
+                    cardDecodeFps.add(m.fingerprint);
+                } else if ("DEBIT".equals(m.direction)) {
+                    if (debits < 20) {
+                        cardDecodeFps.add(m.fingerprint);
+                        debits++;
+                    }
+                } else if (bills < 10) {
+                    cardDecodeFps.add(m.fingerprint);
+                    bills++;
+                }
+            }
+        }
+    }
+
+    private static Set<String> collectCardRound2Selection(
+            Map<CardAccounts.Id, List<WorkbenchDatabase.CardTxMeta>> byCard,
+            List<CardAccounts.Account> round1Accounts,
+            Set<String> alreadySelected
+    ) {
+        var byId = new HashMap<CardAccounts.Id, CardAccounts.Account>(round1Accounts.size());
+        for (var acc : round1Accounts) byId.put(acc.id(), acc);
+        var round2 = new LinkedHashSet<String>();
+        for (var entry : byCard.entrySet()) {
+            var acc = byId.get(entry.getKey());
+            var list = entry.getValue();
+            boolean needMoreRecent = acc == null || acc.recent().size() < 10;
+            boolean needStatement = acc == null || (acc.statement() == null && acc.available() == null && acc.outstanding() == null);
+            long minEventTs = 0L;
+            boolean needCycleEvents = false;
+            if (acc != null && acc.statement() != null) {
+                long stmtDate = acc.statement().source().date;
+                long floorTs = stmtDate - 35L * 86_400_000L;
+                if (acc.available() == null || acc.available().source().date < floorTs) {
+                    needCycleEvents = true;
+                    minEventTs = floorTs;
+                }
+            }
+            int addedDebits = 0;
+            int addedBills = 0;
+            for (var m : list) {
+                if (alreadySelected.contains(m.fingerprint)) continue;
+                if ("DEBIT".equals(m.direction)) {
+                    if ((needMoreRecent && addedDebits < 30)
+                            || (needCycleEvents && m.timestamp >= minEventTs && addedDebits < 80)) {
+                        round2.add(m.fingerprint);
+                        addedDebits++;
+                    }
+                } else if (!"TRANSFER".equals(m.direction) && !"REFUND".equals(m.direction)) {
+                    if (needStatement && addedBills < 20) {
+                        round2.add(m.fingerprint);
+                        addedBills++;
+                    }
+                }
+            }
+        }
+        return round2;
+    }
+
+    private static List<CardAccounts.IndexedCardDebit> buildOlderCardDebits(
+            Map<CardAccounts.Id, List<WorkbenchDatabase.CardTxMeta>> byCard,
+            Map<String, Ledger.Message> decodedByFp,
+            DailyLedger journal,
+            Map<String, PayeeRule> payeeRules
+    ) {
+        var older = new ArrayList<CardAccounts.IndexedCardDebit>();
+        for (var entry : byCard.entrySet()) {
+            var id = entry.getKey();
+            for (var m : entry.getValue()) {
+                if (!"DEBIT".equals(m.direction) || decodedByFp.containsKey(m.fingerprint)) continue;
+                boolean counts = countsAsSpendFromIndex(m, journal, payeeRules);
+                older.add(new CardAccounts.IndexedCardDebit(
+                    m.fingerprint, m.timestamp, CategorySplit.rupees(m.amount), id, m.creditCard, counts));
+            }
+        }
+        return older;
+    }
+
+    private static boolean countsAsSpendFromIndex(
+            WorkbenchDatabase.CardTxMeta m,
+            DailyLedger journal,
+            Map<String, PayeeRule> payeeRules
+    ) {
+        if (journal != null) {
+            String explicitFlow = journal.get("flow:" + m.fingerprint);
+            String explicitSrc = journal.get("flowsrc:" + m.fingerprint);
+            if (!explicitFlow.isEmpty() && FlowTypeSource.USER.name().equals(explicitSrc)) {
+                FlowType parsed = FlowType.fromStored(explicitFlow, null);
+                if (parsed != null) return parsed.countsAsSpend();
+            }
+            if (Ledger.EXCLUDED.equals(journal.get("category:" + m.fingerprint))) return false;
+            if (!journal.get("flowpair:" + m.fingerprint).isEmpty()) return false;
+            if (payeeRules != null && !payeeRules.isEmpty() && m.merchant != null && !m.merchant.isEmpty()) {
+                PayeeRule rule = payeeRules.get(PayeeRule.normalizeKey(m.merchant));
+                if (rule != null && rule.flowType() != FlowType.NOT_ME) {
+                    return rule.flowType().countsAsSpend();
+                }
+            }
+        }
+        return FlowType.SPEND.name().equals(m.flowType);
+    }
+
+    private static void collectAdjustmentFingerprints(DailyLedger journal, List<Trip> trips, Set<String> out) {
+        if (journal != null) {
+            for (String key : journal.confirmedReviews()) {
+                String[] ids = key.split(":");
+                if (ids.length == 4) {
+                    if (!ids[2].isEmpty()) out.add(ids[2]);
+                    if (!ids[3].isEmpty()) out.add(ids[3]);
+                }
+            }
+        }
+        if (trips != null) {
+            for (var trip : trips) {
+                var rec = trip.reconciliation();
+                rec.duplicates().forEach((dup, primary) -> {
+                    if (dup != null && !dup.isEmpty()) out.add(dup);
+                    if (primary != null && !primary.isEmpty()) out.add(primary);
+                });
+                rec.refunds().values().forEach(refund -> {
+                    if (refund.purchase() != null && !refund.purchase().isEmpty()) out.add(refund.purchase());
+                });
+            }
+        }
+    }
+
+    private static FinanceAdjustments buildAdjustments(
+            List<Ledger.Message> messages,
+            Set<String> deleted,
+            List<Trip> trips,
+            DailyLedger journal
+    ) {
+        try {
+            return new WorkbenchData(new Archive.State(messages, deleted), trips, journal).adjustments();
+        } catch (IllegalArgumentException invalid) {
+            SafeLog.failure("WorkbenchStore-fast-adjustments", invalid);
+            return FinanceAdjustments.EMPTY;
+        }
+    }
+
+    private Map<String, Ledger.Message> decodeFingerprintsMap(Collection<String> fingerprints) throws Exception {
+        if (fingerprints == null || fingerprints.isEmpty()) return new LinkedHashMap<>();
+        var owners = new ArrayList<String>(fingerprints.size());
+        for (String fp : fingerprints) {
+            if (fp != null && !fp.isEmpty()) owners.add("sms:" + fp);
+        }
+        var out = new LinkedHashMap<String, Ledger.Message>(owners.size());
+        final int batchSize = 200;
+        for (int i = 0; i < owners.size(); i += batchSize) {
+            var chunk = owners.subList(i, Math.min(owners.size(), i + batchSize));
+            var parts = db.parts().readBatch(chunk);
+            int idx = 0;
+            while (idx < parts.size()) {
+                String owner = parts.get(idx).owner;
+                var bytes = new ByteArrayOutputStream();
+                while (idx < parts.size() && owner.equals(parts.get(idx).owner)) {
+                    bytes.write(parts.get(idx).payload);
+                    idx++;
+                }
+                byte[] clear = WorkbenchDatabase.decodePayload(bytes.toByteArray());
+                var msgs = Archive.decodeRows(clear).messages();
+                if (!msgs.isEmpty()) {
+                    Ledger.Message msg = msgs.get(0);
+                    out.put(msg.fingerprint(), msg);
+                }
+            }
+        }
+        return out;
+    }
+
+    private static List<Ledger.Message> collectMessagesFor(Collection<String> fps, Map<String, Ledger.Message> byFp) {
+        var list = new ArrayList<Ledger.Message>(fps.size());
+        for (String fp : fps) {
+            Ledger.Message m = byFp.get(fp);
+            if (m != null) list.add(m);
+        }
+        return list;
+    }
+
+    private static String suffixFromAccountLabel(String accountLabel) {
+        if (accountLabel == null) return "";
+        int marker = accountLabel.lastIndexOf(" •••• ");
+        return marker >= 0 ? accountLabel.substring(marker + " •••• ".length()) : "";
+    }
+
+    /** Lock-free WAL financial slice for fast Accounts cold fallback without waiting on summary LOCK. */
+    BalanceCardSource readBalanceCardSource() throws Exception {
+        FinanceState mem = cachedFinanceState;
+        long rev = revision();
+        if (mem != null && cachedFinanceRevision == rev) {
+            return new BalanceCardSource(rev, mem.data().inbox().messages(), mem.data().daily(), mem.data().adjustments());
+        }
+        if (!db.parts().exists("sms-index")) {
+            var state = readFinanceState().data();
+            return new BalanceCardSource(revision(), state.inbox().messages(), state.daily(), state.adjustments());
+        }
+        long snapRev = revision();
+        var journal = DailyLedger.decode(db.get("daily"));
+        var deleted = readDeletedOnly();
+        List<Ledger.Message> rows;
+        if (db.parts().transactionCount() > 0) {
+            long earliestLatest = db.parts().earliestLatestBankBalanceMs();
+            long sinceMs = earliestLatest > 0 ? Math.max(0L, earliestLatest - 3L * 86_400_000L) : 0L;
+            rows = decodeChunksCursor(db.parts().balanceCardSmsChunks(sinceMs));
+        } else {
+            rows = decodeChunksCursor(db.parts().financialSmsChunks());
+        }
+        var trips = db.parts().exists("order") ? readTrips() : Collections.<Trip>emptyList();
+        var snapshot = new WorkbenchData(new Archive.State(rows, deleted), trips, journal);
+        return new BalanceCardSource(snapRev, rows, journal, snapshot.adjustments());
     }
 
     HomeActionSummary readHomeActions(long revision) {
@@ -1567,7 +2086,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         var touched = new ArrayList<Ledger.Message>(toUpdate.size() + prior.size());
         touched.addAll(toUpdate);
         touched.addAll(prior.values());
-        return deltaForMessages(touched, zone, false);
+        return deltaForMessages(touched, curDaily, zone, false);
     }
 
     private Archive.State readInboxRows() throws Exception {

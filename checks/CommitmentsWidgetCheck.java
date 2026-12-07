@@ -35,6 +35,7 @@ public final class CommitmentsWidgetCheck {
         testManualCorrectionsSurviveBackupRestoreAndImports();
         testSnapshotCodecRoundTripAndPrivacyMasking();
         testUncertainCandidateMatchSurfacedForReview();
+        testCreditCardBalanceAndLimitNeverCountedAsBankBalance();
         testThirtyThousandMessagesResponsiveness();
         System.out.println("CommitmentsWidgetCheck: ALL PASSED");
     }
@@ -383,6 +384,30 @@ public final class CommitmentsWidgetCheck {
 
         assertTrue(!snap.uncertainMatches().isEmpty(), "Exact-amount different-merchant debit surfaced as uncertain candidate");
         assertEq(snap.utilitiesPaise(), 1_199_00L, "Uncertain candidate does not silently auto-settle unpaid reserve");
+    }
+
+    private static void testCreditCardBalanceAndLimitNeverCountedAsBankBalance() {
+        LocalDate today = LocalDate.of(2026, 12, 10);
+        long nowMs = today.atTime(18, 0).atZone(ZONE).toInstant().toEpochMilli();
+
+        var bankSms = sms("HDFCBK", "HDFC Bank A/c XX6897: Avl bal is INR 50,000.00", today.minusDays(1), 9, 0);
+        var debitCardSms = sms("HDFCBK", "Rs. 500.00 spent on Debit Card XX5555 linked to A/c XX6897. Avl Bal INR 49,500.00", today, 8, 0);
+        var cardAcSms = sms("HDFCBK", "INR 1,200.00 spent on HDFC Card A/c XX4321 at Store. Avl Bal INR 1,45,000.00", today, 10, 0);
+        var ccAcSms = sms("AXISBK", "Statement for CC Account XX8888 generated. Total Amount Due INR 8,000.00. Avl Bal INR 92,000.00", today, 11, 0);
+        var dotBalCard = sms("ICICIB", "Rs. 750.00 spent on ICICI Card XX7777 at Mart. Avl.Bal:Rs.88,250.00", today, 12, 0);
+        var maskedCard = sms("KOTAKB", "Rs. 600.00 spent on Kotak Card 43xx xxxx 9999 at Cafe. Avl Bal INR 75,000.00", today, 13, 0);
+        var noSuffixCard = sms("SBIINB", "Payment of Rs. 2,000.00 received on your SBI Card. Avl Bal INR 65,000.00", today, 14, 0);
+
+        var snap = CommitmentEngine.compute(
+            List.of(bankSms, debitCardSms, cardAcSms, ccAcSms, dotBalCard, maskedCard, noSuffixCard),
+            DailyLedger.EMPTY, FinanceAdjustments.EMPTY, Collections.emptyMap(),
+            null, Collections.emptySet(), today, ZONE, nowMs
+        );
+
+        assertEq(snap.bankAccounts().size(), 1, "Only real bank savings A/c XX6897 included");
+        assertEq(snap.bankBalancePaise(), 49_500_00L, "Debit Card update reflected in A/c XX6897; CC balances excluded");
+        assertEq(snap.cardOutstandingPaise(), 10_550_00L, "Axis CC statement + unbilled card charges summed accurately");
+        assertEq(snap.availablePaise(), 38_950_00L, "Balance After Commitments = 49,500 bank - 10,550 cards");
     }
 
     private static void testThirtyThousandMessagesResponsiveness() {

@@ -6,8 +6,43 @@ import java.util.*;
 
 /** Background home projection: ordinary cold starts never hydrate personal texts. */
 final class HomeSummaryController {
+    record BalanceCardProjection(
+        long revision,
+        DailyLedger daily,
+        FinanceAdjustments adjustments,
+        List<BankBalances.History> balances,
+        List<CardAccounts.Account> cards
+    ) {}
+
+    /** Lightweight Accounts/Balance projection when Home summary is absent: skips totals, analytics, payday plan, and actions. */
+    BalanceCardProjection refreshBalancesAndCards(WorkbenchStore store, ZoneId zone) throws Exception {
+        for (int attempt = 0; attempt < 3; attempt++) {
+            var fast = store.readFastBalanceCardProjection(zone);
+            if (fast != null) {
+                if (fast.revision() != WorkbenchStore.revision()) continue;
+                return fast;
+            }
+            long t0 = System.nanoTime();
+            var source = store.readBalanceCardSource();
+            long t1 = System.nanoTime();
+            var rows = source.financialMessages();
+            var journal = source.daily();
+            var adjusted = source.adjustments();
+            var balances = BankBalances.history(rows, zone, journal);
+            long t2 = System.nanoTime();
+            var cards = CardAccounts.index(rows, zone, adjusted, journal);
+            long t3 = System.nanoTime();
+            android.util.Log.i("SmsWorkbenchPerf", String.format(Locale.ENGLISH,
+                "balance_card_fallback rows=%d read_ms=%.1f balances_ms=%.1f cards_ms=%.1f total_ms=%.1f",
+                rows.size(), (t1 - t0) / 1e6, (t2 - t1) / 1e6, (t3 - t2) / 1e6, (t3 - t0) / 1e6));
+            if (source.revision() != WorkbenchStore.revision()) continue;
+            return new BalanceCardProjection(source.revision(), journal, adjusted, balances, cards);
+        }
+        throw new java.io.IOException("Messages changed during accounts projection. Try again.");
+    }
+
     HomeSummaryCodec.Summary refresh(WorkbenchStore store, ZoneId zone) throws Exception {
-        return store.withSnapshot(() -> build(store, zone));
+        return build(store, zone);
     }
 
     private HomeSummaryCodec.Summary build(WorkbenchStore store, ZoneId zone) throws Exception {

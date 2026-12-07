@@ -4,14 +4,15 @@ import java.time.ZoneId;
 import java.util.*;
 
 final class ParsedSmsIndex {
-    static final int PARSER_VERSION = 6;
+    static final int PARSER_VERSION = 8;
 
     record Row(String fingerprint, long date, int type, boolean financial, int parserVersion, int rulesVersion,
                int kind, long amountPaise, String method, String bank, String cardLast4, boolean creditCard,
                String category, String merchant, Long balancePaise, boolean balanceDailyReport,
                String categorySource, String confidence, String merchantDisplay,
                String flowType, String flowTypeSource, String pairedTransactionId,
-               long effectiveSpendPaise, Long heldUntil, String note, String tripTag) {
+               long effectiveSpendPaise, Long heldUntil, String note, String tripTag,
+               String accountLabel) {
         Row(String fingerprint, long date, int type, boolean financial, int parserVersion, int rulesVersion,
                 int kind, long amountPaise, String method, String bank, String cardLast4, boolean creditCard,
                 String category, String merchant, Long balancePaise, boolean balanceDailyReport) {
@@ -19,7 +20,7 @@ final class ParsedSmsIndex {
                 method, bank, cardLast4, creditCard, category, merchant, balancePaise, balanceDailyReport,
                 null, null, null,
                 defaultFlowType(kind, category), FlowTypeSource.AUTO.name(), null,
-                defaultSpendPaise(kind, amountPaise, category), null, null, null);
+                defaultSpendPaise(kind, amountPaise, category), null, null, null, null);
         }
 
         Row(String fingerprint, long date, int type, boolean financial, int parserVersion, int rulesVersion,
@@ -30,7 +31,7 @@ final class ParsedSmsIndex {
                 method, bank, cardLast4, creditCard, category, merchant, balancePaise, balanceDailyReport,
                 categorySource, confidence, null,
                 defaultFlowType(kind, category), FlowTypeSource.AUTO.name(), null,
-                defaultSpendPaise(kind, amountPaise, category), null, null, null);
+                defaultSpendPaise(kind, amountPaise, category), null, null, null, null);
         }
 
         Row(String fingerprint, long date, int type, boolean financial, int parserVersion, int rulesVersion,
@@ -41,7 +42,19 @@ final class ParsedSmsIndex {
                 method, bank, cardLast4, creditCard, category, merchant, balancePaise, balanceDailyReport,
                 categorySource, confidence, merchantDisplay,
                 defaultFlowType(kind, category), FlowTypeSource.AUTO.name(), null,
-                defaultSpendPaise(kind, amountPaise, category), null, null, null);
+                defaultSpendPaise(kind, amountPaise, category), null, null, null, null);
+        }
+
+        Row(String fingerprint, long date, int type, boolean financial, int parserVersion, int rulesVersion,
+                int kind, long amountPaise, String method, String bank, String cardLast4, boolean creditCard,
+                String category, String merchant, Long balancePaise, boolean balanceDailyReport,
+                String categorySource, String confidence, String merchantDisplay,
+                String flowType, String flowTypeSource, String pairedTransactionId,
+                long effectiveSpendPaise, Long heldUntil, String note, String tripTag) {
+            this(fingerprint, date, type, financial, parserVersion, rulesVersion, kind, amountPaise,
+                method, bank, cardLast4, creditCard, category, merchant, balancePaise, balanceDailyReport,
+                categorySource, confidence, merchantDisplay, flowType, flowTypeSource, pairedTransactionId,
+                effectiveSpendPaise, heldUntil, note, tripTag, null);
         }
 
         boolean countsAsSpend(long nowMs) {
@@ -132,7 +145,7 @@ final class ParsedSmsIndex {
         if (!financial) {
             return new Row(fp, m.date, m.type, false, parserVersion, rulesVersion,
                 0, 0L, "", null, null, false, null, null, null, false, null, null, null,
-                FlowType.EXCLUDED.name(), FlowTypeSource.AUTO.name(), null, 0L, null, null, null);
+                FlowType.EXCLUDED.name(), FlowTypeSource.AUTO.name(), null, 0L, null, null, null, null);
         }
         var tx = m.transaction();
         int kind = tx == null ? 0 : (tx.kind == FinanceSms.Kind.EXPENSE ? 1
@@ -204,9 +217,11 @@ final class ParsedSmsIndex {
             if (tag.isEmpty()) tag = safeDaily.tags(m);
             tripTag = tag.isEmpty() ? null : tag;
         }
+        String rawAccountLabel = BankBalances.accountLabel(m, daily);
+        String accountLabel = rawAccountLabel == null || rawAccountLabel.isEmpty() ? null : rawAccountLabel;
         return new Row(fp, m.date, m.type, true, parserVersion, rulesVersion,
             kind, amountPaise, methodName, bank, cardLast4, creditCard, category, merchant, balancePaise, balanceDaily,
             catSource, confidence, merchantDisplay,
-            flowType, flowSource, pairedId, effectiveSpendPaise, heldUntil, note, tripTag);
+            flowType, flowSource, pairedId, effectiveSpendPaise, heldUntil, note, tripTag, accountLabel);
     }
 }

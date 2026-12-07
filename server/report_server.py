@@ -151,7 +151,7 @@ class Handler(BaseHTTPRequestHandler):
     next_request = {}
 
     def setup(self):
-        self.request.settimeout(50)
+        self.request.settimeout(75)
         super().setup()
 
     def log_message(self, format, *args):

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="WorkbenchTheme.Dark" parent="android:style/Theme.Material.NoActionBar">
+    <style name="WorkbenchTheme.Base.Dark" parent="android:style/Theme.Material.NoActionBar">
         <item name="wbBackground">#131216</item>
         <item name="wbSurface">#1D1B21</item>
         <item name="wbSurfaceRaised">#26222B</item>
@@ -21,8 +21,9 @@
         <item name="android:statusBarColor">?attr/wbBackground</item>
         <item name="android:navigationBarColor">?attr/wbSurface</item>
         <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar">false</item>
     </style>
+
+    <style name="WorkbenchTheme.Dark" parent="WorkbenchTheme.Base.Dark" />
 
     <style name="WorkbenchTheme.Amoled" parent="WorkbenchTheme.Dark">
         <item name="wbBackground">#000000</item>
@@ -34,7 +35,7 @@
         <item name="wbAttentionBorder">#3F311C</item>
     </style>
 
-    <style name="WorkbenchTheme.Light" parent="android:style/Theme.Material.Light.NoActionBar">
+    <style name="WorkbenchTheme.Base.Light" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="wbBackground">#FAF8FB</item>
         <item name="wbSurface">#FFFFFF</item>
         <item name="wbSurfaceRaised">#F2EDF5</item>
@@ -55,6 +56,7 @@
         <item name="android:statusBarColor">?attr/wbBackground</item>
         <item name="android:navigationBarColor">?attr/wbSurface</item>
         <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowLightNavigationBar">true</item>
     </style>
+
+    <style name="WorkbenchTheme.Light" parent="WorkbenchTheme.Base.Light" />
 </resources>

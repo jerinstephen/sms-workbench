@@ -72,6 +72,8 @@ public final class MainActivity extends GateActivity {
     private int EXPENSE_BAR;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final ExecutorService tabWorker = Executors.newFixedThreadPool(2);
+    private final ExecutorService homeCardWorker = Executors.newSingleThreadExecutor();
+    private final ExecutorService warmWorker = Executors.newSingleThreadExecutor();
     private final ExecutorService maintenanceWorker = Executors.newSingleThreadExecutor();
     private final ExecutorService smsExecutor = Executors.newSingleThreadExecutor();
     private final ZoneId zone = ZoneId.systemDefault();
@@ -150,6 +152,7 @@ public final class MainActivity extends GateActivity {
     private boolean demo;
     private boolean archiveReady;
     private boolean summaryReady;
+    private volatile boolean balancesAndCardsReady;
     private long appliedInboxRevision = -1;
     private boolean loadingArchive;
     private HomeActionSummary homeActions = HomeActionSummary.EMPTY;
@@ -161,6 +164,9 @@ public final class MainActivity extends GateActivity {
     private List<Ledger.Message> financialMessagesCache = Collections.emptyList();
     private volatile SpendingLedger cachedSpendingLedger;
     private int renderedThemeHash = Integer.MIN_VALUE;
+    private ImageButton accountsEyeButton;
+    private java.util.function.Consumer<Boolean> accountsBalanceUpdater;
+    private java.util.function.BiConsumer<Boolean, String> balanceHistoryUpdater;
 
     private static final class NavTabItem {
         final String destination;
@@ -443,7 +449,7 @@ public final class MainActivity extends GateActivity {
                 || WidgetType.ROUTE_WAITING.equals(action)) {
             whenUnlocked(this::checkBeforeYouBuy);
         } else if (WidgetType.ROUTE_BUDGETS.equals(action)) {
-            whenUnlocked(() -> dailyScreen().budgets());
+            whenUnlocked(() -> withFullArchive(() -> dailyScreen().budgets()));
         } else if (WidgetType.ROUTE_LABEL_SPENDING.equals(action)) {
             whenUnlocked(this::bulkReview);
         } else if (WidgetType.ROUTE_NEEDS_YOU.equals(action) && fp != null && !fp.isEmpty()) {
@@ -780,6 +786,9 @@ public final class MainActivity extends GateActivity {
         selectionCount = null;
         deleteSelected = null;
         selectShown = null;
+        accountsEyeButton = null;
+        accountsBalanceUpdater = null;
+        balanceHistoryUpdater = null;
 
         shellHeader.removeAllViews();
         if (!Arrays.asList(TABS).contains(page)) {
@@ -843,11 +852,12 @@ public final class MainActivity extends GateActivity {
         } else if ("Insights".equals(page) || "Analytics".equals(page) || "Spending".equals(page)) {
             shellHeader.addView(InsightsScreenBinder.createMonthPill(this, theme, month, this::chooseInsightsMonth));
         } else if ("Accounts".equals(page)) {
-            shellHeader.addView(circularHeaderButton(
+            accountsEyeButton = circularHeaderButton(
                 showBalance ? R.drawable.balance_hide : R.drawable.balance_show,
                 showBalance ? "Hide Balances" : "Show Balances",
-                () -> { showBalance = !showBalance; showPage(page); }
-            ));
+                this::toggleShowBalanceInPlace
+            );
+            shellHeader.addView(accountsEyeButton);
         }
         if (messagePage() && archiveReady) {
             var overflow = control(shellHeader, "⋮", false, "chip", () -> {});
@@ -1061,6 +1071,10 @@ public final class MainActivity extends GateActivity {
     private long accountsEpoch;
     private long balanceHistoryEpoch;
     private long insightsGlobalEpoch;
+    private final Set<String> dirtyAccountKeys = new HashSet<>();
+    private final Set<String> dirtyCardKeys = new HashSet<>();
+    private boolean dirtyAccountsAll;
+    private boolean dirtyCardsAll;
     private final Map<YearMonth, Long> insightsMonthEpochs = new HashMap<>();
     private LocalDate lastCacheDay;
     private ZoneId lastCacheZone;
@@ -1090,6 +1104,10 @@ public final class MainActivity extends GateActivity {
             deductionsEpoch++;
             accountsEpoch++;
             balanceHistoryEpoch++;
+            dirtyAccountsAll = true;
+            dirtyCardsAll = true;
+            dirtyAccountKeys.clear();
+            dirtyCardKeys.clear();
             return;
         }
         if (!delta.months().isEmpty()) {
@@ -1114,10 +1132,22 @@ public final class MainActivity extends GateActivity {
             todayEpoch++;
             planEpoch++;
             deductionsEpoch++;
+            if (delta.accountKeys().isEmpty()
+                    || delta.accountKeys().contains(WorkbenchStore.DirtyDelta.ALL_ACCOUNTS_SENTINEL)) {
+                dirtyAccountsAll = true;
+            } else {
+                dirtyAccountKeys.addAll(delta.accountKeys());
+            }
         }
         if (delta.touchesCards()) {
             accountsEpoch++;
             deductionsEpoch++;
+            if (delta.cardKeys().isEmpty()
+                    || delta.cardKeys().contains(WorkbenchStore.DirtyDelta.ALL_ACCOUNTS_SENTINEL)) {
+                dirtyCardsAll = true;
+            } else {
+                dirtyCardKeys.addAll(delta.cardKeys());
+            }
         }
     }
 
@@ -1212,8 +1242,21 @@ public final class MainActivity extends GateActivity {
         syncExternalDirtyDelta();
         if (scope != scopeEpoch(cacheScreen, cacheMonth) || preview != demo || !Objects.equals(z, zone)) return;
         LocalDate curDay = LocalDate.now(zone);
+        long rev = WorkbenchStore.revision();
         long nextSig = signatureOf(out);
-        putPrepared(cacheScreen, cacheMonth, WorkbenchStore.revision(), scope, preview, z, curDay, computedAt, out);
+        putPrepared(cacheScreen, cacheMonth, rev, scope, preview, z, curDay, computedAt, out);
+        if (CACHE_ACCOUNTS.equals(cacheScreen) && out instanceof AccountsModel.AccountsPrepared ap) {
+            dirtyAccountKeys.clear();
+            dirtyCardKeys.clear();
+            dirtyAccountsAll = false;
+            dirtyCardsAll = false;
+            for (var b : ap.bankCards()) {
+                putPrepared(CACHE_ACCOUNTS + ":bank:" + b.accountKey(), null, rev, scope, preview, z, curDay, computedAt, b);
+            }
+            for (var c : ap.visibleCards()) {
+                putPrepared(CACHE_ACCOUNTS + ":card:" + AccountsModel.cardKey(c.id()), null, rev, scope, preview, z, curDay, computedAt, c);
+            }
+        }
         if (!viewingCurrentPage) return;
         if (!renderedShowingPlaceholder && renderedContentSignature == nextSig && nextSig != 0L) return;
         showPage(page);
@@ -1238,6 +1281,7 @@ public final class MainActivity extends GateActivity {
         var adjusted = adjustments;
         var cachedLedger = cachedSpendingLedger;
         var cachedBalances = bankBalances;
+        var cachedCards = cardAccounts;
         var activeStore = store;
         boolean full = archiveReady || demo;
         boolean preview = demo;
@@ -1250,7 +1294,7 @@ public final class MainActivity extends GateActivity {
                 if (full) {
                     var rules = activeStore != null && !preview ? activeStore.allPayeeRules() : PayeeRule.fromDaily(journal);
                     prepared = TodayScreenBinder.prepare(
-                        rows, journal, adjusted, rules, cachedLedger, cachedBalances, null, skippedPaise, z, System.currentTimeMillis());
+                        rows, journal, adjusted, rules, cachedLedger, cachedBalances, cachedCards, null, skippedPaise, z, System.currentTimeMillis());
                 } else if (activeStore != null) {
                     long todayStartMs = today.atStartOfDay(z).toInstant().toEpochMilli();
                     long sinceMs = recentWindowStartMs(journal, today, YearMonth.from(today), z);
@@ -1258,7 +1302,7 @@ public final class MainActivity extends GateActivity {
                     boolean hasPrior = activeStore.hasFinancialBefore(todayStartMs);
                     var rules = activeStore.allPayeeRules();
                     prepared = TodayScreenBinder.prepare(
-                        windowRows, journal, adjusted, rules, null, cachedBalances, hasPrior, skippedPaise, z, System.currentTimeMillis());
+                        windowRows, journal, adjusted, rules, null, cachedBalances, cachedCards, hasPrior, skippedPaise, z, System.currentTimeMillis());
                 }
             } catch (Exception unavailable) {
                 SafeLog.failure("MainActivity-prepare-today", unavailable);
@@ -1394,7 +1438,7 @@ public final class MainActivity extends GateActivity {
                 z,
                 nowMs
             );
-        } else if (full || preview) {
+        } else if (full || preview || (totalsSnapshot != null && !totalsSnapshot.isEmpty()) || cachedLedger != null) {
             var rules = activeStore != null && !preview ? activeStore.allPayeeRules() : PayeeRule.fromDaily(journal);
             return InsightsScreenBinder.prepare(
                 targetMonth, totalsSnapshot, cachedLedger, rows, derivedSnapshot,
@@ -1620,6 +1664,7 @@ public final class MainActivity extends GateActivity {
 
     private boolean preparingAccounts;
     private long accountsPrepareFailedAt;
+    private long accountsIndexProbeRevision = -1L;
 
     private AccountsModel.CardPrefReader cardPrefReader() {
         var prefs = cardPrefs();
@@ -1647,12 +1692,56 @@ public final class MainActivity extends GateActivity {
             ZoneId z,
             LocalDate today
     ) throws Exception {
-        List<Ledger.Message> accountRows = rows;
-        if (!full && !preview && accountRows.isEmpty() && activeStore != null) {
-            accountRows = activeStore.readFinancialPage(0, 300);
+        return computeAccountsPrepared(
+            null, null, null, balances, cards, rows, journal, adjusted, prefReader, contacts, activeStore, full, preview, z, today);
+    }
+
+    private AccountsModel.AccountsPrepared computeAccountsPrepared(
+            AccountsModel.AccountsPrepared previous,
+            Set<String> dirtyAccts,
+            Set<String> dirtyCards,
+            List<BankBalances.History> balances,
+            List<CardAccounts.Account> cards,
+            List<Ledger.Message> rows,
+            DailyLedger journal,
+            FinanceAdjustments adjusted,
+            AccountsModel.CardPrefReader prefReader,
+            ContactNames contacts,
+            WorkbenchStore activeStore,
+            boolean full,
+            boolean preview,
+            ZoneId z,
+            LocalDate today
+    ) throws Exception {
+        boolean hasIndexedDetails = !preview && activeStore != null && activeStore.hasFreshTransactionIndex(journal, adjusted);
+        boolean detailsReady = full || preview || hasIndexedDetails;
+        boolean selective = previous != null && previous.detailsReady() == detailsReady
+            && (dirtyAccts != null || dirtyCards != null);
+        List<BankBalances.History> balancesToQuery = balances;
+        if (selective && dirtyAccts != null) {
+            var prevKeys = new HashSet<String>(previous.bankCards().size() * 2 + 1);
+            for (var b : previous.bankCards()) prevKeys.add(b.accountKey());
+            var filtered = new ArrayList<BankBalances.History>(Math.min(balances.size(), dirtyAccts.size() + 2));
+            for (var h : balances) {
+                String key = AccountsModel.bankKey(h);
+                if (dirtyAccts.contains(key) || !prevKeys.contains(key)) filtered.add(h);
+            }
+            balancesToQuery = filtered;
+        }
+        Map<String, List<Ledger.Message>> indexedAccountMessages = null;
+        List<Ledger.Message> accountRows = Collections.emptyList();
+        if (detailsReady) {
+            if (!preview && activeStore != null && activeStore.hasFreshTransactionIndex(journal, adjusted)) {
+                indexedAccountMessages = balancesToQuery.isEmpty()
+                    ? Collections.emptyMap()
+                    : activeStore.readRecentAccountMessages(balancesToQuery, 10);
+            } else {
+                accountRows = rows;
+            }
         }
         return AccountsScreenBinder.prepareAccounts(
-            balances, cards, accountRows, journal, adjusted, prefReader, contacts, preview, z, today, System.currentTimeMillis());
+            previous, balances, cards, indexedAccountMessages, accountRows,
+            dirtyAccts, dirtyCards, journal, adjusted, prefReader, contacts, preview, detailsReady, z, today, System.currentTimeMillis());
     }
 
     private void prepareAccountsInBackground() {
@@ -1662,9 +1751,20 @@ public final class MainActivity extends GateActivity {
         dropStaleDateOrZoneEntries(today, zone);
         long revision = WorkbenchStore.revision();
         long scope = scopeEpoch(CACHE_ACCOUNTS, null);
-        if (preparingAccounts || (!archiveReady && !summaryReady && !demo) || now - accountsPrepareFailedAt < 10_000) return;
+        if (preparingAccounts || (!archiveReady && !summaryReady && !balancesAndCardsReady && !demo && store == null) || now - accountsPrepareFailedAt < 10_000) return;
+        boolean full = archiveReady;
+        boolean needFastFallback = !full && !summaryReady && !balancesAndCardsReady && !demo;
         var hit = cachedEntry(CACHE_ACCOUNTS, null, AccountsModel.AccountsPrepared.class);
-        if (hit != null && hit.isCurrent(revision, scope, demo, zone, today)) return;
+        boolean wantUpgrade = hit != null && !hit.value().detailsReady()
+            && (full || demo || accountsIndexProbeRevision != revision);
+        if (!needFastFallback && hit != null && hit.isCurrent(revision, scope, demo, zone, today)
+                && !wantUpgrade) return;
+        boolean canSlice = !dirtyAccountsAll && !dirtyCardsAll && hit != null
+            && hit.demoMode() == demo && Objects.equals(hit.zone(), zone)
+            && Objects.equals(hit.computedDate(), today) && hit.value().detailsReady();
+        final AccountsModel.AccountsPrepared prevAccounts = canSlice ? hit.value() : null;
+        final Set<String> dirtyAcctSnapshot = canSlice ? Set.copyOf(dirtyAccountKeys) : null;
+        final Set<String> dirtyCardSnapshot = canSlice ? Set.copyOf(dirtyCardKeys) : null;
         var balances = bankBalances;
         var cards = cardAccounts;
         var rows = financialInput(messages);
@@ -1673,22 +1773,44 @@ public final class MainActivity extends GateActivity {
         var prefReader = cardPrefReader();
         var contacts = contactNames;
         var activeStore = store;
-        boolean full = archiveReady;
         boolean preview = demo;
         ZoneId z = zone;
         preparingAccounts = true;
         tabWorker.execute(() -> {
             AccountsModel.AccountsPrepared prepared = null;
+            HomeSummaryController.BalanceCardProjection fastProj = null;
             try {
+                var effBalances = balances;
+                var effCards = cards;
+                var effJournal = journal;
+                var effAdjusted = adjusted;
+                if (needFastFallback && activeStore != null) {
+                    fastProj = new HomeSummaryController().refreshBalancesAndCards(activeStore, z);
+                    effBalances = fastProj.balances();
+                    effCards = fastProj.cards();
+                    effJournal = fastProj.daily();
+                    effAdjusted = fastProj.adjustments();
+                }
                 prepared = computeAccountsPrepared(
-                    balances, cards, rows, journal, adjusted, prefReader, contacts, activeStore, full, preview, z, today);
+                    prevAccounts, dirtyAcctSnapshot, dirtyCardSnapshot,
+                    effBalances, effCards, rows, effJournal, effAdjusted, prefReader, contacts, activeStore, full, preview, z, today);
             } catch (Exception unavailable) {
                 SafeLog.failure("MainActivity-prepare-accounts", unavailable);
             }
             final var out = prepared;
+            final var proj = fastProj;
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 preparingAccounts = false;
+                accountsIndexProbeRevision = WorkbenchStore.revision();
+                if (proj != null && !archiveReady && !summaryReady && !demo && !balancesAndCardsReady
+                        && proj.revision() == WorkbenchStore.revision()) {
+                    bankBalances = proj.balances();
+                    cardAccounts = proj.cards();
+                    daily = proj.daily();
+                    adjustments = proj.adjustments();
+                    balancesAndCardsReady = true;
+                }
                 if (out == null) {
                     accountsPrepareFailedAt = System.currentTimeMillis();
                     if ("Accounts".equals(page)) showPage(page);
@@ -1711,24 +1833,42 @@ public final class MainActivity extends GateActivity {
         long revision = WorkbenchStore.revision();
         YearMonth targetMonth = month;
         long scope = scopeEpoch(CACHE_BALANCE_HISTORY, targetMonth);
-        if (preparingBalanceHistory || (!archiveReady && !summaryReady && !demo) || now - balanceHistoryPrepareFailedAt < 10_000) return;
+        if (preparingBalanceHistory || (!archiveReady && !summaryReady && !balancesAndCardsReady && !demo && store == null)
+                || now - balanceHistoryPrepareFailedAt < 10_000) return;
+        boolean needFastFallback = !archiveReady && !summaryReady && !balancesAndCardsReady && !demo;
         var hit = cachedEntry(CACHE_BALANCE_HISTORY, targetMonth, AccountsModel.BalanceHistoryPrepared.class);
-        if (hit != null && hit.isCurrent(revision, scope, demo, zone, today)) return;
+        if (!needFastFallback && hit != null && hit.isCurrent(revision, scope, demo, zone, today)) return;
         var balances = bankBalances;
+        var activeStore = store;
         boolean preview = demo;
         ZoneId z = zone;
         preparingBalanceHistory = true;
         tabWorker.execute(() -> {
             AccountsModel.BalanceHistoryPrepared prepared = null;
+            HomeSummaryController.BalanceCardProjection fastProj = null;
             try {
-                prepared = AccountsScreenBinder.prepareBalanceHistory(targetMonth, balances, System.currentTimeMillis());
+                var effBalances = balances;
+                if (needFastFallback && activeStore != null) {
+                    fastProj = new HomeSummaryController().refreshBalancesAndCards(activeStore, z);
+                    effBalances = fastProj.balances();
+                }
+                prepared = AccountsScreenBinder.prepareBalanceHistory(targetMonth, effBalances, System.currentTimeMillis());
             } catch (Exception unavailable) {
                 SafeLog.failure("MainActivity-prepare-balance-history", unavailable);
             }
             final var out = prepared;
+            final var proj = fastProj;
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 preparingBalanceHistory = false;
+                if (proj != null && !archiveReady && !summaryReady && !demo && !balancesAndCardsReady
+                        && proj.revision() == WorkbenchStore.revision()) {
+                    bankBalances = proj.balances();
+                    cardAccounts = proj.cards();
+                    daily = proj.daily();
+                    adjustments = proj.adjustments();
+                    balancesAndCardsReady = true;
+                }
                 if (out == null) {
                     balanceHistoryPrepareFailedAt = System.currentTimeMillis();
                     if ("Balance history".equals(page)) showPage(page);
@@ -1779,7 +1919,7 @@ public final class MainActivity extends GateActivity {
                 loadingWeeklyAllowance = true;
                 var activeStore = store;
                 ZoneId z = zone;
-                tabWorker.execute(() -> {
+                homeCardWorker.execute(() -> {
                     WorkbenchStore.WeeklyAllowanceState nextState = null;
                     try { nextState = WeeklyAllowanceNotifications.snapshot(this, activeStore, z, System.currentTimeMillis()); }
                     catch (Exception unavailable) { SafeLog.failure("MainActivity-weekly-allowance", unavailable); }
@@ -1896,7 +2036,7 @@ public final class MainActivity extends GateActivity {
                 @Override public void openReminderOptions(DueReminder bill) {
                     dailyScreen().reminderOptions(bill, () -> render());
                 }
-                @Override public void openReminderCalendar() { dailyScreen().reminders(); }
+                @Override public void openReminderCalendar() { withFullArchive(() -> dailyScreen().reminders()); }
                 @Override public void addManualReminder(String title, LocalDate date, long paise) {
                     saveDaily(d -> DueReminder.addManual(d, title, date, paise), () -> {
                         toast("Saved Reminder");
@@ -1909,7 +2049,7 @@ public final class MainActivity extends GateActivity {
                         render();
                     });
                 }
-                @Override public void openAllBudgets() { dailyScreen().budgets(); }
+                @Override public void openAllBudgets() { withFullArchive(() -> dailyScreen().budgets()); }
                 @Override public void openSavingsWhatIf() { savingsScenario(); }
                 @Override public void openTrips() { MainActivity.this.openTrips(); }
                 @Override public void openDeductions() { navigate("Deductions"); }
@@ -1990,7 +2130,7 @@ public final class MainActivity extends GateActivity {
                     if (fingerprint == null || fingerprint.isEmpty()) return;
                     var finSnapshot = financialInput(messages);
                     var activeStore = store;
-                    tabWorker.execute(() -> {
+                    homeCardWorker.execute(() -> {
                         Ledger.Message found = null;
                         for (var m : finSnapshot) {
                             if (fingerprint.equals(m.fingerprint())) {
@@ -3021,8 +3161,8 @@ public final class MainActivity extends GateActivity {
                     showMessage(message, displayedAmount);
                 }
                 @Override public void openConnectSms() { connectSms(); }
-                @Override public void openSearchAll() { dailyScreen().search(); }
-                @Override public void openOriginalMessages() { dailyScreen().originalMessages(); }
+                @Override public void openSearchAll() { withFullArchive(() -> dailyScreen().search()); }
+                @Override public void openOriginalMessages() { withFullArchive(() -> dailyScreen().originalMessages()); }
             }
         );
         content.addView(view);
@@ -3226,9 +3366,34 @@ public final class MainActivity extends GateActivity {
 
     private void ensureParsedIndexIfNeeded() {
         if (demo || store == null) return;
+        var activeStore = store;
+        var curDaily = daily;
+        var curAdj = adjustments;
+        var curMsgs = messages;
+        boolean full = archiveReady;
+        ZoneId z = zone;
         maintenanceWorker.execute(() -> {
-            if (store.parsedIndexNeedsRebuild(daily, adjustments, messages.size())) {
-                store.rebuildParsedIndex(messages, daily, adjustments, zone);
+            if (isDestroyed()) return;
+            try {
+                boolean rebuilt = false;
+                if (full) {
+                    if (activeStore.parsedIndexNeedsRebuild(curDaily, curAdj, curMsgs.size())) {
+                        activeStore.rebuildParsedIndex(curMsgs, curDaily, curAdj, z);
+                        rebuilt = true;
+                    }
+                } else if (!activeStore.hasFreshTransactionIndex(curDaily, curAdj)) {
+                    var data = activeStore.read();
+                    activeStore.rebuildParsedIndex(data.inbox().messages(), data.daily(), data.adjustments(), z);
+                    rebuilt = true;
+                }
+                if (rebuilt) {
+                    accountsIndexProbeRevision = -1L;
+                    runOnUiThread(() -> {
+                        if (!isDestroyed()) warmCurrentMonthTabsInBackground();
+                    });
+                }
+            } catch (Exception unavailable) {
+                SafeLog.failure("MainActivity-rebuild-index", unavailable);
             }
         });
     }
@@ -3336,22 +3501,42 @@ public final class MainActivity extends GateActivity {
     private void accountsScreen() {
         prepareAccountsInBackground();
         var prepared = cachedPreparedValue(CACHE_ACCOUNTS, null, AccountsModel.AccountsPrepared.class);
+        boolean updating = !demo && !archiveReady && (prepared == null || !prepared.detailsReady());
         renderedShowingPlaceholder = (prepared == null);
         renderedContentSignature = signatureOf(prepared);
         AccountsScreenBinder.bindAccounts(
-            this, content, theme, INK, MUTED, SURFACE, PINE, showBalance, expandedAccounts,
+            this, content, theme, INK, MUTED, SURFACE, PINE, showBalance, updating, expandedAccounts,
             smsActionLabel(), prepared, zone, accountsCallbacks()
         );
     }
 
+    private void toggleShowBalanceInPlace() {
+        showBalance = !showBalance;
+        if (accountsEyeButton != null) {
+            accountsEyeButton.setImageResource(showBalance ? R.drawable.balance_hide : R.drawable.balance_show);
+            accountsEyeButton.setContentDescription(showBalance ? "Hide Balances" : "Show Balances");
+        }
+        if ("Accounts".equals(page) && accountsBalanceUpdater != null) {
+            accountsBalanceUpdater.accept(showBalance);
+        } else if ("Balance history".equals(page) && balanceHistoryUpdater != null) {
+            balanceHistoryUpdater.accept(showBalance, selectedBalanceAccount);
+        }
+    }
+
     private AccountsScreenBinder.Callbacks accountsCallbacks() {
         return new AccountsScreenBinder.Callbacks() {
-            @Override public void onToggleShowBalance() { showBalance = !showBalance; render(); }
+            @Override public boolean onToggleShowBalance() {
+                toggleShowBalanceInPlace();
+                return showBalance;
+            }
             @Override public void onOpenBalanceHistory() { navigate("Balance history"); }
             @Override public void onConnectSms() { connectSms(); }
-            @Override public void onToggleExpanded(String key) {
-                if (!expandedAccounts.add(key)) expandedAccounts.remove(key);
-                render();
+            @Override public boolean onToggleExpanded(String key) {
+                if (!expandedAccounts.add(key)) {
+                    expandedAccounts.remove(key);
+                    return false;
+                }
+                return true;
             }
             @Override public void onOpenMessage(Ledger.Message message) { showMessage(message); }
             @Override public void onOpenMessageWithAmount(Ledger.Message message, BigDecimal amount) { showMessage(message, amount); }
@@ -3360,20 +3545,30 @@ public final class MainActivity extends GateActivity {
             @Override public void onHideCard(CardAccounts.Id id) {
                 cardPrefs().edit().putBoolean("hidden:" + id, true).apply();
                 cardSettingsVersion++;
-                preparedCache.removeIf(k -> CACHE_ACCOUNTS.equals(k.screen()) || CACHE_DEDUCTIONS.equals(k.screen()));
+                dirtyCardKeys.add(AccountsModel.cardKey(id));
+                preparedCache.removeIf(k -> CACHE_DEDUCTIONS.equals(k.screen()));
                 SpendingWidget.refresh(MainActivity.this);
                 render();
             }
             @Override public void onRestoreHiddenCard(CardAccounts.Id id) {
                 cardPrefs().edit().remove("hidden:" + id).apply();
                 cardSettingsVersion++;
-                preparedCache.removeIf(k -> CACHE_ACCOUNTS.equals(k.screen()) || CACHE_DEDUCTIONS.equals(k.screen()));
+                dirtyCardKeys.add(AccountsModel.cardKey(id));
+                preparedCache.removeIf(k -> CACHE_DEDUCTIONS.equals(k.screen()));
                 SpendingWidget.refresh(MainActivity.this);
                 render();
             }
             @Override public void onSelectBalanceAccount(String label) {
                 selectedBalanceAccount = label;
-                render();
+                if ("Balance history".equals(page) && balanceHistoryUpdater != null) {
+                    balanceHistoryUpdater.accept(showBalance, selectedBalanceAccount);
+                }
+            }
+            @Override public void bindBalanceVisibilityUpdater(java.util.function.Consumer<Boolean> updater) {
+                accountsBalanceUpdater = updater;
+            }
+            @Override public void bindBalanceHistoryUpdater(java.util.function.BiConsumer<Boolean, String> updater) {
+                balanceHistoryUpdater = updater;
             }
         };
     }
@@ -3451,7 +3646,8 @@ public final class MainActivity extends GateActivity {
                 .putInt(keys[1] + id, fields.get(1).getValue()).putString("limit:" + id, value)
                 .putString("budget:" + id, budgetValue).apply();
             cardSettingsVersion++;
-            preparedCache.removeIf(k -> CACHE_ACCOUNTS.equals(k.screen()) || CACHE_DEDUCTIONS.equals(k.screen()));
+            dirtyCardKeys.add(AccountsModel.cardKey(id));
+            preparedCache.removeIf(k -> CACHE_DEDUCTIONS.equals(k.screen()));
             int selPay = payAccountPicker.getSelectedItemPosition();
             String chosenPayAcct = selPay >= 0 && selPay < payKeys.size() ? payKeys.get(selPay) : "";
             if (!chosenPayAcct.equals(currentPayAcct) && (archiveReady || summaryReady) && !demo) {
@@ -3565,8 +3761,8 @@ public final class MainActivity extends GateActivity {
     }
 
     private void paydayPlan() {
-        if (!archiveReady && store != null) {
-            runBackground(() -> new InboxData(store.read()), data -> { setInbox(data); archiveReady = true; paydayPlan(); });
+        if (!archiveReady && !demo && store != null) {
+            withFullArchive(this::paydayPlan);
             return;
         }
         var screen = new FinancePanel(this, "Set Your Pace");
@@ -3604,13 +3800,24 @@ public final class MainActivity extends GateActivity {
 
     private void checkBeforeYouBuy() {
         var today = LocalDate.now(zone);
+        var activeStore = store;
+        boolean full = archiveReady || demo || activeStore == null;
+        var currentMessages = messages;
+        var currentDaily = daily;
+        var currentAdjustments = adjustments;
+        var currentBalances = bankBalances;
+        ZoneId z = zone;
+        long sinceMs = recentWindowStartMs(currentDaily, today, YearMonth.from(today), z);
         run(() -> {
             long nowMs = System.currentTimeMillis();
-            var rules = store != null && !demo ? store.allPayeeRules() : PayeeRule.fromDaily(daily);
-            var spending = SpendingLedger.build(messages, daily, adjustments, rules, null, null, true, zone, nowMs);
-            var snap = PaydayPlan.pace(daily, spending, today, zone, bankBalances, null);
+            var rows = full
+                ? currentMessages
+                : activeStore.readFinancialMessagesInRange(sinceMs, nowMs + 86_400_000L);
+            var rules = activeStore != null && !demo ? activeStore.allPayeeRules() : PayeeRule.fromDaily(currentDaily);
+            var spending = SpendingLedger.build(rows, currentDaily, currentAdjustments, rules, null, null, true, z, nowMs);
+            var snap = PaydayPlan.pace(currentDaily, spending, today, z, currentBalances, null);
             var waiting = WaitListStore.waiting(this);
-            return new PauseSheetPrep(snap, waiting, PriceInTerms.config(daily, snap.hasPayday()?snap.pace():null));
+            return new PauseSheetPrep(snap, waiting, PriceInTerms.config(currentDaily, snap.hasPayday() ? snap.pace() : null));
         }, prep -> PauseBuySheetBinder.open(this, themeTokens(), prep.snap(), prep.waiting(), prep.terms(), new PauseBuySheetBinder.Callbacks() {
             @Override public void onRemindTomorrow(String name, long paise) {
                 worker.execute(() -> {
@@ -4522,7 +4729,7 @@ public final class MainActivity extends GateActivity {
         settingsRow(accountGroup, R.drawable.nav_backup, "Backup & Restore",
             "Export or restore encrypted .swb archives.", () -> { page = "Backup"; render(); });
         settingsRow(accountGroup, R.drawable.nav_spending, "Manage Categories",
-            "Create, rename, reassign, or merge spending categories.", () -> dailyScreen().manageCategories());
+            "Create, rename, reassign, or merge spending categories.", () -> withFullArchive(() -> dailyScreen().manageCategories()));
         settingsRow(accountGroup, R.drawable.nav_inbox, "Source Messages (SMS Inbox)",
             BuildConfig.FINANCE_ONLY ? "Inspect imported bank SMS messages." : "Inspect raw imported SMS messages.",
             () -> navigate("Inbox"));
@@ -4533,10 +4740,10 @@ public final class MainActivity extends GateActivity {
         }
         settingsRow(accountGroup, R.drawable.finance_search, "Search All Expenses",
             "Filter expenses across months, tags, amounts, and payment methods.",
-            () -> dailyScreen().search());
+            () -> withFullArchive(() -> dailyScreen().search()));
         settingsRow(accountGroup, R.drawable.nav_inbox, "Original Expense SMS",
             "Inspect source bank messages grouped by detected expense.",
-            () -> dailyScreen().originalMessages());
+            () -> withFullArchive(() -> dailyScreen().originalMessages()));
         if (BuildConfig.FINANCE_ONLY) {
             settingsRow(accountGroup, R.drawable.nav_inbox, "Clear Imported Bank SMS",
                 "Remove imported bank alerts and alert history.", this::clearBankSms);
@@ -5836,6 +6043,7 @@ public final class MainActivity extends GateActivity {
     private void schedulePostFrameSetup() {
         maintenanceWorker.execute(() -> {
             if (isDestroyed()) return;
+            cardPrefs();
             phoneRegion = ContactNames.region(this);
             registerShortcuts();
         });
@@ -5863,6 +6071,7 @@ public final class MainActivity extends GateActivity {
                     tasks.add(() -> maintenanceWorker.execute(() -> BillNotifier.schedule(getApplicationContext(), snapshot)));
                     tasks.add(this::ensureParsedIndexIfNeeded);
                     tasks.add(this::startPlainMigrationIfNeeded);
+                    if (store != null) tasks.add(this::warmCurrentMonthTabsInBackground);
                 } else if (!withFullArchive && summaryReady && !demo && store != null) {
                     tasks.add(this::warmCurrentMonthTabsInBackground);
                 }
@@ -5889,16 +6098,30 @@ public final class MainActivity extends GateActivity {
         ZoneId z = zone;
         long insightsScope = scopeEpoch(CACHE_INSIGHTS, targetMonth);
         long accountsScope = scopeEpoch(CACHE_ACCOUNTS, null);
+        long balanceHistoryScope = scopeEpoch(CACHE_BALANCE_HISTORY, targetMonth);
         YearMonth activityCacheMonth = full ? null : targetMonth;
         long activityScope = scopeEpoch(CACHE_ACTIVITY, activityCacheMonth);
 
         var insHit = cachedEntry(CACHE_INSIGHTS, targetMonth, InsightsScreenBinder.Prepared.class);
         boolean needInsights = !preparingInsights && (insHit == null || !insHit.isCurrent(revision, insightsScope, preview, z, today));
         var acctHit = cachedEntry(CACHE_ACCOUNTS, null, AccountsModel.AccountsPrepared.class);
-        boolean needAccounts = !preparingAccounts && (acctHit == null || !acctHit.isCurrent(revision, accountsScope, preview, z, today));
+        boolean wantUpgrade = acctHit != null && !acctHit.value().detailsReady()
+            && (full || preview || accountsIndexProbeRevision != revision);
+        boolean needAccounts = !preparingAccounts && (acctHit == null
+            || !acctHit.isCurrent(revision, accountsScope, preview, z, today)
+            || wantUpgrade);
+        var bhHit = cachedEntry(CACHE_BALANCE_HISTORY, targetMonth, AccountsModel.BalanceHistoryPrepared.class);
+        boolean needBalanceHistory = !preparingBalanceHistory && (bhHit == null || !bhHit.isCurrent(revision, balanceHistoryScope, preview, z, today));
         var actHit = cachedEntry(CACHE_ACTIVITY, activityCacheMonth, ActivityScreenBinder.Prepared.class);
         boolean needActivity = !preparingActivity && (actHit == null || !actHit.isCurrent(revision, activityScope, preview, z, today));
-        if (!needInsights && !needAccounts && !needActivity) return;
+        if (!needInsights && !needAccounts && !needBalanceHistory && !needActivity) return;
+
+        boolean canSlice = !dirtyAccountsAll && !dirtyCardsAll && acctHit != null
+            && acctHit.demoMode() == preview && Objects.equals(acctHit.zone(), z)
+            && Objects.equals(acctHit.computedDate(), today) && acctHit.value().detailsReady();
+        final AccountsModel.AccountsPrepared prevAccounts = canSlice ? acctHit.value() : null;
+        final Set<String> dirtyAcctSnapshot = canSlice ? Set.copyOf(dirtyAccountKeys) : null;
+        final Set<String> dirtyCardSnapshot = canSlice ? Set.copyOf(dirtyCardKeys) : null;
 
         var totalsSnapshot = spendingByMonth;
         var cachedLedger = cachedSpendingLedger;
@@ -5915,13 +6138,44 @@ public final class MainActivity extends GateActivity {
         knownMonths.add(targetMonth);
         var activeStore = store;
 
-        tabWorker.execute(() -> {
+        warmWorker.execute(() -> {
             int priorPriority = android.os.Process.myTid() > 0
                 ? android.os.Process.getThreadPriority(android.os.Process.myTid()) : 0;
             try {
                 android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
             } catch (Throwable ignored) {}
             try {
+                if (needAccounts && !isDestroyed() && !preparingAccounts) {
+                    try {
+                        var acctOut = computeAccountsPrepared(
+                            prevAccounts, dirtyAcctSnapshot, dirtyCardSnapshot,
+                            balances, cards, rows, journal, adjusted, prefReader, contacts, activeStore, full, preview, z, today);
+                        if (acctOut != null) {
+                            runOnUiThread(() -> {
+                                accountsIndexProbeRevision = WorkbenchStore.revision();
+                                if (!isDestroyed()) commitPreparedResult(
+                                    CACHE_ACCOUNTS, null, accountsScope, preview, z, acctOut.computedAt(), acctOut,
+                                    "Accounts".equals(page));
+                            });
+                        }
+                    } catch (Exception unavailable) {
+                        SafeLog.failure("MainActivity-warm-accounts", unavailable);
+                    }
+                }
+                if (needBalanceHistory && !isDestroyed() && !preparingBalanceHistory) {
+                    try {
+                        var bhOut = AccountsScreenBinder.prepareBalanceHistory(targetMonth, balances, System.currentTimeMillis());
+                        if (bhOut != null) {
+                            runOnUiThread(() -> {
+                                if (!isDestroyed()) commitPreparedResult(
+                                    CACHE_BALANCE_HISTORY, targetMonth, balanceHistoryScope, preview, z, bhOut.computedAt(), bhOut,
+                                    "Balance history".equals(page));
+                            });
+                        }
+                    } catch (Exception unavailable) {
+                        SafeLog.failure("MainActivity-warm-balance-history", unavailable);
+                    }
+                }
                 if (needInsights && !isDestroyed() && !preparingInsights) {
                     try {
                         var insOut = computeInsightsPrepared(
@@ -5936,21 +6190,6 @@ public final class MainActivity extends GateActivity {
                         }
                     } catch (Exception unavailable) {
                         SafeLog.failure("MainActivity-warm-insights", unavailable);
-                    }
-                }
-                if (needAccounts && !isDestroyed() && !preparingAccounts) {
-                    try {
-                        var acctOut = computeAccountsPrepared(
-                            balances, cards, rows, journal, adjusted, prefReader, contacts, activeStore, full, preview, z, today);
-                        if (acctOut != null) {
-                            runOnUiThread(() -> {
-                                if (!isDestroyed()) commitPreparedResult(
-                                    CACHE_ACCOUNTS, null, accountsScope, preview, z, acctOut.computedAt(), acctOut,
-                                    "Accounts".equals(page));
-                            });
-                        }
-                    } catch (Exception unavailable) {
-                        SafeLog.failure("MainActivity-warm-accounts", unavailable);
                     }
                 }
                 if (needActivity && !isDestroyed() && !preparingActivity) {
@@ -6267,6 +6506,19 @@ public final class MainActivity extends GateActivity {
     }
 
 
+    private void withFullArchive(Runnable action) {
+        if (archiveReady || demo || store == null) {
+            action.run();
+            return;
+        }
+        var activeStore = store;
+        runBackground(() -> new InboxData(activeStore.read()), data -> {
+            setInbox(data);
+            archiveReady = true;
+            action.run();
+        });
+    }
+
     DailyScreen dailyScreen() { return new DailyScreen(this, zone, month, messages, adjustments, daily); }
 
     void saveDaily(java.util.function.UnaryOperator<DailyLedger> update, Runnable done) {
@@ -6336,7 +6588,7 @@ public final class MainActivity extends GateActivity {
                 if (onlyLimits && prevToday != null) {
                     var updatedToday = new TodayScreenBinder.Prepared(prevToday.messages(), daily, prevToday.adjustments(),
                         prevToday.spending(), prevToday.pace(), prevToday.needs(),
-                        prevToday.nextBill(), prevToday.nextBillReady(),
+                        prevToday.nextBill(), prevToday.nextCardBill(), prevToday.nextBillReady(),
                         prevToday.hasHistoryBeforeToday(), prevToday.skippedPaise(), prevToday.computedAt());
                     putPrepared(CACHE_TODAY, null, revNow, scopeEpoch(CACHE_TODAY, null),
                         demo, zone, curDay, updatedToday.computedAt(), updatedToday);
@@ -6416,6 +6668,7 @@ public final class MainActivity extends GateActivity {
         summaryMessageCount = s.messageCount();
         summaryAutoCount = s.autoCategorizedCount();
         summaryReady = true;
+        balancesAndCardsReady = true;
         appliedInboxRevision = s.inboxRevision();
         if (s.messageCount() == 0) archiveReady = true;
         // Keep the first-frame snapshot current even when no full inbox is opened.
@@ -6473,6 +6726,7 @@ public final class MainActivity extends GateActivity {
         cachedSpendingLedger = data.spending;
         summaryMessageCount = data.items.size();
         summaryReady = true;
+        balancesAndCardsReady = true;
         saveHomeSummaryAsync(data);
     }
 
@@ -6816,6 +7070,8 @@ public final class MainActivity extends GateActivity {
     @Override protected void onDestroy() {
         worker.shutdown();
         tabWorker.shutdown();
+        homeCardWorker.shutdown();
+        warmWorker.shutdown();
         maintenanceWorker.shutdown();
         smsExecutor.shutdownNow();
         super.onDestroy();
