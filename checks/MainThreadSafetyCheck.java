@@ -313,6 +313,26 @@ public final class MainThreadSafetyCheck {
         );
         assert sliced.contentSignature() == a1.contentSignature() : "Slice rebuild with empty dirty sets must preserve signature and values";
 
+        var parsedByLabel = new java.util.HashMap<String, List<Ledger.Message>>();
+        for (var m : java.util.List.copyOf(msgs).stream()
+                .sorted(java.util.Comparator.comparingLong((Ledger.Message m) -> m.date).reversed())
+                .toList()) {
+            var row = ParsedSmsIndex.parse(m, daily, FinanceAdjustments.EMPTY, ist, ParsedSmsIndex.PARSER_VERSION, 1);
+            if (row.financial() && row.accountLabel() != null && row.kind() > 0 && row.kind() < 5) {
+                var bucket = parsedByLabel.computeIfAbsent(row.accountLabel(), k -> new java.util.ArrayList<>(10));
+                if (bucket.size() < 10) bucket.add(m);
+            }
+        }
+        var sortedMsgs = msgs.stream()
+            .sorted(java.util.Comparator.comparingLong((Ledger.Message m) -> m.date).reversed())
+            .toList();
+        var fromScan = AccountsModel.prepareAccounts(balances, cards, sortedMsgs, daily, FinanceAdjustments.EMPTY, prefs, a -> null, true, ist, today, now1);
+        var fromIndexed = AccountsModel.prepareAccounts(balances, cards, parsedByLabel, java.util.Collections.emptyList(), daily, FinanceAdjustments.EMPTY, prefs, a -> null, true, ist, today, now1);
+        assert fromIndexed.contentSignature() == fromScan.contentSignature()
+            : "Indexed account_label lookup must produce identical AccountsPrepared output to full scan";
+        assert fromIndexed.bankCards().get(0).recentTransactions().equals(fromScan.bankCards().get(0).recentTransactions())
+            : "Indexed recentTransactions must match full scan";
+
         var todayCardHint = CardBillingSummary.nextUpcomingDue(cards, today, ist);
         assert todayCardHint == null : "Unconfigured card without parsed due date matches inline CardBillingSummary.from behavior";
 

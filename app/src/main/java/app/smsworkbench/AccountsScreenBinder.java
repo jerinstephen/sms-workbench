@@ -48,8 +48,29 @@ final class AccountsScreenBinder {
             java.time.LocalDate today,
             long nowMs
     ) {
+        return prepareAccounts(
+            bankBalances, cardAccounts, null, financialMessages, daily, adjustments, prefs,
+            contacts, demo, detailsReady, zone, today, nowMs
+        );
+    }
+
+    static AccountsModel.AccountsPrepared prepareAccounts(
+            List<BankBalances.History> bankBalances,
+            List<CardAccounts.Account> cardAccounts,
+            java.util.Map<String, List<Ledger.Message>> indexedAccountMessages,
+            List<Ledger.Message> financialMessages,
+            DailyLedger daily,
+            FinanceAdjustments adjustments,
+            AccountsModel.CardPrefReader prefs,
+            ContactNames contacts,
+            boolean demo,
+            boolean detailsReady,
+            ZoneId zone,
+            java.time.LocalDate today,
+            long nowMs
+    ) {
         return AccountsModel.prepareAccounts(
-            bankBalances, cardAccounts, financialMessages, daily, adjustments, prefs,
+            bankBalances, cardAccounts, indexedAccountMessages, financialMessages, daily, adjustments, prefs,
             address -> (!demo && contacts != null) ? contacts.find(address) : null,
             detailsReady, zone, today, nowMs
         );

@@ -217,8 +217,28 @@ final class AccountsModel {
             LocalDate today,
             long nowMs
     ) {
+        return prepareAccounts(
+            bankBalances, cardAccounts, null, financialMessages,
+            daily, adjustments, prefs, contactLookup, detailsReady, zone, today, nowMs
+        );
+    }
+
+    static AccountsPrepared prepareAccounts(
+            List<BankBalances.History> bankBalances,
+            List<CardAccounts.Account> cardAccounts,
+            Map<String, List<Ledger.Message>> indexedAccountMessages,
+            List<Ledger.Message> financialMessages,
+            DailyLedger daily,
+            FinanceAdjustments adjustments,
+            CardPrefReader prefs,
+            Function<String, String> contactLookup,
+            boolean detailsReady,
+            ZoneId zone,
+            LocalDate today,
+            long nowMs
+    ) {
         return rebuildSlices(
-            null, bankBalances, cardAccounts, financialMessages,
+            null, bankBalances, cardAccounts, indexedAccountMessages, financialMessages,
             null, null, daily, adjustments, prefs, contactLookup, detailsReady, zone, today, nowMs
         );
     }
@@ -227,6 +247,29 @@ final class AccountsModel {
             AccountsPrepared previous,
             List<BankBalances.History> bankBalances,
             List<CardAccounts.Account> cardAccounts,
+            List<Ledger.Message> financialMessages,
+            java.util.Set<String> dirtyAccountKeys,
+            java.util.Set<String> dirtyCardKeys,
+            DailyLedger daily,
+            FinanceAdjustments adjustments,
+            CardPrefReader prefs,
+            Function<String, String> contactLookup,
+            boolean detailsReady,
+            ZoneId zone,
+            LocalDate today,
+            long nowMs
+    ) {
+        return rebuildSlices(
+            previous, bankBalances, cardAccounts, null, financialMessages,
+            dirtyAccountKeys, dirtyCardKeys, daily, adjustments, prefs, contactLookup, detailsReady, zone, today, nowMs
+        );
+    }
+
+    static AccountsPrepared rebuildSlices(
+            AccountsPrepared previous,
+            List<BankBalances.History> bankBalances,
+            List<CardAccounts.Account> cardAccounts,
+            Map<String, List<Ledger.Message>> indexedAccountMessages,
             List<Ledger.Message> financialMessages,
             java.util.Set<String> dirtyAccountKeys,
             java.util.Set<String> dirtyCardKeys,
@@ -259,21 +302,36 @@ final class AccountsModel {
             String key = bankKey(h);
             boolean needRebuild = !selective || (dirtyAccountKeys != null && dirtyAccountKeys.contains(key))
                 || !prevBanksByKey.containsKey(key);
-            if (needRebuild && detailsReady && !safeMessages.isEmpty()) {
+            if (needRebuild && detailsReady && (indexedAccountMessages != null || !safeMessages.isEmpty())) {
                 var latest = h.latest();
                 wantedLabels.put(latest.bank() + " · •••• " + latest.account(), accountLabel(h));
             }
         }
         Map<String, List<MatchedTx>> txByAccountLabel = new HashMap<>();
-        if (!wantedLabels.isEmpty() && !safeMessages.isEmpty()) {
-            for (var message : safeMessages) {
-                var tx = message.transaction();
-                if (tx == null || tx.kind == FinanceSms.Kind.BILL) continue;
-                String lbl = BankBalances.accountLabel(message, safeDaily);
-                if (lbl == null || !wantedLabels.containsKey(lbl)) continue;
-                var bucket = txByAccountLabel.computeIfAbsent(lbl, k -> new ArrayList<>(10));
-                if (bucket.size() >= 10) continue;
-                bucket.add(formatMatchedTx(message, safeAdj, contactLookup));
+        if (!wantedLabels.isEmpty()) {
+            if (indexedAccountMessages != null) {
+                for (String lbl : wantedLabels.keySet()) {
+                    var pre = indexedAccountMessages.get(lbl);
+                    if (pre == null || pre.isEmpty()) continue;
+                    var bucket = new ArrayList<MatchedTx>(Math.min(10, pre.size()));
+                    for (var message : pre) {
+                        var tx = message.transaction();
+                        if (tx == null || tx.kind == FinanceSms.Kind.BILL) continue;
+                        bucket.add(formatMatchedTx(message, safeAdj, contactLookup));
+                        if (bucket.size() >= 10) break;
+                    }
+                    if (!bucket.isEmpty()) txByAccountLabel.put(lbl, bucket);
+                }
+            } else if (!safeMessages.isEmpty()) {
+                for (var message : safeMessages) {
+                    var tx = message.transaction();
+                    if (tx == null || tx.kind == FinanceSms.Kind.BILL) continue;
+                    String lbl = BankBalances.accountLabel(message, safeDaily);
+                    if (lbl == null || !wantedLabels.containsKey(lbl)) continue;
+                    var bucket = txByAccountLabel.computeIfAbsent(lbl, k -> new ArrayList<>(10));
+                    if (bucket.size() >= 10) continue;
+                    bucket.add(formatMatchedTx(message, safeAdj, contactLookup));
+                }
             }
         }
 

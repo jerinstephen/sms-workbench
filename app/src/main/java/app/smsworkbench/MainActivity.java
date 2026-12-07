@@ -1652,9 +1652,17 @@ public final class MainActivity extends GateActivity {
             LocalDate today
     ) throws Exception {
         boolean detailsReady = full || preview;
-        List<Ledger.Message> accountRows = detailsReady ? rows : Collections.emptyList();
+        Map<String, List<Ledger.Message>> indexedAccountMessages = null;
+        List<Ledger.Message> accountRows = Collections.emptyList();
+        if (detailsReady) {
+            if (!preview && activeStore != null && activeStore.hasFreshTransactionIndex(journal, adjusted)) {
+                indexedAccountMessages = activeStore.readRecentAccountMessages(balances, 10);
+            } else {
+                accountRows = rows;
+            }
+        }
         return AccountsScreenBinder.prepareAccounts(
-            balances, cards, accountRows, journal, adjusted, prefReader, contacts, preview, detailsReady, z, today, System.currentTimeMillis());
+            balances, cards, indexedAccountMessages, accountRows, journal, adjusted, prefReader, contacts, preview, detailsReady, z, today, System.currentTimeMillis());
     }
 
     private void prepareAccountsInBackground() {

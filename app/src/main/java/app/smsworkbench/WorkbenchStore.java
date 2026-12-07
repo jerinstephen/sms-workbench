@@ -241,6 +241,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         e.note = r.note();
         e.tripTag = r.tripTag();
         e.source = r.type() == ManualCash.TYPE ? ManualCash.SOURCE_MANUAL : "SMS";
+        e.accountLabel = r.accountLabel();
         return e;
     }
 
@@ -700,7 +701,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
                 out.add(new ParsedSmsIndex.Row(e.fingerprint, e.timestamp, 1, e.isFinancial, e.parserVersion, e.rulesVersion,
                     kind, e.amount, e.method, e.bank, e.accountSuffix, e.creditCard, e.category, e.merchant, e.balancePaise, e.balanceDailyReport,
                     e.categorySource, e.confidence, e.merchantDisplay,
-                    e.flowType, e.flowTypeSource, e.pairedTransactionId, e.effectiveSpendPaise, e.heldUntil, e.note, e.tripTag));
+                    e.flowType, e.flowTypeSource, e.pairedTransactionId, e.effectiveSpendPaise, e.heldUntil, e.note, e.tripTag, e.accountLabel));
                 if (e.merchantDisplay != null) displayByFp.put(e.fingerprint, e.merchantDisplay);
             }
             if (!displayByFp.isEmpty()) {
@@ -882,6 +883,37 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         var fps = new ArrayList<String>(rows.size());
         for (var r : rows) fps.add(r.fingerprint);
         return decodeMessagesForFingerprints(fps);
+    }
+
+    Map<String, List<Ledger.Message>> readRecentAccountMessages(List<BankBalances.History> balances, int limitPerAccount) throws Exception {
+        if (balances == null || balances.isEmpty() || limitPerAccount <= 0 || !db.parts().exists("sms-index")) {
+            return Collections.emptyMap();
+        }
+        var fpsByLabel = new LinkedHashMap<String, List<String>>(balances.size());
+        var uniqueFps = new LinkedHashSet<String>();
+        for (var history : balances) {
+            var latest = history.latest();
+            String label = latest.bank() + " · •••• " + latest.account();
+            if (fpsByLabel.containsKey(label)) continue;
+            var fps = db.parts().recentAccountFingerprints(label, limitPerAccount);
+            fpsByLabel.put(label, fps);
+            uniqueFps.addAll(fps);
+        }
+        if (uniqueFps.isEmpty()) return Collections.emptyMap();
+        var decoded = decodeMessagesForFingerprints(new ArrayList<>(uniqueFps));
+        var byFp = new HashMap<String, Ledger.Message>(decoded.size() * 2 + 1);
+        for (var msg : decoded) byFp.put(msg.fingerprint(), msg);
+        var out = new HashMap<String, List<Ledger.Message>>(fpsByLabel.size() * 2 + 1);
+        fpsByLabel.forEach((label, fps) -> {
+            if (fps.isEmpty()) return;
+            var list = new ArrayList<Ledger.Message>(fps.size());
+            for (String fp : fps) {
+                var msg = byFp.get(fp);
+                if (msg != null) list.add(msg);
+            }
+            if (!list.isEmpty()) out.put(label, Collections.unmodifiableList(list));
+        });
+        return out;
     }
 
     private List<Ledger.Message> decodeMessagesForFingerprints(List<String> fps) throws Exception {

@@ -154,6 +154,11 @@ class MainThreadSafetyCheck(unittest.TestCase):
         self.assertIn("hasFreshTransactionIndex(", store)
         self.assertIn("readFinancialMessagesInRange(", store)
         self.assertIn("readBalanceCardSource()", store)
+        self.assertIn("readRecentAccountMessages(", store)
+
+        room_db = read("app/src/main/java/app/smsworkbench/WorkbenchDatabase.java")
+        self.assertIn("MIGRATION_11_12", room_db)
+        self.assertIn("recentAccountFingerprints(", room_db)
 
         summary_ctrl = read("app/src/main/java/app/smsworkbench/HomeSummaryController.java")
         self.assertIn("refreshBalancesAndCards(", summary_ctrl)
