@@ -42,6 +42,7 @@ final class AccountsModel {
     record BankPointRow(String dayText, String amountText) {}
 
     record BankCard(
+        String accountKey,
         String title,
         boolean estimatedMovements,
         String estimateAmountText,
@@ -54,7 +55,25 @@ final class AccountsModel {
         List<BankBalances.Point> chartPoints,
         List<BankPointRow> pointRows,
         List<MatchedTx> recentTransactions
-    ) {}
+    ) {
+        BankCard(
+                String title,
+                boolean estimatedMovements,
+                String estimateAmountText,
+                String timestampText,
+                boolean hasDelta,
+                String deltaText,
+                boolean deltaNegative,
+                LocalDate chartFrom,
+                LocalDate chartUntil,
+                List<BankBalances.Point> chartPoints,
+                List<BankPointRow> pointRows,
+                List<MatchedTx> recentTransactions
+        ) {
+            this(title, title, estimatedMovements, estimateAmountText, timestampText, hasDelta, deltaText,
+                deltaNegative, chartFrom, chartUntil, chartPoints, pointRows, recentTransactions);
+        }
+    }
 
     record CardEntry(Ledger.Message message, String title, String whenText, String amountText) {}
 
@@ -176,10 +195,41 @@ final class AccountsModel {
         );
     }
 
+    static String bankKey(BankBalances.History history) {
+        var latest = history.latest();
+        return latest.bank() + "|" + latest.account();
+    }
+
+    static String cardKey(CardAccounts.Id id) {
+        return id.issuer() + "|" + id.lastFour();
+    }
+
     static AccountsPrepared prepareAccounts(
             List<BankBalances.History> bankBalances,
             List<CardAccounts.Account> cardAccounts,
             List<Ledger.Message> financialMessages,
+            DailyLedger daily,
+            FinanceAdjustments adjustments,
+            CardPrefReader prefs,
+            Function<String, String> contactLookup,
+            boolean detailsReady,
+            ZoneId zone,
+            LocalDate today,
+            long nowMs
+    ) {
+        return rebuildSlices(
+            null, bankBalances, cardAccounts, financialMessages,
+            null, null, daily, adjustments, prefs, contactLookup, detailsReady, zone, today, nowMs
+        );
+    }
+
+    static AccountsPrepared rebuildSlices(
+            AccountsPrepared previous,
+            List<BankBalances.History> bankBalances,
+            List<CardAccounts.Account> cardAccounts,
+            List<Ledger.Message> financialMessages,
+            java.util.Set<String> dirtyAccountKeys,
+            java.util.Set<String> dirtyCardKeys,
             DailyLedger daily,
             FinanceAdjustments adjustments,
             CardPrefReader prefs,
@@ -195,14 +245,26 @@ final class AccountsModel {
         DailyLedger safeDaily = daily == null ? DailyLedger.EMPTY : daily;
         FinanceAdjustments safeAdj = adjustments == null ? FinanceAdjustments.EMPTY : adjustments;
 
-        // Pre-index top 10 recent matched transactions per account label in a single pass.
-        Map<String, List<MatchedTx>> txByAccountLabel = new HashMap<>();
+        boolean selective = previous != null && previous.detailsReady() == detailsReady
+            && (dirtyAccountKeys != null || dirtyCardKeys != null);
+        Map<String, BankCard> prevBanksByKey = new HashMap<>();
+        Map<String, CardItem> prevCardsByKey = new HashMap<>();
+        if (selective) {
+            for (var b : previous.bankCards()) prevBanksByKey.put(b.accountKey(), b);
+            for (var c : previous.visibleCards()) prevCardsByKey.put(cardKey(c.id()), c);
+        }
+
         var wantedLabels = new HashMap<String, String>(safeBalances.size());
         for (var h : safeBalances) {
-            var latest = h.latest();
-            String matchKey = latest.bank() + " · •••• " + latest.account();
-            wantedLabels.put(matchKey, accountLabel(h));
+            String key = bankKey(h);
+            boolean needRebuild = !selective || (dirtyAccountKeys != null && dirtyAccountKeys.contains(key))
+                || !prevBanksByKey.containsKey(key);
+            if (needRebuild && detailsReady && !safeMessages.isEmpty()) {
+                var latest = h.latest();
+                wantedLabels.put(latest.bank() + " · •••• " + latest.account(), accountLabel(h));
+            }
         }
+        Map<String, List<MatchedTx>> txByAccountLabel = new HashMap<>();
         if (!wantedLabels.isEmpty() && !safeMessages.isEmpty()) {
             for (var message : safeMessages) {
                 var tx = message.transaction();
@@ -211,51 +273,23 @@ final class AccountsModel {
                 if (lbl == null || !wantedLabels.containsKey(lbl)) continue;
                 var bucket = txByAccountLabel.computeIfAbsent(lbl, k -> new ArrayList<>(10));
                 if (bucket.size() >= 10) continue;
-                String merchant = CategoryReview.merchant(message);
-                String rowTitle = merchant.isEmpty() ? senderName(message.sender, contactLookup) : merchant;
-                String sub = tx.kind.label + " · " + paymentMethod(message, safeAdj);
-                bucket.add(new MatchedTx(message, rowTitle, sub, MoneyFormat.compact(tx.amount)));
+                bucket.add(formatMatchedTx(message, safeAdj, contactLookup));
             }
         }
 
         List<BankCard> bankCards = new ArrayList<>(safeBalances.size());
         for (var history : safeBalances) {
-            var balance = history.latest();
-            String title = accountLabel(history);
-            boolean estMovements = history.estimate().movements() > 0;
-            String estimateAmt = MoneyFormat.compact(history.estimate().amount());
-            String tsText = currentBalanceTimestamp(history, zone);
-
-            var points = history.points();
-            boolean hasDelta = points.size() > 1;
-            String deltaText = "";
-            boolean deltaNeg = false;
-            if (hasDelta) {
-                var change = balance.amount().subtract(points.get(points.size() - 2).snapshot().amount());
-                deltaNeg = change.signum() < 0;
-                deltaText = "Since Previous Report · " + (deltaNeg ? "−" : "+") + MoneyFormat.compact(change.abs());
+            String key = bankKey(history);
+            BankCard cached = selective && (dirtyAccountKeys == null || !dirtyAccountKeys.contains(key))
+                ? prevBanksByKey.get(key) : null;
+            if (cached != null) {
+                bankCards.add(cached);
+                continue;
             }
-
-            LocalDate chartUntil = points.get(points.size() - 1).day();
-            LocalDate chartFrom = chartUntil.minusDays(29);
-            var chartPoints = new ArrayList<BankBalances.Point>();
-            var pointRows = new ArrayList<BankPointRow>();
-            for (var point : points) {
-                if (!point.day().isBefore(chartFrom)) {
-                    chartPoints.add(point);
-                    pointRows.add(new BankPointRow(point.day().format(MESSAGE_DATE), MoneyFormat.compact(point.snapshot().amount())));
-                }
-            }
-
-            String matchKey = balance.bank() + " · •••• " + balance.account();
+            var latest = history.latest();
+            String matchKey = latest.bank() + " · •••• " + latest.account();
             var matched = txByAccountLabel.getOrDefault(matchKey, Collections.emptyList());
-            bankCards.add(new BankCard(
-                title, estMovements, estimateAmt, tsText, hasDelta, deltaText, deltaNeg,
-                chartFrom, chartUntil,
-                Collections.unmodifiableList(chartPoints),
-                Collections.unmodifiableList(pointRows),
-                Collections.unmodifiableList(matched)
-            ));
+            bankCards.add(prepareBankCard(history, matched, zone));
         }
 
         List<CardItem> visibleCards = new ArrayList<>();
@@ -266,92 +300,14 @@ final class AccountsModel {
                 hiddenCards.add(new HiddenCard(id, id.issuer() + " •••• " + id.lastFour()));
                 continue;
             }
-            String title = id.issuer() + " · •••• " + id.lastFour();
-            String typeSub = cardAccount.credit() ? "Credit card" : "Payment card";
-            boolean configured = prefs.configured(id);
-            int closeDay = prefs.closeDay(id);
-            int dueDay = prefs.dueDay(id);
-            String limitStr = prefs.limit(id);
-            var billing = CardBillingSummary.from(cardAccount, today, zone, configured, closeDay, dueDay, limitStr);
-            var cycle = billing.cycle();
-            String period = cycle == null ? YearMonth.from(today).format(MONTH_TITLE)
-                : cycle.start().format(MESSAGE_DATE) + " – " + cycle.end().format(MESSAGE_DATE);
-            String detectedPeriodText = "Detected spending · " + period;
-            BigDecimal spendAmt = billing.spending();
-            String detectedSpendText = (spendAmt.signum() > 0 ? "−" : "") + MoneyFormat.compact(spendAmt);
-
-            boolean hasAllowance = billing.ccSafeToSpend() != null;
-            String allowanceVal = hasAllowance ? MoneyFormat.compact(billing.ccSafeToSpend()) + " / day" : "";
-            String allowanceDetail = hasAllowance
-                ? billing.daysLeftInCycle() + " days left in cycle · Max limit " + MoneyFormat.compact(billing.limit()) : "";
-
-            boolean noReported = cardAccount.available() == null && cardAccount.outstanding() == null && cardAccount.statement() == null;
-
-            String statementLabel = "";
-            String paidSinceText = "";
-            String estRemainingText = "";
-            String billDueText = "";
-            if (cardAccount.statement() != null) {
-                var bill = cardAccount.statement();
-                statementLabel = CardAccounts.isBillOffer(bill.source().body)
-                    ? "EMI Offer · Quoted Bill Amount" : "Card Statement · Billed Amount";
-                BigDecimal paidSince = billing.paid() != null ? billing.paid()
-                    : CardAccounts.paymentsSince(cardAccount, Instant.ofEpochMilli(bill.source().date).atZone(zone).toLocalDate(), today, zone);
-                BigDecimal estRemaining = billing.paid() != null ? billing.remaining()
-                    : bill.amount().subtract(paidSince).max(BigDecimal.ZERO);
-                paidSinceText = MoneyFormat.compact(paidSince);
-                estRemainingText = MoneyFormat.compact(estRemaining);
-                if (configured) billDueText = "Bill Due · Scheduled " + billing.paymentDue();
+            String cKey = cardKey(id);
+            CardItem cached = selective && (dirtyCardKeys == null || !dirtyCardKeys.contains(cKey))
+                ? prevCardsByKey.get(cKey) : null;
+            if (cached != null) {
+                visibleCards.add(cached);
+                continue;
             }
-
-            boolean hasEstCredit = false;
-            String estCreditDetail = "";
-            String estCreditAmount = "";
-            boolean estFromSnap = false;
-            if (!limitStr.isEmpty() && cardAccount.statement() != null) {
-                var estimate = CardAccounts.estimate(cardAccount, new BigDecimal(limitStr), closeDay, zone, today);
-                hasEstCredit = true;
-                estCreditDetail = "Calculated " + LocalDateTime.ofInstant(Instant.ofEpochMilli(nowMs), zone).format(TRANSACTION_TIME)
-                    + " · assumed close " + estimate.closing();
-                estCreditAmount = MoneyFormat.compact(estimate.available());
-                estFromSnap = estimate.fromSnapshot();
-            }
-
-            var paymentsAll = cardAccount.payments();
-            List<CardEntry> repPreview = new ArrayList<>();
-            int previewCount = Math.min(10, paymentsAll.size());
-            for (int i = 0; i < previewCount; i++) {
-                var p = paymentsAll.get(i);
-                repPreview.add(new CardEntry(p.message(), "Payment received", transactionWhen(p.message(), zone), "+" + MoneyFormat.compact(p.amount())));
-            }
-
-            List<CardEntry> allPay = new ArrayList<>(paymentsAll.size());
-            for (var p : paymentsAll) {
-                allPay.add(new CardEntry(p.message(), "Payment Received", transactionWhen(p.message(), zone), "+" + MoneyFormat.compact(p.amount())));
-            }
-
-            List<CardEntry> charges = new ArrayList<>(cardAccount.recent().size());
-            for (var ch : cardAccount.recent()) {
-                charges.add(new CardEntry(ch.message(), DailyLedger.vendor(ch.message()), transactionWhen(ch.message(), zone), "−" + MoneyFormat.compact(ch.amount())));
-            }
-
-            BigDecimal opening = cardAccount.statement() == null ? BigDecimal.ZERO : cardAccount.statement().amount();
-            BigDecimal closing = opening.subtract(billing.paid()).add(billing.spending());
-            String closingText = closing.signum() > 0 ? "−" + MoneyFormat.compact(closing)
-                : closing.signum() < 0 ? "+" + MoneyFormat.compact(closing.abs()) : MoneyFormat.compact(BigDecimal.ZERO);
-
-            visibleCards.add(new CardItem(
-                id, title, typeSub, detectedPeriodText, detectedSpendText,
-                hasAllowance, allowanceVal, allowanceDetail, noReported,
-                cardAccount.outstanding(), cardAccount.statement(), statementLabel,
-                paidSinceText, estRemainingText, configured && cardAccount.statement() != null, billDueText,
-                hasEstCredit, estCreditDetail, estCreditAmount, estFromSnap, cardAccount.available(),
-                "−" + MoneyFormat.compact(opening), opening.signum() > 0,
-                Collections.unmodifiableList(repPreview),
-                Collections.unmodifiableList(allPay),
-                Collections.unmodifiableList(charges),
-                closingText, closing.signum() > 0
-            ));
+            visibleCards.add(prepareCardItem(cardAccount, prefs, zone, today, nowMs));
         }
 
         boolean empty = safeBalances.isEmpty() && safeCards.isEmpty();
@@ -362,6 +318,149 @@ final class AccountsModel {
             empty,
             detailsReady,
             nowMs
+        );
+    }
+
+    static MatchedTx formatMatchedTx(Ledger.Message message, FinanceAdjustments adj, Function<String, String> contactLookup) {
+        var tx = message.transaction();
+        String merchant = CategoryReview.merchant(message);
+        String rowTitle = merchant.isEmpty() ? senderName(message.sender, contactLookup) : merchant;
+        String sub = (tx == null ? "" : tx.kind.label) + " · " + paymentMethod(message, adj);
+        return new MatchedTx(message, rowTitle, sub, tx == null ? "" : MoneyFormat.compact(tx.amount));
+    }
+
+    static BankCard prepareBankCard(BankBalances.History history, List<MatchedTx> matched, ZoneId zone) {
+        var balance = history.latest();
+        String key = bankKey(history);
+        String title = accountLabel(history);
+        boolean estMovements = history.estimate().movements() > 0;
+        String estimateAmt = MoneyFormat.compact(history.estimate().amount());
+        String tsText = currentBalanceTimestamp(history, zone);
+
+        var points = history.points();
+        boolean hasDelta = points.size() > 1;
+        String deltaText = "";
+        boolean deltaNeg = false;
+        if (hasDelta) {
+            var change = balance.amount().subtract(points.get(points.size() - 2).snapshot().amount());
+            deltaNeg = change.signum() < 0;
+            deltaText = "Since Previous Report · " + (deltaNeg ? "−" : "+") + MoneyFormat.compact(change.abs());
+        }
+
+        LocalDate chartUntil = points.get(points.size() - 1).day();
+        LocalDate chartFrom = chartUntil.minusDays(29);
+        var chartPoints = new ArrayList<BankBalances.Point>();
+        var pointRows = new ArrayList<BankPointRow>();
+        for (var point : points) {
+            if (!point.day().isBefore(chartFrom)) {
+                chartPoints.add(point);
+                pointRows.add(new BankPointRow(point.day().format(MESSAGE_DATE), MoneyFormat.compact(point.snapshot().amount())));
+            }
+        }
+
+        List<MatchedTx> safeMatched = matched == null ? Collections.emptyList() : Collections.unmodifiableList(new ArrayList<>(matched));
+        return new BankCard(
+            key, title, estMovements, estimateAmt, tsText, hasDelta, deltaText, deltaNeg,
+            chartFrom, chartUntil,
+            Collections.unmodifiableList(chartPoints),
+            Collections.unmodifiableList(pointRows),
+            safeMatched
+        );
+    }
+
+    static CardItem prepareCardItem(
+            CardAccounts.Account cardAccount,
+            CardPrefReader prefs,
+            ZoneId zone,
+            LocalDate today,
+            long nowMs
+    ) {
+        var id = cardAccount.id();
+        String title = id.issuer() + " · •••• " + id.lastFour();
+        String typeSub = cardAccount.credit() ? "Credit card" : "Payment card";
+        boolean configured = prefs.configured(id);
+        int closeDay = prefs.closeDay(id);
+        int dueDay = prefs.dueDay(id);
+        String limitStr = prefs.limit(id);
+        var billing = CardBillingSummary.from(cardAccount, today, zone, configured, closeDay, dueDay, limitStr);
+        var cycle = billing.cycle();
+        String period = cycle == null ? YearMonth.from(today).format(MONTH_TITLE)
+            : cycle.start().format(MESSAGE_DATE) + " – " + cycle.end().format(MESSAGE_DATE);
+        String detectedPeriodText = "Detected spending · " + period;
+        BigDecimal spendAmt = billing.spending();
+        String detectedSpendText = (spendAmt.signum() > 0 ? "−" : "") + MoneyFormat.compact(spendAmt);
+
+        boolean hasAllowance = billing.ccSafeToSpend() != null;
+        String allowanceVal = hasAllowance ? MoneyFormat.compact(billing.ccSafeToSpend()) + " / day" : "";
+        String allowanceDetail = hasAllowance
+            ? billing.daysLeftInCycle() + " days left in cycle · Max limit " + MoneyFormat.compact(billing.limit()) : "";
+
+        boolean noReported = cardAccount.available() == null && cardAccount.outstanding() == null && cardAccount.statement() == null;
+
+        String statementLabel = "";
+        String paidSinceText = "";
+        String estRemainingText = "";
+        String billDueText = "";
+        if (cardAccount.statement() != null) {
+            var bill = cardAccount.statement();
+            statementLabel = CardAccounts.isBillOffer(bill.source().body)
+                ? "EMI Offer · Quoted Bill Amount" : "Card Statement · Billed Amount";
+            BigDecimal paidSince = billing.paid() != null ? billing.paid()
+                : CardAccounts.paymentsSince(cardAccount, Instant.ofEpochMilli(bill.source().date).atZone(zone).toLocalDate(), today, zone);
+            BigDecimal estRemaining = billing.paid() != null ? billing.remaining()
+                : bill.amount().subtract(paidSince).max(BigDecimal.ZERO);
+            paidSinceText = MoneyFormat.compact(paidSince);
+            estRemainingText = MoneyFormat.compact(estRemaining);
+            if (configured) billDueText = "Bill Due · Scheduled " + billing.paymentDue();
+        }
+
+        boolean hasEstCredit = false;
+        String estCreditDetail = "";
+        String estCreditAmount = "";
+        boolean estFromSnap = false;
+        if (!limitStr.isEmpty() && cardAccount.statement() != null) {
+            var estimate = CardAccounts.estimate(cardAccount, new BigDecimal(limitStr), closeDay, zone, today);
+            hasEstCredit = true;
+            estCreditDetail = "Calculated " + LocalDateTime.ofInstant(Instant.ofEpochMilli(nowMs), zone).format(TRANSACTION_TIME)
+                + " · assumed close " + estimate.closing();
+            estCreditAmount = MoneyFormat.compact(estimate.available());
+            estFromSnap = estimate.fromSnapshot();
+        }
+
+        var paymentsAll = cardAccount.payments();
+        List<CardEntry> repPreview = new ArrayList<>();
+        int previewCount = Math.min(10, paymentsAll.size());
+        for (int i = 0; i < previewCount; i++) {
+            var p = paymentsAll.get(i);
+            repPreview.add(new CardEntry(p.message(), "Payment received", transactionWhen(p.message(), zone), "+" + MoneyFormat.compact(p.amount())));
+        }
+
+        List<CardEntry> allPay = new ArrayList<>(paymentsAll.size());
+        for (var p : paymentsAll) {
+            allPay.add(new CardEntry(p.message(), "Payment Received", transactionWhen(p.message(), zone), "+" + MoneyFormat.compact(p.amount())));
+        }
+
+        List<CardEntry> charges = new ArrayList<>(cardAccount.recent().size());
+        for (var ch : cardAccount.recent()) {
+            charges.add(new CardEntry(ch.message(), DailyLedger.vendor(ch.message()), transactionWhen(ch.message(), zone), "−" + MoneyFormat.compact(ch.amount())));
+        }
+
+        BigDecimal opening = cardAccount.statement() == null ? BigDecimal.ZERO : cardAccount.statement().amount();
+        BigDecimal closing = opening.subtract(billing.paid()).add(billing.spending());
+        String closingText = closing.signum() > 0 ? "−" + MoneyFormat.compact(closing)
+            : closing.signum() < 0 ? "+" + MoneyFormat.compact(closing.abs()) : MoneyFormat.compact(BigDecimal.ZERO);
+
+        return new CardItem(
+            id, title, typeSub, detectedPeriodText, detectedSpendText,
+            hasAllowance, allowanceVal, allowanceDetail, noReported,
+            cardAccount.outstanding(), cardAccount.statement(), statementLabel,
+            paidSinceText, estRemainingText, configured && cardAccount.statement() != null, billDueText,
+            hasEstCredit, estCreditDetail, estCreditAmount, estFromSnap, cardAccount.available(),
+            "−" + MoneyFormat.compact(opening), opening.signum() > 0,
+            Collections.unmodifiableList(repPreview),
+            Collections.unmodifiableList(allPay),
+            Collections.unmodifiableList(charges),
+            closingText, closing.signum() > 0
         );
     }
 

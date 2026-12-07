@@ -306,6 +306,15 @@ public final class MainThreadSafetyCheck {
         assert !a1.visibleCards().isEmpty() : "AccountsModel must produce credit card items";
         assert a1.contentSignature() == a2.contentSignature() : "AccountsPrepared signature must ignore minute ticks in timestamp text";
         assert aSummaryOnly.contentSignature() != a1.contentSignature() && !aSummaryOnly.detailsReady() : "Summary-only AccountsPrepared signature must differ from full detailsReady";
+        var sliced = AccountsModel.rebuildSlices(
+            a1, balances, cards, msgs,
+            java.util.Set.of(), java.util.Set.of(),
+            daily, FinanceAdjustments.EMPTY, prefs, a -> null, true, ist, today, now2
+        );
+        assert sliced.contentSignature() == a1.contentSignature() : "Slice rebuild with empty dirty sets must preserve signature and values";
+
+        var todayCardHint = CardBillingSummary.nextUpcomingDue(cards, today, ist);
+        assert todayCardHint == null : "Unconfigured card without parsed due date matches inline CardBillingSummary.from behavior";
 
         var b1 = AccountsModel.prepareBalanceHistory(dec, balances, now1);
         var b2 = AccountsModel.prepareBalanceHistory(dec, balances, now2);

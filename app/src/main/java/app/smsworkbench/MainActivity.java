@@ -1241,6 +1241,7 @@ public final class MainActivity extends GateActivity {
         var adjusted = adjustments;
         var cachedLedger = cachedSpendingLedger;
         var cachedBalances = bankBalances;
+        var cachedCards = cardAccounts;
         var activeStore = store;
         boolean full = archiveReady || demo;
         boolean preview = demo;
@@ -1253,7 +1254,7 @@ public final class MainActivity extends GateActivity {
                 if (full) {
                     var rules = activeStore != null && !preview ? activeStore.allPayeeRules() : PayeeRule.fromDaily(journal);
                     prepared = TodayScreenBinder.prepare(
-                        rows, journal, adjusted, rules, cachedLedger, cachedBalances, null, skippedPaise, z, System.currentTimeMillis());
+                        rows, journal, adjusted, rules, cachedLedger, cachedBalances, cachedCards, null, skippedPaise, z, System.currentTimeMillis());
                 } else if (activeStore != null) {
                     long todayStartMs = today.atStartOfDay(z).toInstant().toEpochMilli();
                     long sinceMs = recentWindowStartMs(journal, today, YearMonth.from(today), z);
@@ -1261,7 +1262,7 @@ public final class MainActivity extends GateActivity {
                     boolean hasPrior = activeStore.hasFinancialBefore(todayStartMs);
                     var rules = activeStore.allPayeeRules();
                     prepared = TodayScreenBinder.prepare(
-                        windowRows, journal, adjusted, rules, null, cachedBalances, hasPrior, skippedPaise, z, System.currentTimeMillis());
+                        windowRows, journal, adjusted, rules, null, cachedBalances, cachedCards, hasPrior, skippedPaise, z, System.currentTimeMillis());
                 }
             } catch (Exception unavailable) {
                 SafeLog.failure("MainActivity-prepare-today", unavailable);
@@ -6405,7 +6406,7 @@ public final class MainActivity extends GateActivity {
                 if (onlyLimits && prevToday != null) {
                     var updatedToday = new TodayScreenBinder.Prepared(prevToday.messages(), daily, prevToday.adjustments(),
                         prevToday.spending(), prevToday.pace(), prevToday.needs(),
-                        prevToday.nextBill(), prevToday.nextBillReady(),
+                        prevToday.nextBill(), prevToday.nextCardBill(), prevToday.nextBillReady(),
                         prevToday.hasHistoryBeforeToday(), prevToday.skippedPaise(), prevToday.computedAt());
                     putPrepared(CACHE_TODAY, null, revNow, scopeEpoch(CACHE_TODAY, null),
                         demo, zone, curDay, updatedToday.computedAt(), updatedToday);

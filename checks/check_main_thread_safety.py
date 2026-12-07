@@ -44,16 +44,31 @@ class MainThreadSafetyCheck(unittest.TestCase):
         today_bind = today_binder.split("static View inflateAndBind(", 2)[-1]
         self.assertNotIn("WaitListStore.", today_bind)
         self.assertNotIn("messages.stream()", today_bind)
+        heavy_ui_calls = (
+            "CardBillingSummary.from(",
+            "CardBillingSummary.nextUpcomingDue(",
+            "BankBalances.history",
+            "CardAccounts.index",
+            "CardAccounts.estimate",
+        )
+        for heavy in (*heavy_ui_calls, "SpendingLedger.build"):
+            self.assertNotIn(heavy, today_bind)
 
         plan_binder = read("app/src/main/java/app/smsworkbench/PlanScreenBinder.java")
         self.assertIn("record Prepared(", plan_binder)
         self.assertIn("static String quickSubtitle(", plan_binder)
         self.assertIn("static Prepared prepare(", plan_binder)
+        plan_bind = plan_binder.split("static View inflateAndBind(", 2)[-1]
+        for heavy in heavy_ui_calls:
+            self.assertNotIn(heavy, plan_bind)
 
         activity_binder = read("app/src/main/java/app/smsworkbench/ActivityScreenBinder.java")
         self.assertIn("record Prepared(", activity_binder)
         self.assertIn("static Prepared prepare(", activity_binder)
         self.assertIn("ParsedSmsIndex.filterFinancial(", activity_binder)
+        activity_bind = activity_binder.split("static View inflateAndBind(", 2)[-1]
+        for heavy in heavy_ui_calls:
+            self.assertNotIn(heavy, activity_bind)
 
         self.assertIn("ParsedSmsIndex.filterFinancial(", plan_binder)
 
@@ -66,12 +81,13 @@ class MainThreadSafetyCheck(unittest.TestCase):
         self.assertNotIn("new SpendingReport(", insights_inflate)
         self.assertNotIn("DerivedInsights.", insights_inflate)
         self.assertNotIn("WaitListStore.", insights_inflate)
+        for heavy in heavy_ui_calls:
+            self.assertNotIn(heavy, insights_inflate)
 
         accounts_binder = read("app/src/main/java/app/smsworkbench/AccountsScreenBinder.java")
         accounts_bind = accounts_binder.split("static void bindAccounts(", 1)[1]
-        self.assertNotIn("CardBillingSummary.from", accounts_bind)
-        self.assertNotIn("CardAccounts.estimate", accounts_bind)
-        self.assertNotIn("BankBalances.history", accounts_bind)
+        for heavy in heavy_ui_calls:
+            self.assertNotIn(heavy, accounts_bind)
         self.assertNotIn("BankBalances.accountLabel", accounts_bind)
 
         report_src = read("app/src/main/java/app/smsworkbench/SpendingReport.java")
