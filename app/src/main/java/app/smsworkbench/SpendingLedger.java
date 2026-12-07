@@ -75,7 +75,6 @@ final class SpendingLedger {
         if (payeeRules != null) mergedRules.putAll(payeeRules);
 
         var detectedSuggestions = TransferDetector.detect(messages, safeDaily, safeAdj, mergedRules, zone);
-        var pairedCreditToDebit = new HashMap<String, String>();
         var rows = new ArrayList<ResolvedRow>(messages == null ? 0 : messages.size());
         var byFp = new HashMap<String, ResolvedRow>();
 
@@ -83,199 +82,224 @@ final class SpendingLedger {
             return new SpendingLedger(rows, byFp, detectedSuggestions, nowMs);
         }
 
-        // First collect user-confirmed transfer pairs so both debit and credit legs link cleanly.
-        for (var m : messages) {
-            String fp = m.fingerprint();
-            String pair = safeDaily.get("flowpair:" + fp);
-            if (pair.isEmpty() && persistedUserFlows != null && persistedUserFlows.containsKey(fp)) {
-                var ov = persistedUserFlows.get(fp);
-                if (ov.pairedTransactionId() != null) pair = ov.pairedTransactionId();
-            }
-            if (!pair.isEmpty()) {
-                pairedCreditToDebit.put(pair, fp);
-            }
-        }
-
         var creditCards = new HashSet<CardAccounts.Id>();
         for (var account : CardAccounts.index(messages, zone, safeAdj)) {
             if (account.credit()) creditCards.add(account.id());
         }
+        var pairedCreditToDebit = buildPairedCreditToDebit(safeDaily, persistedUserFlows);
 
         for (var m : messages) {
-            String fp = m.fingerprint();
-            var tx = m.transaction();
-            boolean isDup = safeAdj.duplicates().contains(fp);
-
-            FlowType flowType = null;
-            FlowTypeSource flowSource = FlowTypeSource.AUTO;
-            String pairedId = null;
-
-            // 1. Persisted Room USER override (never overwritten by re-parsing/imports)
-            // Cash rows were previously indexed as USER SPEND regardless of the saved choice.
-            // Prefer the current journal decision over that stale indexed default.
-            boolean cashUserDecision = ManualCash.isManual(m)
-                && FlowTypeSource.USER.name().equals(safeDaily.get("flowsrc:" + fp))
-                && FlowType.fromStored(safeDaily.get("flow:" + fp), null) != null;
-            if (!cashUserDecision && persistedUserFlows != null && persistedUserFlows.containsKey(fp)) {
-                var ov = persistedUserFlows.get(fp);
-                if (ov.flowTypeSource() == FlowTypeSource.USER) {
-                    flowType = ov.flowType();
-                    flowSource = FlowTypeSource.USER;
-                    pairedId = ov.pairedTransactionId();
-                }
-            }
-            // 2. DailyLedger USER override (backup/restore + in-memory edits)
-            if (flowType == null) {
-                String storedFlow = safeDaily.get("flow:" + fp);
-                String storedSrc = safeDaily.get("flowsrc:" + fp);
-                if (!storedFlow.isEmpty() && FlowTypeSource.USER.name().equals(storedSrc)) {
-                    flowType = FlowType.fromStored(storedFlow, null);
-                    if (flowType != null) {
-                        flowSource = FlowTypeSource.USER;
-                        String pair = safeDaily.get("flowpair:" + fp);
-                        pairedId = pair.isEmpty() ? null : pair;
-                    }
-                }
-            }
-            // 3. Explicit legacy EXCLUDED override
-            if (flowType == null && Ledger.EXCLUDED.equals(m.categoryOverride)) {
-                flowType = FlowType.EXCLUDED;
-                flowSource = FlowTypeSource.USER;
-            }
-            // 4. Credit leg linked to a user-marked transfer
-            if (flowType == null && pairedCreditToDebit.containsKey(fp)) {
-                flowType = FlowType.TRANSFER;
-                flowSource = FlowTypeSource.USER;
-                pairedId = pairedCreditToDebit.get(fp);
-            }
-            // 5. Existing FinanceAdjustments (confirmed review Own transfer / Card repayment / Duplicate)
-            if (flowType == null && isDup) {
-                flowType = FlowType.EXCLUDED;
-                flowSource = FlowTypeSource.USER;
-            }
-            // Manual cash defaults to confirmed spending, after explicit user decisions.
-            if (flowType == null && ManualCash.isManual(m)) {
-                flowType = FlowType.SPEND;
-                flowSource = FlowTypeSource.USER;
-            }
-            // 6. PayeeRule (only applies when not USER-overridden on this row)
-            String payeeKey = PayeeRule.normalizeKey(m);
-            PayeeRule rule = payeeKey.isEmpty() ? null : mergedRules.get(payeeKey);
-            if (flowType == null && rule != null && rule.flowType() != FlowType.NOT_ME) {
-                if (tx != null && tx.kind == FinanceSms.Kind.EXPENSE) {
-                    flowType = rule.flowType();
-                    flowSource = FlowTypeSource.AUTO;
-                }
-            }
-            // 7. AutoCategorizer / VendorRules non-spending exclusion
-            String merchantDisplay = ManualCash.isManual(m) ? ManualCash.merchantLabel(m) : CategoryReview.merchant(m);
-            String merchantKey = DailyLedger.key(merchantDisplay);
-            var catResult = AutoCategorizer.classify(m, safeDaily, dailyPayeeRules, dictionary, autoCategorize);
-            if (flowType == null && Ledger.EXCLUDED.equals(catResult.category())) {
-                flowType = FlowType.EXCLUDED;
-                flowSource = FlowTypeSource.AUTO;
-            }
-            // 8. Default inferred flowType from parsed SMS
-            if (flowType == null) {
-                flowType = FlowType.inferDefault(tx, m.categoryOverride, m.body);
-                flowSource = FlowTypeSource.AUTO;
-            }
-
-            // Hold suggested-transfer debits for 3 days unless user answered or dismissed.
-            Long heldUntil = null;
-            if (flowType == FlowType.SPEND && flowSource == FlowTypeSource.AUTO) {
-                var suggestion = detectedSuggestions.get(fp);
-                if (suggestion != null) {
-                    heldUntil = suggestion.heldUntilMs();
-                }
-            }
-
-            // Compute effective spend paise & category allocations strictly when flowType == SPEND
-            long effectivePaise = 0L;
-            var catPaise = new LinkedHashMap<String, Long>();
-            String resolvedCategory = catResult.applied() ? catResult.category() : null;
-            String catSource = catResult.source();
-            String confidence = catResult.confidence();
-
-            if (flowType == FlowType.SPEND && tx != null && tx.kind == FinanceSms.Kind.EXPENSE && !isDup) {
-                var net = safeAdj.expense(m);
-                if (net != null && net.signum() > 0) {
-                    long personal = m.hasPeople() ? m.people.personal() : -1L;
-                    if (personal == 0L) {
-                        effectivePaise = 0L;
-                    } else if (m.hasSplit()) {
-                        long[] portions = m.split.stream().mapToLong(CategorySplit.Part::paise).toArray();
-                        if (personal > 0L) portions = PeopleSplit.apportioned(personal, portions);
-                        BigDecimal original = Ledger.expense(m);
-                        if (original != null && original.signum() > 0 && net.compareTo(original) != 0) {
-                            long baseSum = Arrays.stream(portions).sum();
-                            long scaled = CategorySplit.paise(BigDecimal.valueOf(baseSum, 2)
-                                .multiply(net).divide(original, 2, RoundingMode.HALF_UP));
-                            portions = PeopleSplit.apportioned(scaled, portions);
-                        }
-                        for (int i = 0; i < portions.length; i++) {
-                            if (portions[i] > 0L) {
-                                catPaise.merge(m.split.get(i).category(), portions[i], Long::sum);
-                                effectivePaise += portions[i];
-                            }
-                        }
-                    } else {
-                        long basePaise = personal > 0L ? personal : CategorySplit.paise(net);
-                        if (personal > 0L) {
-                            BigDecimal original = Ledger.expense(m);
-                            if (original != null && original.signum() > 0 && net.compareTo(original) != 0) {
-                                basePaise = CategorySplit.paise(CategorySplit.rupees(personal)
-                                    .multiply(net).divide(original, 2, RoundingMode.HALF_UP));
-                            }
-                        }
-                        effectivePaise = Math.max(0L, basePaise);
-                        if (effectivePaise > 0L) {
-                            String explicitCat = safeDaily.category(m);
-                            String ruleCat = (rule != null && rule.flowType() == FlowType.SPEND && rule.category() != null)
-                                ? rule.category() : null;
-                            String cat = !explicitCat.isEmpty() ? explicitCat
-                                : ruleCat != null ? ruleCat
-                                : resolvedCategory != null && !resolvedCategory.isEmpty() ? resolvedCategory
-                                : Ledger.category(m);
-                            if (ruleCat != null && explicitCat.isEmpty() && m.categoryOverride == null) {
-                                resolvedCategory = ruleCat;
-                                catSource = AutoCategorizer.SOURCE_RULE;
-                                confidence = AutoCategorizer.CONF_HIGH;
-                            } else if (resolvedCategory == null || resolvedCategory.isEmpty()) {
-                                resolvedCategory = cat;
-                            }
-                            catPaise.put(cat, effectivePaise);
-                        }
-                    }
-                }
-            }
-
-            var method = safeAdj.method(m);
-            boolean isCard = false;
-            String suffix = null;
-            if (TransactionParties.hasCardDetails(m.body) && !CardAccounts.isDebitCard(m.body)) {
-                suffix = TransactionParties.cardSuffix(m.body);
-                String bank = BankBalances.bankFor(m);
-                isCard = CardAccounts.isCreditCard(m.body)
-                    || (bank != null && creditCards.contains(new CardAccounts.Id(bank, suffix)));
-                if (method == Trip.Method.UNKNOWN && isCard) method = Trip.Method.CARD;
-            }
-            String bank = BankBalances.bankFor(m);
-            String note = safeDaily.note(m);
-            String tripTag = safeDaily.get("triptag:" + fp);
-            if (tripTag.isEmpty()) tripTag = safeDaily.tags(m);
-
-            var resolved = new ResolvedRow(
-                m, flowType, flowSource, pairedId, heldUntil, effectivePaise,
-                Collections.unmodifiableMap(catPaise), resolvedCategory, catSource, confidence,
-                merchantKey, merchantDisplay, isCard, method == null ? "" : method.name(),
-                bank, suffix, note.isEmpty() ? null : note, tripTag.isEmpty() ? null : tripTag
-            );
+            var resolved = resolveSingle(m, safeDaily, safeAdj, dailyPayeeRules, mergedRules,
+                persistedUserFlows, pairedCreditToDebit, creditCards, detectedSuggestions, dictionary, autoCategorize);
             rows.add(resolved);
-            byFp.put(fp, resolved);
+            byFp.put(resolved.message().fingerprint(), resolved);
         }
 
         return new SpendingLedger(rows, byFp, detectedSuggestions, nowMs);
+    }
+
+    static Map<String, String> buildPairedCreditToDebit(
+            DailyLedger daily,
+            Map<String, WorkbenchStoreFlowOverride> persistedUserFlows
+    ) {
+        var pairedCreditToDebit = new HashMap<String, String>();
+        if (persistedUserFlows != null) {
+            for (var e : persistedUserFlows.entrySet()) {
+                String pair = e.getValue().pairedTransactionId();
+                if (pair != null && !pair.isEmpty()) pairedCreditToDebit.putIfAbsent(pair, e.getKey());
+            }
+        }
+        if (daily != null) {
+            for (String key : daily.keys()) {
+                if (!key.startsWith("flowpair:")) continue;
+                String fp = key.substring("flowpair:".length());
+                String pair = daily.get(key);
+                if (!pair.isEmpty()) pairedCreditToDebit.put(pair, fp);
+            }
+        }
+        return pairedCreditToDebit;
+    }
+
+    static ResolvedRow resolveSingle(
+            Ledger.Message m,
+            DailyLedger safeDaily,
+            FinanceAdjustments safeAdj,
+            Map<String, PayeeRule> dailyPayeeRules,
+            Map<String, PayeeRule> mergedRules,
+            Map<String, WorkbenchStoreFlowOverride> persistedUserFlows,
+            Map<String, String> pairedCreditToDebit,
+            Set<CardAccounts.Id> creditCards,
+            Map<String, TransferDetector.Suggestion> detectedSuggestions,
+            Map<String, String> dictionary,
+            boolean autoCategorize
+    ) {
+        String fp = m.fingerprint();
+        var tx = m.transaction();
+        boolean isDup = safeAdj.duplicates().contains(fp);
+
+        FlowType flowType = null;
+        FlowTypeSource flowSource = FlowTypeSource.AUTO;
+        String pairedId = null;
+
+        // 1. Persisted Room USER override (never overwritten by re-parsing/imports)
+        boolean cashUserDecision = ManualCash.isManual(m)
+            && FlowTypeSource.USER.name().equals(safeDaily.get("flowsrc:" + fp))
+            && FlowType.fromStored(safeDaily.get("flow:" + fp), null) != null;
+        if (!cashUserDecision && persistedUserFlows != null && persistedUserFlows.containsKey(fp)) {
+            var ov = persistedUserFlows.get(fp);
+            if (ov.flowTypeSource() == FlowTypeSource.USER) {
+                flowType = ov.flowType();
+                flowSource = FlowTypeSource.USER;
+                pairedId = ov.pairedTransactionId();
+            }
+        }
+        // 2. DailyLedger USER override (backup/restore + in-memory edits)
+        if (flowType == null) {
+            String storedFlow = safeDaily.get("flow:" + fp);
+            String storedSrc = safeDaily.get("flowsrc:" + fp);
+            if (!storedFlow.isEmpty() && FlowTypeSource.USER.name().equals(storedSrc)) {
+                flowType = FlowType.fromStored(storedFlow, null);
+                if (flowType != null) {
+                    flowSource = FlowTypeSource.USER;
+                    String pair = safeDaily.get("flowpair:" + fp);
+                    pairedId = pair.isEmpty() ? null : pair;
+                }
+            }
+        }
+        // 3. Explicit legacy EXCLUDED override
+        if (flowType == null && Ledger.EXCLUDED.equals(m.categoryOverride)) {
+            flowType = FlowType.EXCLUDED;
+            flowSource = FlowTypeSource.USER;
+        }
+        // 4. Credit leg linked to a user-marked transfer
+        if (flowType == null && pairedCreditToDebit != null && pairedCreditToDebit.containsKey(fp)) {
+            flowType = FlowType.TRANSFER;
+            flowSource = FlowTypeSource.USER;
+            pairedId = pairedCreditToDebit.get(fp);
+        }
+        // 5. Existing FinanceAdjustments (confirmed review Own transfer / Card repayment / Duplicate)
+        if (flowType == null && isDup) {
+            flowType = FlowType.EXCLUDED;
+            flowSource = FlowTypeSource.USER;
+        }
+        // Manual cash defaults to confirmed spending, after explicit user decisions.
+        if (flowType == null && ManualCash.isManual(m)) {
+            flowType = FlowType.SPEND;
+            flowSource = FlowTypeSource.USER;
+        }
+        // 6. PayeeRule (only applies when not USER-overridden on this row)
+        String payeeKey = PayeeRule.normalizeKey(m);
+        PayeeRule rule = payeeKey.isEmpty() ? null : mergedRules.get(payeeKey);
+        if (flowType == null && rule != null && rule.flowType() != FlowType.NOT_ME) {
+            if (tx != null && tx.kind == FinanceSms.Kind.EXPENSE) {
+                flowType = rule.flowType();
+                flowSource = FlowTypeSource.AUTO;
+            }
+        }
+        // 7. AutoCategorizer / VendorRules non-spending exclusion
+        String merchantDisplay = ManualCash.isManual(m) ? ManualCash.merchantLabel(m) : CategoryReview.merchant(m);
+        String merchantKey = DailyLedger.key(merchantDisplay);
+        var catResult = AutoCategorizer.classify(m, safeDaily, dailyPayeeRules, dictionary, autoCategorize);
+        if (flowType == null && Ledger.EXCLUDED.equals(catResult.category())) {
+            flowType = FlowType.EXCLUDED;
+            flowSource = FlowTypeSource.AUTO;
+        }
+        // 8. Default inferred flowType from parsed SMS
+        if (flowType == null) {
+            flowType = FlowType.inferDefault(tx, m.categoryOverride, m.body);
+            flowSource = FlowTypeSource.AUTO;
+        }
+
+        // Hold suggested-transfer debits for 3 days unless user answered or dismissed.
+        Long heldUntil = null;
+        if (flowType == FlowType.SPEND && flowSource == FlowTypeSource.AUTO && detectedSuggestions != null) {
+            var suggestion = detectedSuggestions.get(fp);
+            if (suggestion != null) {
+                heldUntil = suggestion.heldUntilMs();
+            }
+        }
+
+        // Compute effective spend paise & category allocations strictly when flowType == SPEND
+        long effectivePaise = 0L;
+        var catPaise = new LinkedHashMap<String, Long>();
+        String resolvedCategory = catResult.applied() ? catResult.category() : null;
+        String catSource = catResult.source();
+        String confidence = catResult.confidence();
+
+        if (flowType == FlowType.SPEND && tx != null && tx.kind == FinanceSms.Kind.EXPENSE && !isDup) {
+            var net = safeAdj.expense(m);
+            if (net != null && net.signum() > 0) {
+                long personal = m.hasPeople() ? m.people.personal() : -1L;
+                if (personal == 0L) {
+                    effectivePaise = 0L;
+                } else if (m.hasSplit()) {
+                    long[] portions = m.split.stream().mapToLong(CategorySplit.Part::paise).toArray();
+                    if (personal > 0L) portions = PeopleSplit.apportioned(personal, portions);
+                    BigDecimal original = Ledger.expense(m);
+                    if (original != null && original.signum() > 0 && net.compareTo(original) != 0) {
+                        long baseSum = Arrays.stream(portions).sum();
+                        long scaled = CategorySplit.paise(BigDecimal.valueOf(baseSum, 2)
+                            .multiply(net).divide(original, 2, RoundingMode.HALF_UP));
+                        portions = PeopleSplit.apportioned(scaled, portions);
+                    }
+                    for (int i = 0; i < portions.length; i++) {
+                        if (portions[i] > 0L) {
+                            catPaise.merge(m.split.get(i).category(), portions[i], Long::sum);
+                            effectivePaise += portions[i];
+                        }
+                    }
+                } else {
+                    long basePaise = personal > 0L ? personal : CategorySplit.paise(net);
+                    if (personal > 0L) {
+                        BigDecimal original = Ledger.expense(m);
+                        if (original != null && original.signum() > 0 && net.compareTo(original) != 0) {
+                            basePaise = CategorySplit.paise(CategorySplit.rupees(personal)
+                                .multiply(net).divide(original, 2, RoundingMode.HALF_UP));
+                        }
+                    }
+                    effectivePaise = Math.max(0L, basePaise);
+                    if (effectivePaise > 0L) {
+                        String explicitCat = safeDaily.category(m);
+                        String ruleCat = (rule != null && rule.flowType() == FlowType.SPEND && rule.category() != null)
+                            ? rule.category() : null;
+                        String cat = !explicitCat.isEmpty() ? explicitCat
+                            : ruleCat != null ? ruleCat
+                            : resolvedCategory != null && !resolvedCategory.isEmpty() ? resolvedCategory
+                            : Ledger.category(m);
+                        if (ruleCat != null && explicitCat.isEmpty() && m.categoryOverride == null) {
+                            resolvedCategory = ruleCat;
+                            catSource = AutoCategorizer.SOURCE_RULE;
+                            confidence = AutoCategorizer.CONF_HIGH;
+                        } else if (resolvedCategory == null || resolvedCategory.isEmpty()) {
+                            resolvedCategory = cat;
+                        }
+                        catPaise.put(cat, effectivePaise);
+                    }
+                }
+            }
+        }
+
+        var method = safeAdj.method(m);
+        boolean isCard = false;
+        String suffix = null;
+        if (TransactionParties.hasCardDetails(m.body) && !CardAccounts.isDebitCard(m.body)) {
+            suffix = TransactionParties.cardSuffix(m.body);
+            String bank = BankBalances.bankFor(m);
+            isCard = CardAccounts.isCreditCard(m.body)
+                || (bank != null && creditCards != null && creditCards.contains(new CardAccounts.Id(bank, suffix)));
+            if (method == Trip.Method.UNKNOWN && isCard) method = Trip.Method.CARD;
+        }
+        String bank = BankBalances.bankFor(m);
+        String note = safeDaily.note(m);
+        String tripTag = safeDaily.get("triptag:" + fp);
+        if (tripTag.isEmpty()) tripTag = safeDaily.tags(m);
+
+        return new ResolvedRow(
+            m, flowType, flowSource, pairedId, heldUntil, effectivePaise,
+            Collections.unmodifiableMap(catPaise), resolvedCategory, catSource, confidence,
+            merchantKey, merchantDisplay, isCard, method == null ? "" : method.name(),
+            bank, suffix, note.isEmpty() ? null : note, tripTag.isEmpty() ? null : tripTag
+        );
     }
 
     record WorkbenchStoreFlowOverride(FlowType flowType, FlowTypeSource flowTypeSource, String pairedTransactionId) {}
@@ -283,6 +307,23 @@ final class SpendingLedger {
     List<ResolvedRow> allRows() { return allRows; }
     ResolvedRow rowFor(String fingerprint) { return byFingerprint.get(fingerprint); }
     Map<String, TransferDetector.Suggestion> suggestions() { return suggestions; }
+
+    SpendingLedger withUpdatedRows(Map<String, ResolvedRow> updates, long updatedNowMs) {
+        if (updates == null || updates.isEmpty()) return this;
+        var nextRows = new ArrayList<ResolvedRow>(allRows.size());
+        var nextByFp = new HashMap<String, ResolvedRow>(byFingerprint);
+        for (var existing : allRows) {
+            String fp = existing.message().fingerprint();
+            var replacement = updates.get(fp);
+            if (replacement != null) {
+                nextRows.add(replacement);
+                nextByFp.put(fp, replacement);
+            } else {
+                nextRows.add(existing);
+            }
+        }
+        return new SpendingLedger(nextRows, nextByFp, suggestions, updatedNowMs);
+    }
 
     List<TransferDetector.Suggestion> activeSuggestions() {
         var active = new ArrayList<TransferDetector.Suggestion>();

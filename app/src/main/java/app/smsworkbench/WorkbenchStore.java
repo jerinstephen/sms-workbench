@@ -284,6 +284,8 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
     private final Context context;
     private final WorkbenchDatabase db;
     private final WorkbenchTripStorage tripStorage;
+    private final LedgerQueryRepository queryRepo;
+    private final PayeeRuleRepository payeeRuleRepo = new PayeeRuleRepository(PAYEE_RULE_CACHE);
     private final AtomicFile inbox;
     private final AtomicFile legacyTrips;
 
@@ -292,6 +294,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         ensureRevisionsLoaded(this.context);
         db = WorkbenchDatabase.open(context);
         tripStorage = new WorkbenchTripStorage(context);
+        queryRepo = new LedgerQueryRepository(db);
         inbox = new AtomicFile(new File(context.getFilesDir(), "inbox.bin"));
         legacyTrips = new AtomicFile(new File(context.getFilesDir(), "trips.bin"));
     }
@@ -301,7 +304,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         boolean isPaused();
     }
 
-    private static WorkbenchDatabase.TransactionRow toEntity(ParsedSmsIndex.Row r) {
+    static WorkbenchDatabase.TransactionRow toEntity(ParsedSmsIndex.Row r) {
         var e = new WorkbenchDatabase.TransactionRow();
         e.fingerprint = r.fingerprint();
         e.timestamp = r.date();
@@ -334,49 +337,11 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
     }
 
     boolean needsPlainMigration() {
-        return !context.getSharedPreferences("workbench_migration", Context.MODE_PRIVATE).getBoolean("plain_done", false);
+        return LegacyMigrationService.needsPlainMigration(context);
     }
 
     void migrateLegacyEncryptedToPlain(MigrationProgress progress) throws Exception {
-        var prefs = context.getSharedPreferences("workbench_migration", Context.MODE_PRIVATE);
-        if (prefs.getBoolean("plain_done", false)) return;
-        List<String> owners;
-        synchronized (LOCK) {
-            owners = db.parts().owners();
-        }
-        int total = owners.size();
-        int batchSize = 250;
-        for (int start = 0; start < total; start += batchSize) {
-            while (progress != null && progress.isPaused()) {
-                try { Thread.sleep(150); } catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); return; }
-            }
-            final int batchStart = start;
-            final int batchEnd = Math.min(total, start + batchSize);
-            synchronized (LOCK) {
-                db.runInTransaction(() -> {
-                    for (int i = batchStart; i < batchEnd; i++) {
-                        String owner = owners.get(i);
-                        var parts = db.parts().read(owner);
-                        if (parts.isEmpty()) continue;
-                        var bytes = new ByteArrayOutputStream();
-                        for (var row : parts) bytes.write(row.payload);
-                        byte[] raw = bytes.toByteArray();
-                        if (!DeviceSecrets.encrypted(raw)) continue;
-                        byte[] clear = DeviceSecrets.decrypt(DeviceSecrets.INBOX_KEY, raw);
-                        if (owner.startsWith("sms:") && Archive.decodeRows(clear).messages().size() != 1) {
-                            throw new IOException("Row verification failed for " + owner);
-                        }
-                        db.put(owner, clear);
-                        if (!Arrays.equals(db.get(owner), clear)) {
-                            throw new IOException("Plain write verification failed for " + owner);
-                        }
-                    }
-                    return null;
-                });
-            }
-            if (progress != null) progress.onProgress(batchEnd, total);
-        }
-        prefs.edit().putBoolean("plain_done", true).apply();
+        LegacyMigrationService.migrateLegacyEncryptedToPlain(context, db, LOCK, progress);
     }
 
     boolean autoCategorizeEnabled() {
@@ -395,14 +360,12 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
 
     boolean parsedIndexNeedsRebuild(DailyLedger daily, FinanceAdjustments adjusted, int messageCount) {
         int rulesVer = ParsedSmsIndex.rulesVersion(daily, adjusted, autoCategorizeEnabled());
-        return db.parts().currentTransactionCount(ParsedSmsIndex.PARSER_VERSION, rulesVer) != messageCount;
+        return !DailyJournalRepository.isIndexFresh(db, ParsedSmsIndex.PARSER_VERSION, rulesVer, messageCount);
     }
 
     boolean hasFreshTransactionIndex(DailyLedger daily, FinanceAdjustments adjusted) {
-        int txCount = db.parts().transactionCount();
-        if (txCount <= 0) return false;
         int rulesVer = ParsedSmsIndex.rulesVersion(daily, adjusted, autoCategorizeEnabled());
-        return db.parts().currentTransactionCount(ParsedSmsIndex.PARSER_VERSION, rulesVer) == txCount;
+        return DailyJournalRepository.isIndexFresh(db, ParsedSmsIndex.PARSER_VERSION, rulesVer, null);
     }
 
     private Map<String, String> dictionary() {
@@ -436,7 +399,8 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
                     var entity = toEntity(ParsedSmsIndex.parse(m, daily, adjusted, zone,
                         ParsedSmsIndex.PARSER_VERSION, rulesVer, dictionary, autoEnabled, resolved));
                     var preserved = userRows.get(entity.fingerprint);
-                    if (preserved != null && preserved.category != null && !preserved.category.isEmpty()) {
+                    if (preserved != null && preserved.category != null && !preserved.category.isEmpty()
+                            && (daily == null || daily.category(m).isEmpty())) {
                         entity.category = preserved.category;
                         entity.categorySource = AutoCategorizer.SOURCE_USER;
                         entity.confidence = AutoCategorizer.CONF_HIGH;
@@ -456,6 +420,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
                 }
                 if (!batch.isEmpty()) db.parts().saveTransactions(batch);
                 if (!allocBatch.isEmpty()) db.spending().saveAllocations(allocBatch);
+                DailyJournalRepository.saveIndexMetaLocked(db, ParsedSmsIndex.PARSER_VERSION, rulesVer, messages.size());
                 return null;
             });
             clearPageCache();
@@ -475,34 +440,14 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
     }
 
     private Map<String, PayeeRule> loadPayeeRulesLocked() {
-        var map = new LinkedHashMap<String, PayeeRule>();
-        for (var r : db.spending().allPayeeRules()) {
-            FlowType ft = FlowType.fromStored(r.flowType, null);
-            if (ft != null) map.put(r.payeeKey, new PayeeRule(r.payeeKey, ft, r.category, r.createdAt));
-        }
-        PAYEE_RULE_CACHE.replace(map);
-        return map;
+        return payeeRuleRepo.loadLocked(db);
     }
 
     private void syncPayeeRulesToRoomLocked(DailyLedger daily, Map<String, PayeeRule> existingRoomRules) {
-        if (daily == null) return;
-        var dailyRules = PayeeRule.fromDaily(daily);
-        for (var rule : dailyRules.values()) {
-            var old = existingRoomRules.get(rule.payeeKey());
-            if (old == null || old.flowType() != rule.flowType() || !Objects.equals(old.category(), rule.category())) {
-                var row = new WorkbenchDatabase.PayeeRuleRow();
-                row.payeeKey = rule.payeeKey();
-                row.flowType = rule.flowType().name();
-                row.category = rule.category();
-                row.createdAt = rule.createdAt();
-                db.spending().upsertPayeeRule(row);
-                existingRoomRules.put(rule.payeeKey(), rule);
-            }
-        }
-        PAYEE_RULE_CACHE.replace(existingRoomRules);
+        payeeRuleRepo.syncToRoomLocked(db, daily, existingRoomRules);
     }
 
-    private static void addAllocationRows(List<WorkbenchDatabase.TransactionAllocationRow> out, SpendingLedger.ResolvedRow resolved) {
+    static void addAllocationRows(List<WorkbenchDatabase.TransactionAllocationRow> out, SpendingLedger.ResolvedRow resolved) {
         for (var e : resolved.categoryPaise().entrySet()) {
             if (e.getValue() <= 0L) continue;
             var ar = new WorkbenchDatabase.TransactionAllocationRow();
@@ -519,25 +464,19 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
     // ---- Canonical SpendingDao Queries (single SQL source of truth) ----
 
     @Override public long spendTotalBetween(long startMs, long endMs) {
-        return db.spending().sumSpendBetween(startMs, endMs, System.currentTimeMillis());
+        return queryRepo.spendTotalBetween(startMs, endMs);
     }
 
     int spendCountBetween(long startMs, long endMs) {
-        return db.spending().countSpendBetween(startMs, endMs, System.currentTimeMillis());
+        return queryRepo.spendCountBetween(startMs, endMs);
     }
 
     Map<String, java.math.BigDecimal> spendCategoryTotals(java.time.YearMonth month, java.time.ZoneId zone) {
-        long start = month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
-        long end = month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
-        return spendCategoryTotalsBetween(start, end);
+        return queryRepo.spendCategoryTotals(month, zone);
     }
 
     @Override public Map<String, java.math.BigDecimal> spendCategoryTotalsBetween(long startMs, long endMs) {
-        var out = new java.util.TreeMap<String, java.math.BigDecimal>();
-        for (var row : db.spending().categorySumsBetween(startMs, endMs, System.currentTimeMillis())) {
-            out.put(row.category, CategorySplit.rupees(row.totalPaise));
-        }
-        return out;
+        return queryRepo.spendCategoryTotalsBetween(startMs, endMs);
     }
 
     record MonthSpendSummary(
@@ -547,78 +486,39 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
     ) {}
 
     MonthSpendSummary monthSpendSummary(java.time.YearMonth month, java.time.ZoneId zone) {
-        long start = month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
-        long end = month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
-        long nowMs = System.currentTimeMillis();
-        var totals = new java.util.TreeMap<String, java.math.BigDecimal>();
-        var counts = new java.util.TreeMap<String, Integer>();
-        for (var row : db.spending().categorySumsBetween(start, end, nowMs)) {
-            if (row.category == null || row.totalPaise <= 0L) continue;
-            totals.put(row.category, CategorySplit.rupees(row.totalPaise));
-            counts.put(row.category, row.txCount);
-        }
-        int expenseCount = db.spending().countSpendBetween(start, end, nowMs);
-        return new MonthSpendSummary(
-            Collections.unmodifiableMap(totals),
-            Collections.unmodifiableMap(counts),
-            expenseCount
-        );
+        return queryRepo.monthSpendSummary(month, zone);
     }
 
     List<Long> spendTimestamps(long nowMs) {
-        return db.spending().spendTimestamps(nowMs);
+        return queryRepo.spendTimestamps(nowMs);
     }
 
     boolean hasAnySpend(long nowMs) {
-        return db.spending().hasAnySpend(nowMs);
+        return queryRepo.hasAnySpend(nowMs);
     }
 
     boolean hasFinancialBefore(long beforeMs) {
-        return db.spending().hasFinancialBefore(beforeMs);
+        return queryRepo.hasFinancialBefore(beforeMs);
     }
 
     boolean monthHasPersonalShares(java.time.YearMonth month, java.time.ZoneId zone) throws Exception {
-        long start = month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
-        long end = month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
-        if (!db.parts().exists("sms-index")) return false;
-        var fps = db.spending().spendFingerprintsBetween(start, end, System.currentTimeMillis());
-        if (fps.isEmpty()) return false;
-        for (int i = 0; i < fps.size(); i += 400) {
-            var slice = fps.subList(i, Math.min(fps.size(), i + 400));
-            for (var m : decodeMessagesForFingerprints(slice)) {
-                if (m.hasPeople()) return true;
-            }
-        }
-        return false;
+        return queryRepo.monthHasPersonalShares(month, zone);
     }
 
     List<WorkbenchDatabase.MerchantSum> spendTopMerchants(long startMs, long endMs, int limit) {
-        return db.spending().topMerchantsBetween(startMs, endMs, System.currentTimeMillis(), limit);
+        return queryRepo.spendTopMerchants(startMs, endMs, limit);
     }
 
     long spendMerchantTotal(String merchant, long startMs, long endMs) {
-        return db.spending().merchantTotalBetween(merchant, startMs, endMs, System.currentTimeMillis());
+        return queryRepo.spendMerchantTotal(merchant, startMs, endMs);
     }
 
     DailyWidgetTotals spendDailyMethodTotals(java.time.LocalDate day, java.time.ZoneId zone) {
-        long start = day.atStartOfDay(zone).toInstant().toEpochMilli();
-        long end = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli();
-        var card = java.math.BigDecimal.ZERO;
-        var upi = java.math.BigDecimal.ZERO;
-        for (var row : db.spending().methodSumsBetween(start, end, System.currentTimeMillis())) {
-            var amt = CategorySplit.rupees(row.totalPaise);
-            if (row.creditCard || Trip.Method.CARD.name().equals(row.method)) card = card.add(amt);
-            else if (Trip.Method.UPI.name().equals(row.method)) upi = upi.add(amt);
-        }
-        return new DailyWidgetTotals(card, upi);
+        return queryRepo.spendDailyMethodTotals(day, zone);
     }
 
     Set<java.time.LocalDate> spendDaysBetween(long startMs, long endMs, java.time.ZoneId zone) {
-        var days = new HashSet<java.time.LocalDate>();
-        for (long ts : db.spending().spendTimestampsBetween(startMs, endMs, System.currentTimeMillis())) {
-            days.add(java.time.Instant.ofEpochMilli(ts).atZone(zone).toLocalDate());
-        }
-        return days;
+        return queryRepo.spendDaysBetween(startMs, endMs, zone);
     }
 
     Map<String, PayeeRule> allPayeeRules() {
@@ -628,35 +528,20 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         if (android.os.Looper.getMainLooper() == android.os.Looper.myLooper()) return Collections.emptyMap();
         synchronized (LOCK) {
             var syncedCopy = PAYEE_RULE_CACHE.peekCopy();
-            return syncedCopy != null ? syncedCopy : new LinkedHashMap<>(loadPayeeRulesLocked());
+            return syncedCopy != null ? syncedCopy : new LinkedHashMap<>(payeeRuleRepo.loadLocked(db));
         }
     }
 
     Map<String, PayeeRule> payeeRulesForUi(DailyLedger daily) {
-        return PAYEE_RULE_CACHE.peekCopyOrDaily(daily);
+        return payeeRuleRepo.rulesForUi(daily);
     }
 
     void savePayeeRule(PayeeRule rule) {
-        if (rule == null || rule.payeeKey().isEmpty() || rule.flowType() == FlowType.NOT_ME) return;
-        synchronized (LOCK) {
-            var row = new WorkbenchDatabase.PayeeRuleRow();
-            row.payeeKey = rule.payeeKey();
-            row.flowType = rule.flowType().name();
-            row.category = rule.category();
-            row.createdAt = rule.createdAt();
-            db.spending().upsertPayeeRule(row);
-            if (!PAYEE_RULE_CACHE.isReady()) loadPayeeRulesLocked();
-            else PAYEE_RULE_CACHE.upsert(rule);
-        }
+        payeeRuleRepo.saveRule(db, LOCK, rule);
     }
 
     void deletePayeeRule(String payeeKey) {
-        if (payeeKey == null || payeeKey.isEmpty()) return;
-        synchronized (LOCK) {
-            String norm = PayeeRule.normalizeKey(payeeKey);
-            db.spending().deletePayeeRule(norm);
-            PAYEE_RULE_CACHE.remove(norm);
-        }
+        payeeRuleRepo.deleteRule(db, LOCK, payeeKey);
     }
 
     record FlowUndoSnapshot(DailyLedger previousDaily, List<PayeeRule> previousRules, List<WorkbenchDatabase.TransactionRow> previousUserFlowRows) {}
@@ -666,6 +551,19 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
             FlowType newFlow,
             String pairedFingerprint,
             PayeeRule optionalRule,
+            java.time.ZoneId zone
+    ) throws Exception {
+        return applyFlowChange(targetMessages, newFlow, pairedFingerprint, optionalRule, null, null, 0L, zone);
+    }
+
+    DailyLedger applyFlowChange(
+            List<Ledger.Message> targetMessages,
+            FlowType newFlow,
+            String pairedFingerprint,
+            PayeeRule optionalRule,
+            String categoryId,
+            String merchantTitle,
+            long merchantDateSince,
             java.time.ZoneId zone
     ) throws Exception {
         synchronized (LOCK) {
@@ -692,9 +590,19 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
                             .with("flowsrc:" + oldPair, "");
                     }
                 }
+                if (categoryId != null && !categoryId.isEmpty()) {
+                    next = next.with("category:" + fp, categoryId);
+                }
             }
             if (optionalRule != null && newFlow != FlowType.NOT_ME && !optionalRule.payeeKey().isEmpty()) {
                 next = PayeeRule.writeToDaily(next, optionalRule);
+            }
+            if (merchantTitle != null && categoryId != null && !categoryId.isEmpty()) {
+                String vKey = DailyLedger.key(merchantTitle);
+                if (!vKey.isEmpty()) {
+                    next = next.with("merchant:" + vKey, categoryId)
+                        .with("merchantdate:" + vKey, Long.toString(merchantDateSince));
+                }
             }
             final DailyLedger finalDaily = next;
             db.runInTransaction(() -> {
@@ -702,32 +610,25 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
                 db.put("summary/dirty", new byte[]{1});
                 db.put("summary/all", new byte[]{1});
                 if (optionalRule != null && newFlow != FlowType.NOT_ME && !optionalRule.payeeKey().isEmpty()) {
-                    var row = new WorkbenchDatabase.PayeeRuleRow();
-                    row.payeeKey = optionalRule.payeeKey();
-                    row.flowType = optionalRule.flowType().name();
-                    row.category = optionalRule.category();
-                    row.createdAt = optionalRule.createdAt() > 0 ? optionalRule.createdAt() : now;
-                    db.spending().upsertPayeeRule(row);
+                    PayeeRuleRepository.upsertRow(db, optionalRule,
+                        optionalRule.createdAt() > 0 ? optionalRule.createdAt() : now);
                 }
                 return null;
             });
+            List<Ledger.Message> cachedMsgs = cached != null ? cached.inbox().messages() : null;
+            FinanceAdjustments adj = cached != null ? cached.adjustments()
+                : (cachedFinanceRevision == revision() && cachedFinanceState != null ? cachedFinanceState.data().adjustments() : FinanceAdjustments.EMPTY);
             if (cached != null) cached = new WorkbenchData(cached.inbox(), cached.trips(), finalDaily);
-            var full = cached != null ? cached : readLocked();
-            rebuildParsedIndex(full.inbox().messages(), finalDaily, full.adjustments(), zone);
-            DirtyDelta flowDelta;
-            if (optionalRule != null && newFlow != FlowType.NOT_ME && !optionalRule.payeeKey().isEmpty()) {
-                flowDelta = DirtyDelta.GLOBAL;
+            boolean updatedIncrementally = DailyJournalRepository.tryApplyIncrementalIndexLocked(
+                db, queryRepo, payeeRuleRepo, cachedMsgs, current, finalDaily, adj,
+                targetMessages, dictionary(), autoCategorizeEnabled(), zone);
+            if (!updatedIncrementally) {
+                var full = cached != null ? cached : readLocked();
+                rebuildParsedIndex(full.inbox().messages(), finalDaily, full.adjustments(), zone);
             } else {
-                var months = new java.util.LinkedHashSet<java.time.YearMonth>();
-                for (var m : targetMessages) {
-                    months.add(java.time.YearMonth.from(java.time.Instant.ofEpochMilli(m.date).atZone(zone)));
-                }
-                if (pairedFingerprint != null && !pairedFingerprint.isEmpty()) {
-                    Long pairedTs = db.spending().timestampFor(pairedFingerprint);
-                    if (pairedTs != null) months.add(java.time.YearMonth.from(java.time.Instant.ofEpochMilli(pairedTs).atZone(zone)));
-                }
-                flowDelta = new DirtyDelta(false, Collections.unmodifiableSet(months), true, true, true);
+                clearPageCache();
             }
+            DirtyDelta flowDelta = deltaForDailyDiff(current, finalDaily, zone);
             bumpRevisions(false, flowDelta);
             CommitmentsRepository.invalidateMemory();
             SpendingWidget.refresh(context);
@@ -737,30 +638,30 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
 
     DailyLedger restoreDailyAndSync(DailyLedger previousDaily, List<PayeeRule> previousRules, java.time.ZoneId zone) throws Exception {
         synchronized (LOCK) {
-            var restoredRules = new LinkedHashMap<String, PayeeRule>();
+            byte[] raw = db.get("daily");
+            DailyLedger current = raw == null ? DailyLedger.EMPTY : DailyLedger.decode(raw);
             db.runInTransaction(() -> {
                 db.put("daily", previousDaily.encode());
                 db.put("summary/dirty", new byte[]{1});
                 db.put("summary/all", new byte[]{1});
-                db.spending().clearPayeeRules();
-                if (previousRules != null) {
-                    for (var r : previousRules) {
-                        var row = new WorkbenchDatabase.PayeeRuleRow();
-                        row.payeeKey = r.payeeKey();
-                        row.flowType = r.flowType().name();
-                        row.category = r.category();
-                        row.createdAt = r.createdAt();
-                        db.spending().upsertPayeeRule(row);
-                        restoredRules.put(r.payeeKey(), r);
-                    }
-                }
+                payeeRuleRepo.replaceAllLocked(db, previousRules);
                 return null;
             });
-            PAYEE_RULE_CACHE.replace(restoredRules);
+            List<Ledger.Message> cachedMsgs = cached != null ? cached.inbox().messages() : null;
+            FinanceAdjustments adj = cached != null ? cached.adjustments()
+                : (cachedFinanceRevision == revision() && cachedFinanceState != null ? cachedFinanceState.data().adjustments() : FinanceAdjustments.EMPTY);
             if (cached != null) cached = new WorkbenchData(cached.inbox(), cached.trips(), previousDaily);
-            var full = cached != null ? cached : readLocked();
-            rebuildParsedIndex(full.inbox().messages(), previousDaily, full.adjustments(), zone);
-            bumpRevisions(false, DirtyDelta.GLOBAL);
+            boolean updatedIncrementally = DailyJournalRepository.tryApplyIncrementalIndexLocked(
+                db, queryRepo, payeeRuleRepo, cachedMsgs, current, previousDaily, adj,
+                null, dictionary(), autoCategorizeEnabled(), zone);
+            if (!updatedIncrementally) {
+                var full = cached != null ? cached : readLocked();
+                rebuildParsedIndex(full.inbox().messages(), previousDaily, full.adjustments(), zone);
+            } else {
+                clearPageCache();
+            }
+            DirtyDelta restoreDelta = deltaForDailyDiff(current, previousDaily, zone);
+            bumpRevisions(false, restoreDelta.isEmpty() ? DirtyDelta.GLOBAL : restoreDelta);
             CommitmentsRepository.invalidateMemory();
             SpendingWidget.refresh(context);
             return previousDaily;
@@ -1005,26 +906,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
     }
 
     private List<Ledger.Message> decodeMessagesForFingerprints(List<String> fps) throws Exception {
-        if (fps == null || fps.isEmpty()) return Collections.emptyList();
-        var result = new ArrayList<Ledger.Message>(fps.size());
-        for (int offset = 0; offset < fps.size(); offset += 400) {
-            var batch = fps.subList(offset, Math.min(fps.size(), offset + 400));
-            var owners = new ArrayList<String>(batch.size());
-            for (String fp : batch) owners.add("sms:" + fp);
-            var parts = db.parts().readBatch(owners);
-            var byOwner = new HashMap<String, ByteArrayOutputStream>(batch.size() * 2);
-            for (var p : parts) {
-                byOwner.computeIfAbsent(p.owner, k -> new ByteArrayOutputStream()).write(p.payload);
-            }
-            for (String fp : batch) {
-                var bos = byOwner.get("sms:" + fp);
-                if (bos == null) continue;
-                byte[] clear = WorkbenchDatabase.decodePayload(bos.toByteArray());
-                var msgs = Archive.decodeRows(clear).messages();
-                if (!msgs.isEmpty()) result.add(msgs.get(0));
-            }
-        }
-        return result;
+        return queryRepo.decodeMessagesForFingerprints(fps);
     }
 
     private static List<Ledger.Message> decodeChunksCursor(android.database.Cursor cursor) throws Exception {
@@ -1685,43 +1567,11 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
                 long last;
                 Set<String> deleted;
                 synchronized (LOCK) {
-                    var prefs = context.getSharedPreferences("phone_sms", Context.MODE_PRIVATE);
-                    // Commit Room first; a crash before clearing prefs safely repeats migration.
-                    if (!db.parts().exists("sync/provider-id") && prefs.contains("last_provider_id")) {
-                        long legacy = prefs.getLong("last_provider_id", -1);
-                        db.runInTransaction(() -> { saveProviderId(legacy); return null; });
-                    }
-                    last = db.parts().exists("sync/provider-id")
-                        ? new DataInputStream(new ByteArrayInputStream(db.get("sync/provider-id"))).readLong()
-                        : -1L;
-                    if (prefs.contains("last_provider_id") && !prefs.edit().remove("last_provider_id").commit())
-                        throw new IOException("Could not finish checkpoint migration.");
+                    last = SmsSyncCoordinator.readOrMigrateProviderIdLocked(context, db);
                     deleted = cached != null ? cached.inbox().deleted() : readDeletedOnly();
                 }
                 long[] highest = {last};
-                PhoneInbox.Progress effectiveProgress = new PhoneInbox.Progress() {
-                    @Override public void onProgress(int processed, int total, List<Ledger.Message> snapshot) {
-                        if (progress != null) {
-                            progress.onProgress(processed, total, snapshot);
-                        } else {
-                            var ui = activeUiSyncProgress;
-                            if (ui != null) ui.onProgress(processed, total, snapshot);
-                        }
-                    }
-                    @Override public boolean isPaused() {
-                        if (progress != null) return progress.isPaused();
-                        var ui = activeUiSyncProgress;
-                        return ui != null && ui.isPaused();
-                    }
-                    @Override public void onStage(String stage) {
-                        if (progress != null) {
-                            progress.onStage(stage);
-                        } else {
-                            var ui = activeUiSyncProgress;
-                            if (ui != null) ui.onStage(stage);
-                        }
-                    }
-                };
+                PhoneInbox.Progress effectiveProgress = SmsSyncCoordinator.createProgressRelay(progress, () -> activeUiSyncProgress);
                 var latest = PhoneInbox.read(context.getContentResolver(), Integer.MAX_VALUE, deleted, last, highest, effectiveProgress);
                 if (highest[0] == last) return cached;
                 if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException("SMS sync stopped.");
@@ -1729,9 +1579,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
                 synchronized (LOCK) {
                     // Cancellation may arrive in the stage callback or while waiting for LOCK.
                     checkSyncInterrupted();
-                    long currentLast = db.parts().exists("sync/provider-id")
-                        ? new DataInputStream(new ByteArrayInputStream(db.get("sync/provider-id"))).readLong()
-                        : -1L;
+                    long currentLast = SmsSyncCoordinator.readProviderId(db);
                     long nextHighest = Math.max(currentLast, highest[0]);
                     if (latest.isEmpty()) {
                         db.runInTransaction(() -> { saveProviderId(nextHighest); return null; });
@@ -1871,20 +1719,28 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
             var priorFinance = cachedFinanceRevision == revision() ? cachedFinanceState : null;
             db.runInTransaction(() -> {
                 db.put("daily", next.encode());
-                TeachingRuleStore.persist(db,next);
+                TeachingRuleStore.persist(db, next);
                 db.put("summary/dirty", new byte[]{1});
                 db.put("summary/all", new byte[]{1});
                 syncPayeeRulesToRoomLocked(next, loadPayeeRulesLocked());
                 return next;
             });
             TeachingRules.install(TeachingRules.from(next));
-            if (cached != null) {
-                cached = new WorkbenchData(cached.inbox(), cached.trips(), next);
-                var adjusted = cached.adjustments();
+            List<Ledger.Message> cachedMsgs = cached != null ? cached.inbox().messages() : null;
+            FinanceAdjustments adjusted = cached != null ? cached.adjustments()
+                : (priorFinance != null ? priorFinance.data().adjustments() : FinanceAdjustments.EMPTY);
+            if (cached != null) cached = new WorkbenchData(cached.inbox(), cached.trips(), next);
+            var zone = java.time.ZoneId.systemDefault();
+            boolean updatedIncrementally = DailyJournalRepository.tryApplyIncrementalIndexLocked(
+                db, queryRepo, payeeRuleRepo, cachedMsgs, current, next, adjusted,
+                null, dictionary(), autoCategorizeEnabled(), zone);
+            if (!updatedIncrementally && cached != null) {
                 if (parsedIndexNeedsRebuild(next, adjusted, cached.inbox().messages().size()))
-                    rebuildParsedIndex(cached.inbox().messages(), next, adjusted, java.time.ZoneId.systemDefault());
+                    rebuildParsedIndex(cached.inbox().messages(), next, adjusted, zone);
+            } else if (updatedIncrementally) {
+                clearPageCache();
             }
-            DirtyDelta dailyDelta = deltaForDailyDiff(current, next, java.time.ZoneId.systemDefault());
+            DirtyDelta dailyDelta = deltaForDailyDiff(current, next, zone);
             bumpRevisions(false, dailyDelta);
             CommitmentsRepository.invalidateMemory();
             if (priorFinance != null) {
@@ -2079,6 +1935,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         }
         if (!parsedBatch.isEmpty()) db.parts().saveTransactions(parsedBatch);
         if (!allocBatch.isEmpty()) db.spending().saveAllocations(allocBatch);
+        DailyJournalRepository.saveIndexMetaLocked(db, ParsedSmsIndex.PARSER_VERSION, rulesVer, totalRows);
         db.put("sms-index", bytes.toByteArray());
         if (old == null || !old.deleted().equals(next.deleted()))
             db.put("sms-deleted", Archive.encode(new Archive.State(Collections.emptyList(),next.deleted())));
@@ -2203,9 +2060,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
     }
 
     private void saveProviderId(long id) throws IOException {
-        var bytes = new ByteArrayOutputStream();
-        try (var out = new DataOutputStream(bytes)) { out.writeLong(id); }
-        db.put("sync/provider-id", bytes.toByteArray());
+        SmsSyncCoordinator.saveProviderId(db, id);
     }
 
     private static void checkSyncInterrupted() throws java.io.InterruptedIOException {
@@ -2249,7 +2104,13 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         });
         TeachingRules.install(TeachingRules.from(next.daily()));
         if (previous != null && previous.daily() != next.daily() && previous.inbox() == next.inbox()) {
-            rebuildParsedIndex(next.inbox().messages(), next.daily(), next.adjustments(), java.time.ZoneId.systemDefault());
+            var zone = java.time.ZoneId.systemDefault();
+            boolean updatedIncrementally = DailyJournalRepository.tryApplyIncrementalIndexLocked(
+                db, queryRepo, payeeRuleRepo, next.inbox().messages(), previous.daily(), next.daily(), next.adjustments(),
+                null, dictionary(), autoCategorizeEnabled(), zone);
+            if (!updatedIncrementally) {
+                rebuildParsedIndex(next.inbox().messages(), next.daily(), next.adjustments(), zone);
+            }
         }
         bumpRevisions(previous.inbox() != data.inbox(), writtenDelta[0]);
         cached = data;

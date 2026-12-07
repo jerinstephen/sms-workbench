@@ -231,6 +231,12 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
         List<BankMovementMeta> bankMovementMetasSince(long minSinceMs);
         @Query("SELECT fingerprint, timestamp, amount, direction, bank, account_suffix AS accountSuffix, credit_card AS creditCard, flow_type AS flowType, effective_spend_paise AS effectiveSpendPaise, merchant FROM transactions WHERE is_financial = 1 AND bank IS NOT NULL AND (credit_card = 1 OR (account_suffix IS NOT NULL AND direction IN ('BILL', 'TRANSFER', 'REFUND'))) ORDER BY timestamp DESC, fingerprint ASC")
         List<CardTxMeta> cardTransactionMetas();
+        @Query("SELECT * FROM transactions WHERE fingerprint IN (:fps)")
+        List<TransactionRow> transactionsFor(List<String> fps);
+        @Query("SELECT fingerprint FROM transactions WHERE is_financial = 1 AND merchant = :merchantKey AND timestamp >= :sinceMs")
+        List<String> financialFingerprintsForMerchantSince(String merchantKey, long sinceMs);
+        @Query("SELECT DISTINCT bank, account_suffix AS accountSuffix FROM transactions WHERE is_financial = 1 AND credit_card = 1 AND bank IS NOT NULL AND account_suffix IS NOT NULL AND account_suffix != ''")
+        List<CreditCardPair> knownCreditCardAccounts();
     }
 
     @Dao
@@ -300,6 +306,9 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
 
         @Query("DELETE FROM transaction_allocations WHERE fingerprint = :fp")
         void deleteAllocationsFor(String fp);
+
+        @Query("DELETE FROM transaction_allocations WHERE fingerprint IN (:fps)")
+        void deleteAllocationsForBatch(List<String> fps);
 
         @Query("DELETE FROM transaction_allocations")
         void clearAllocations();
@@ -380,6 +389,11 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
         @NonNull public String flowType = "";
         public long effectiveSpendPaise;
         public String merchant;
+    }
+
+    public static class CreditCardPair {
+        public String bank;
+        public String accountSuffix;
     }
 
     abstract Parts parts();

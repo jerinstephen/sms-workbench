@@ -313,6 +313,9 @@ class MainThreadSafetyCheck(unittest.TestCase):
             "UpiPaydayWidget.java",
             "FinancialProjection.java",
             "HomeSummaryController.java",
+            "DailyJournalRepository.java",
+            "LedgerQueryRepository.java",
+            "JournalMutationCoordinator.java",
         }
         java_files = sorted(str(p) for p in Path("app/src/main/java/app/smsworkbench").glob("*.java"))
         pure_files = [

@@ -19,14 +19,12 @@ import android.provider.Settings;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
-import android.util.Xml;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.*;
 import org.json.JSONObject;
-import org.xmlpull.v1.XmlPullParser;
 import java.io.*;
 import java.math.BigDecimal;
 import java.net.URL;
@@ -3246,23 +3244,7 @@ public final class MainActivity extends GateActivity {
                 }
                 nextDaily = d;
             } else {
-                DailyLedger applied = store.applyFlowChange(items, flow, null, rule, zone);
-                if ((categoryId != null && !categoryId.isEmpty()) || merchantTitle != null) {
-                    applied = store.putDailyOnly(cur -> {
-                        DailyLedger d = cur;
-                        if (categoryId != null && !categoryId.isEmpty()) {
-                            for (var m : items) d = d.with("category:" + m.fingerprint(), categoryId);
-                        }
-                        if (merchantTitle != null && categoryId != null) {
-                            String vKey = DailyLedger.key(merchantTitle);
-                            if (!vKey.isEmpty()) {
-                                d = d.with("merchant:" + vKey, categoryId).with("merchantdate:" + vKey, Long.toString(merchantDateSince));
-                            }
-                        }
-                        return d;
-                    });
-                }
-                nextDaily = applied;
+                nextDaily = store.applyFlowChange(items, flow, null, rule, categoryId, merchantTitle, merchantDateSince, zone);
             }
             return new InboxData(nextDaily);
         }, result -> {
@@ -4270,15 +4252,7 @@ public final class MainActivity extends GateActivity {
                 if (rule != null && nextFlow != FlowType.NOT_ME) d = PayeeRule.writeToDaily(d, rule);
                 updatedDaily = d;
             } else {
-                DailyLedger applied = store.applyFlowChange(targets, nextFlow, pairedFp, rule, zone);
-                if (explicitCategory != null && !explicitCategory.isEmpty()) {
-                    applied = store.putDailyOnly(cur -> {
-                        DailyLedger n = cur;
-                        for (var m : targets) n = n.with("category:" + m.fingerprint(), explicitCategory);
-                        return n;
-                    });
-                }
-                updatedDaily = applied;
+                updatedDaily = store.applyFlowChange(targets, nextFlow, pairedFp, rule, explicitCategory, null, 0L, zone);
             }
             return new InboxData(updatedDaily);
         }, result -> {
@@ -5878,7 +5852,7 @@ public final class MainActivity extends GateActivity {
         return MoneyFormat.signedCompact(value);
     }
 
-    private String money(BigDecimal value) {
+    String money(BigDecimal value) {
         return MoneyFormat.compact(value);
     }
 
@@ -6424,7 +6398,7 @@ public final class MainActivity extends GateActivity {
     private PaydayPlan.Today homePlan;
     private List<ParsedSmsIndex.Row> derivedRows = Collections.emptyList();
 
-    private final class InboxData {
+    final class InboxData {
         final List<Ledger.Message> items;
         final Set<String> deleted;
         final Map<YearMonth, Map<String, BigDecimal>> totals;
@@ -6454,29 +6428,22 @@ public final class MainActivity extends GateActivity {
             this.items = messages;
             this.deleted = deletedMessages;
             this.adjusted = adjustments;
-            this.finance = nextDaily;
-            var financialItems = !financialMessagesCache.isEmpty() || items.isEmpty()
+            this.financial = !financialMessagesCache.isEmpty() || items.isEmpty()
                 ? financialMessagesCache
                 : ParsedSmsIndex.filterFinancial(items);
-            this.financial = financialItems;
-            long nowMs = System.currentTimeMillis();
-            var rules = store != null && !demo ? store.allPayeeRules() : PayeeRule.fromDaily(nextDaily);
-            var spending = SpendingLedger.build(financialItems, nextDaily, adjusted, rules, null, null, true, zone, nowMs);
-            this.totals = new TreeMap<>();
-            for (var r : spending.allRows()) {
-                if (!r.countsAsSpend(nowMs)) continue;
-                var period = YearMonth.from(Instant.ofEpochMilli(r.message().date).atZone(zone));
-                var buckets = totals.computeIfAbsent(period, k -> new HashMap<>());
-                r.categoryPaise().forEach((k, paise) -> buckets.merge(k, CategorySplit.rupees(paise), BigDecimal::add));
-            }
-            this.analytics = MonthAnalytics.index(financialItems, zone, adjusted, nextDaily);
-            this.balances = cardPayLinksChanged(MainActivity.this.daily, nextDaily)
-                ? BankBalances.history(financialItems, zone, nextDaily)
-                : MainActivity.this.bankBalances;
-            this.cards = MainActivity.this.cardAccounts;
-            this.plan = PaydayPlan.today(nextDaily, financialItems, adjusted, LocalDate.now(zone), zone, balances);
+            var projected = JournalMutationCoordinator.projectDailyUpdate(
+                store, demo, zone, MainActivity.this.daily, nextDaily, adjusted, this.financial,
+                MainActivity.this.cachedSpendingLedger, MainActivity.this.spendingByMonth,
+                MainActivity.this.analytics, MainActivity.this.bankBalances, MainActivity.this.cardAccounts
+            );
+            this.finance = projected.finance();
+            this.totals = projected.totals();
+            this.analytics = projected.analytics();
+            this.balances = projected.balances();
+            this.cards = projected.cards();
+            this.plan = projected.plan();
             this.derived = MainActivity.this.derivedRows;
-            this.spending = spending;
+            this.spending = projected.spending();
         }
 
         InboxData(Archive.State state, FinanceAdjustments adjusted, DailyLedger finance) {
@@ -6495,20 +6462,6 @@ public final class MainActivity extends GateActivity {
             this.spending = projection.spending;
         }
     }
-
-    private static boolean cardPayLinksChanged(DailyLedger prev, DailyLedger next) {
-        if (prev == next) return false;
-        var keys = new HashSet<String>();
-        if (prev != null) for (String k : prev.keys()) if (k.startsWith("cardpayacct:")) keys.add(k);
-        if (next != null) for (String k : next.keys()) if (k.startsWith("cardpayacct:")) keys.add(k);
-        for (String k : keys) {
-            String a = prev == null ? "" : prev.get(k);
-            String b = next == null ? "" : next.get(k);
-            if (!a.equals(b)) return true;
-        }
-        return false;
-    }
-
 
     private void withFullArchive(Runnable action) {
         if (archiveReady || demo || store == null) {
@@ -6553,7 +6506,7 @@ public final class MainActivity extends GateActivity {
             if (ParsedSmsIndex.rulesVersion(previousJournal, previousAdjustments, autoEnabled)
                     == ParsedSmsIndex.rulesVersion(nextDaily, previousAdjustments, autoEnabled)) {
                 DeductionsModel.Prepared dedPrep = null;
-                if (full && dailySaveAffectsCommitments(previousJournal, nextDaily)) {
+                if (full && JournalMutationCoordinator.dailySaveAffectsCommitments(previousJournal, nextDaily)) {
                     var commSnap = CommitmentsRepository.recomputeIncremental(
                         this, rowsSnapshot, nextDaily, previousAdjustments,
                         store.allPayeeRules(), balancesSnapshot, zone
@@ -6607,22 +6560,6 @@ public final class MainActivity extends GateActivity {
                 render();
             }
         });
-    }
-
-    private static boolean dailySaveAffectsCommitments(DailyLedger prev, DailyLedger next) {
-        var keys = new HashSet<>(prev.keys());
-        keys.addAll(next.keys());
-        for (String key : keys) {
-            if (!Objects.equals(prev.get(key), next.get(key))) {
-                if (key.startsWith("commit") || key.startsWith("expectedemi:") || key.startsWith("emipaid:")
-                        || key.startsWith("manualbill:") || key.startsWith("paid:") || key.startsWith("billmatch:")
-                        || key.startsWith("due") || key.startsWith("payday:") || key.startsWith("cardpayacct:")
-                        || key.startsWith("salaryov:")) {
-                    return true;
-                }
-            }
-        }
-        return false;
     }
 
     void flushPendingRefresh() {
@@ -6734,169 +6671,43 @@ public final class MainActivity extends GateActivity {
         saveHomeSummaryAsync(data);
     }
 
-    private void choose(int action, boolean create) {
-        if (busy) { toast("Please Wait Until the Current Task Finishes."); return; }
-        if (!archiveReady) { toast("Loading Inbox… Please Try Again."); return; }
-        Intent intent = new Intent(create ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT)
-            .addCategory(Intent.CATEGORY_OPENABLE).setType(create ? "application/octet-stream" : "*/*");
-        if (create) intent.putExtra(Intent.EXTRA_TITLE, "sms-workbench-" + LocalDate.now() + ".swb");
-        startActivityForResult(intent, action);
-    }
-
-    @Override protected void onActivityResult(int action, int result, Intent data) {
-        super.onActivityResult(action, result, data);
-        if (result != RESULT_OK || data == null || data.getData() == null) return;
-        Uri uri = data.getData();
-        whenUnlocked(() -> {
-            if (action == FORECAST_MODEL) {
-                installForecastModel(() -> getContentResolver().openInputStream(uri));
-                return;
-            }
-            if (action == STATEMENT_CSV) { previewStatement(uri); return; }
-            if (action == BACKUP_FOLDER) {
-                scheduleBackups(uri, data.getFlags());
-            } else if (action == IMPORT) {
-                ingest(() -> readXml(uri));
-            } else if (action == RESTORE || action == BACKUP) {
-                passphrase(action, uri);
-            }
-        });
-    }
-
-    private void previewStatement(Uri uri) {
-        var existing=messages;
-        run(() -> {
-            try(var stream=getContentResolver().openInputStream(uri)) {
-                if(stream==null) throw new IOException("Cannot read statement.");
-                return StatementCsv.preview(new InputStreamReader(new ByteArrayInputStream(Archive.readBounded(stream)),StandardCharsets.UTF_8),existing,zone);
-            }
-        }, rows -> {
-            boolean[] chosen=new boolean[rows.size()];
-            String[] labels=new String[rows.size()];
-            for(int i=0;i<rows.size();i++) {
-                var r=rows.get(i); var m=r.entry();
-                labels[i]=r.status()+" · "+DailyLedger.vendor(m)+" · "+money(m.transaction().amount)+" · "+Instant.ofEpochMilli(m.date).atZone(zone).toLocalDate();
-            }
-            PrivacyDialog.builder(this).setTitle(R.string.ui_title_statement_preview_select_missing_entries_33edfe)
-                .setMultiChoiceItems(labels,chosen,(dialog,index,checked)->{
-                    if(checked && !rows.get(index).status().equals("Missing")) {
-                        ((AlertDialog)dialog).getListView().setItemChecked(index,false); chosen[index]=false;
-                    }
-                }).setNegativeButton(R.string.ui_button_cancel_19766e,null).setPositiveButton(R.string.ui_button_import_selected_c1a5a5,(dialog,w)->{
-                    var entries=new ArrayList<Ledger.Message>();
-                    for(int i=0;i<chosen.length;i++) if(chosen[i] && rows.get(i).status().equals("Missing")) entries.add(rows.get(i).entry());
-                    if(!entries.isEmpty()) run(()->new InboxData(store.appendStatement(entries)), result->{setInbox(result);render();toast("Statement imported.");});
-                }).show();
-        });
-    }
-
-    private void scheduleBackups(Uri folder, int granted) {
-        var fields = column();
-        var key = secret("Backup passphrase (12+ characters)");
-        var again = secret("Repeat passphrase");
-        fields.addView(key);
-        fields.addView(again);
-        text(fields, "Workbench uses this passphrase to create and verify a new encrypted file in the chosen folder.", 14, MUTED, false);
-        var dialog = PrivacyDialog.builder(this).setTitle(R.string.ui_title_enable_scheduled_backups_adcf06).setView(fields)
-            .setNegativeButton(R.string.ui_button_cancel_19766e, null).setPositiveButton(R.string.ui_button_enable_5342e0, null).show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
-            String passphrase = key.getText().toString();
-            if (passphrase.length() < 12 || !passphrase.contentEquals(again.getText())) {
-                again.setError("Enter the same passphrase twice, with at least 12 characters.");
-                return;
-            }
-            dialog.dismiss();
-            run(() -> {
-                int mode = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
-                if ((granted & mode) != mode) throw new IOException("Choose a folder that allows reading and writing.");
-                getContentResolver().takePersistableUriPermission(folder, mode);
-                try { ScheduledBackups.configure(this, folder, passphrase); }
-                catch (Exception error) {
-                    getContentResolver().releasePersistableUriPermission(folder, mode);
-                    throw error;
-                }
-                return true;
-            }, ignored -> { toast("Daily encrypted backups enabled."); render(); });
-        });
-    }
-
-    private void passphrase(int action, Uri uri) {
-        boolean exporting = action == BACKUP;
-        var fields = column();
-        EditText first = secret(exporting ? "New passphrase (12+ characters)" : "Backup passphrase");
-        fields.addView(first);
-        EditText confirm = secret("Repeat passphrase");
-        if (exporting) fields.addView(confirm);
-        var dialog = PrivacyDialog.builder(this).setTitle(exporting ? "Encrypt backup" : "Unlock backup")
-            .setView(fields).setNegativeButton(R.string.ui_button_cancel_19766e, null).setPositiveButton(R.string.ui_button_continue_31fbef, null).create();
-        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
-            String password = first.getText().toString();
-            if (password.isEmpty() || (exporting && password.length() < 12)) {
-                first.setError("Enter a passphrase of at least 12 characters for a new backup."); return;
-            }
-            if (exporting && !password.contentEquals(confirm.getText())) {
-                confirm.setError("Passphrases differ."); return;
-            }
-            char[] key = password.toCharArray();
-            dialog.dismiss();
-            if (exporting) {
-                run(() -> {
-                    try {
-                        byte[] file = Vault.encrypt(store.readForBackup().encode(), key);
-                        try (var output = getContentResolver().openOutputStream(uri, "wt")) {
-                            if (output == null) throw new IOException("Could not open the destination.");
-                            output.write(file);
-                        }
-                        return true;
-                    } finally {
-                        Arrays.fill(key, '\0');
-                    }
-                }, success -> toast("Encrypted backup saved."));
-            } else {
-                run(() -> {
-                    try (var input = getContentResolver().openInputStream(uri)) {
-                        var backup = WorkbenchData.decode(Vault.decrypt(Archive.readBounded(input), key));
-                        return new InboxData(store.restore(backup));
-                    } finally {
-                        Arrays.fill(key, '\0');
-                    }
-                }, result -> {
-                    setInbox(result);
-                    demo = false;
-                    clearSelection();
-                    threadSender = null;
-                    filter = "All";
-                    query = "";
-                    visible = RECENT_MESSAGES;
-                    page = "Inbox";
-                    render();
-                    toast("Encrypted backup restored.");
-                });
-            }
-        }));
-        dialog.show();
-    }
-
-    private void ingest(Task<List<Ledger.Message>> reader) {
-        ingest(reader, "Messages loaded.", "No supported SMS messages found.", "Inbox");
-    }
-
-    private void ingest(Task<List<Ledger.Message>> reader, String success, String empty, String destination) {
-        ingestArchive(() -> new Archive.State(reader.run(), Collections.emptySet()), success, empty, destination);
-    }
-
-    private void ingestArchive(Task<Archive.State> reader, String success, String empty, String destination) {
-        if (busy || !archiveReady) return;
-        var source = new Archive.State(demo ? Collections.emptyList() : messages, deletedMessages);
-        run(() -> {
-            var incoming = reader.run();
-            if (BuildConfig.FINANCE_ONLY) incoming = BankSmsScope.filter(incoming);
-            if (incoming.messages().isEmpty() && incoming.deleted().isEmpty()) throw new IOException(empty);
-            var merged = Archive.merge(source, incoming);
+    private final BackupCoordinator.Host backupHost = new BackupCoordinator.Host() {
+        @Override public MainActivity activity() { return MainActivity.this; }
+        @Override public WorkbenchStore store() { return store; }
+        @Override public ZoneId zone() { return zone; }
+        @Override public boolean isBusy() { return busy; }
+        @Override public boolean isArchiveReady() { return archiveReady; }
+        @Override public boolean isDemo() { return demo; }
+        @Override public List<Ledger.Message> currentMessages() { return messages; }
+        @Override public Set<String> deletedMessages() { return deletedMessages; }
+        @Override public <T> void runTask(Task<T> task, java.util.function.Consumer<T> done) { run(task, done); }
+        @Override public InboxData importStatementEntries(List<Ledger.Message> entries) throws Exception {
+            return new InboxData(store.appendStatement(entries));
+        }
+        @Override public void onStatementImported(InboxData result) {
+            setInbox(result); render(); toast("Statement imported.");
+        }
+        @Override public InboxData restoreBackupData(WorkbenchData backup) throws Exception {
+            return new InboxData(store.restore(backup));
+        }
+        @Override public void onBackupRestored(InboxData result) {
+            setInbox(result);
+            demo = false;
+            clearSelection();
+            threadSender = null;
+            filter = "All";
+            query = "";
+            visible = RECENT_MESSAGES;
+            page = "Inbox";
+            render();
+            toast("Encrypted backup restored.");
+        }
+        @Override public InboxData mergeAndSaveArchive(Archive.State merged) throws Exception {
             var data = new InboxData(merged);
             save(merged);
             return data;
-        }, result -> {
+        }
+        @Override public void onMessagesMerged(InboxData result, String success, String destination) {
             setInbox(result);
             demo = false;
             clearSelection();
@@ -6908,39 +6719,40 @@ public final class MainActivity extends GateActivity {
             page = destination;
             render();
             toast(success);
+        }
+        @Override public void render() { MainActivity.this.render(); }
+        @Override public void toast(String message) { MainActivity.this.toast(message); }
+        @Override public String money(BigDecimal amount) { return MainActivity.this.money(amount); }
+    };
+
+    private void choose(int action, boolean create) {
+        BackupCoordinator.chooseDocument(backupHost, action, create);
+    }
+
+    @Override protected void onActivityResult(int action, int result, Intent data) {
+        super.onActivityResult(action, result, data);
+        if (result != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        int flags = data.getFlags();
+        whenUnlocked(() -> {
+            if (action == FORECAST_MODEL) {
+                installForecastModel(() -> getContentResolver().openInputStream(uri));
+                return;
+            }
+            BackupCoordinator.handleActivityResult(backupHost, action, uri, flags);
         });
     }
 
-    private List<Ledger.Message> readXml(Uri uri) throws Exception {
-        byte[] bytes;
-        try (var input = getContentResolver().openInputStream(uri)) { bytes = Archive.readBounded(input); }
-        var parser = Xml.newPullParser();
-        parser.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false);
-        parser.setInput(new ByteArrayInputStream(bytes), null);
-        var result = new ArrayList<Ledger.Message>();
-        boolean rootFound = false;
-        for (int event = parser.nextToken(); event != XmlPullParser.END_DOCUMENT; event = parser.nextToken()) {
-            if (event == XmlPullParser.DOCDECL) throw new IOException("XML document declarations are unsupported.");
-            if (event != XmlPullParser.START_TAG) continue;
-            if (parser.getDepth() == 1) {
-                if (!"smses".equals(parser.getName())) throw new IOException("Expected an SMS backup XML file.");
-                rootFound = true;
-            }
-            if (parser.getDepth() != 2 || !"sms".equals(parser.getName())) continue;
-            String sender = parser.getAttributeValue(null, "address");
-            String body = parser.getAttributeValue(null, "body");
-            if (sender == null || body == null) continue;
-            int type = Integer.parseInt(parser.getAttributeValue(null, "type"));
-            if (type != 1 && type != 2) continue;
-            long date = Long.parseLong(parser.getAttributeValue(null, "date"));
-            if (body.length() > 256 * 1024 || result.size() >= Archive.MAX_MESSAGES) {
-                throw new IOException("SMS XML exceeds the archive limits.");
-            }
-            var message = new Ledger.Message(sender, body, date, type, false);
-            if (!BuildConfig.FINANCE_ONLY || BankSmsScope.includes(message)) result.add(message);
-        }
-        if (!rootFound) throw new IOException("Expected an SMS backup XML file.");
-        return result;
+    private void ingest(Task<List<Ledger.Message>> reader) {
+        ingest(reader, "Messages loaded.", "No supported SMS messages found.", "Inbox");
+    }
+
+    private void ingest(Task<List<Ledger.Message>> reader, String success, String empty, String destination) {
+        BackupCoordinator.ingest(backupHost, reader, success, empty, destination);
+    }
+
+    private void ingestArchive(Task<Archive.State> reader, String success, String empty, String destination) {
+        BackupCoordinator.ingestArchive(backupHost, reader, success, empty, destination);
     }
 
     private void star(Ledger.Message item) {
@@ -7147,7 +6959,7 @@ public final class MainActivity extends GateActivity {
             new int[]{MUTED, foreground}));
     }
 
-    private EditText secret(String hint) {
+    EditText secret(String hint) {
         var input = new EditText(this);
         input.setHint(hint);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
