@@ -8,6 +8,7 @@
 - Preserve existing Room and backup compatibility. Add migration, backup restore, and synthetic inbox regression checks.
 - Restore the optional Home support reminder and keep the Balance After Commitments widget routed to Deductions.
 - Keep previously loaded tab data visible during background refreshes. Prepare Activity groups off the UI thread and show payments in groups of 25. [30,000-SMS navigation test](docs/startup-benchmark.md#tab-navigation-with-30000-sms)
+- Eliminate tab-navigation lag across 30,000+ SMS inboxes via shared bounded `PreparedCache` (cleared on day/zone changes and PIN lock), per-month `DirtyDelta` invalidation, off-main `InsightsModel`/`AccountsModel`/`DeductionsModel` workers, lock-free SQLite WAL aggregate queries, `MainActivity` `buildShell()`/`showPage()` reuse with per-tab scroll preservation, stale-while-revalidate rendering with layout-matched skeletons, and background current-month warm-up without full-archive loading.
 - Align CI checks, validate edition manifests, make release artifacts traceable, and keep unsigned release candidates in draft.
 
 See the [Code Review Report](docs/code-review-report.md) for commits and verification.

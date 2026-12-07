@@ -113,3 +113,24 @@ flowchart LR
     DEF --> SET
     SET --> EXP["Export PDF / Plain Text / Share UPI Request"]
 ```
+
+---
+
+## 7. Tab Navigation, Stale-While-Revalidate & Background Warm-Up
+
+```mermaid
+flowchart TD
+    T["Tab Tap (MainActivity.navigate -> showPage)"] --> SHELL["Reuse Inflated Shell + Swap Content + Restore tabScrollY"]
+    SHELL --> HIT{"PreparedCache Hit?"}
+    HIT -- Yes (Fresh or Stale) --> BIND["Bind Cached Prepared Immediately (Zero Blank Flash)"]
+    HIT -- No --> SKEL["Render Layout-Matched Skeleton Bars"]
+    BIND --> STALE{"Matches Revision, Month, Day, Zone & PIN?"}
+    SKEL --> BG["tabWorker: Query Room Aggregates / Bounded Window + Build Prepared"]
+    STALE -- Yes --> DONE["Keep View Untouched"]
+    STALE -- No --> BG
+    BG --> DIFF{"contentSignature() Changed?"}
+    DIFF -- Yes --> REBIND["Rebind Active Page In Place"]
+    DIFF -- No --> DONE
+    IDLE["Post-Home Idle (summaryReady)"] --> WARM["Warm Current-Month Insights, Accounts & Activity (THREAD_PRIORITY_BACKGROUND)"]
+    RAW["Inbox / Message Detail Opened"] --> FULL["Paged SQLite Queries or Deferred Full Archive Load"]
+```
