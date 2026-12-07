@@ -72,6 +72,8 @@ public final class MainActivity extends GateActivity {
     private int EXPENSE_BAR;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final ExecutorService tabWorker = Executors.newFixedThreadPool(2);
+    private final ExecutorService homeCardWorker = Executors.newSingleThreadExecutor();
+    private final ExecutorService warmWorker = Executors.newSingleThreadExecutor();
     private final ExecutorService maintenanceWorker = Executors.newSingleThreadExecutor();
     private final ExecutorService smsExecutor = Executors.newSingleThreadExecutor();
     private final ZoneId zone = ZoneId.systemDefault();
@@ -150,6 +152,7 @@ public final class MainActivity extends GateActivity {
     private boolean demo;
     private boolean archiveReady;
     private boolean summaryReady;
+    private volatile boolean balancesAndCardsReady;
     private long appliedInboxRevision = -1;
     private boolean loadingArchive;
     private HomeActionSummary homeActions = HomeActionSummary.EMPTY;
@@ -1660,11 +1663,12 @@ public final class MainActivity extends GateActivity {
         dropStaleDateOrZoneEntries(today, zone);
         long revision = WorkbenchStore.revision();
         long scope = scopeEpoch(CACHE_ACCOUNTS, null);
-        if (preparingAccounts || (!archiveReady && !summaryReady && !demo) || now - accountsPrepareFailedAt < 10_000) return;
+        if (preparingAccounts || (!archiveReady && !summaryReady && !balancesAndCardsReady && !demo && store == null) || now - accountsPrepareFailedAt < 10_000) return;
         boolean full = archiveReady;
+        boolean needFastFallback = !full && !summaryReady && !balancesAndCardsReady && !demo;
         boolean wantDetails = full || demo;
         var hit = cachedEntry(CACHE_ACCOUNTS, null, AccountsModel.AccountsPrepared.class);
-        if (hit != null && hit.isCurrent(revision, scope, demo, zone, today)
+        if (!needFastFallback && hit != null && hit.isCurrent(revision, scope, demo, zone, today)
                 && hit.value().detailsReady() == wantDetails) return;
         var balances = bankBalances;
         var cards = cardAccounts;
@@ -1679,16 +1683,37 @@ public final class MainActivity extends GateActivity {
         preparingAccounts = true;
         tabWorker.execute(() -> {
             AccountsModel.AccountsPrepared prepared = null;
+            HomeSummaryController.BalanceCardProjection fastProj = null;
             try {
+                var effBalances = balances;
+                var effCards = cards;
+                var effJournal = journal;
+                var effAdjusted = adjusted;
+                if (needFastFallback && activeStore != null) {
+                    fastProj = new HomeSummaryController().refreshBalancesAndCards(activeStore, z);
+                    effBalances = fastProj.balances();
+                    effCards = fastProj.cards();
+                    effJournal = fastProj.daily();
+                    effAdjusted = fastProj.adjustments();
+                }
                 prepared = computeAccountsPrepared(
-                    balances, cards, rows, journal, adjusted, prefReader, contacts, activeStore, full, preview, z, today);
+                    effBalances, effCards, rows, effJournal, effAdjusted, prefReader, contacts, activeStore, full, preview, z, today);
             } catch (Exception unavailable) {
                 SafeLog.failure("MainActivity-prepare-accounts", unavailable);
             }
             final var out = prepared;
+            final var proj = fastProj;
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 preparingAccounts = false;
+                if (proj != null && !archiveReady && !summaryReady && !demo && !balancesAndCardsReady
+                        && proj.revision() == WorkbenchStore.revision()) {
+                    bankBalances = proj.balances();
+                    cardAccounts = proj.cards();
+                    daily = proj.daily();
+                    adjustments = proj.adjustments();
+                    balancesAndCardsReady = true;
+                }
                 if (out == null) {
                     accountsPrepareFailedAt = System.currentTimeMillis();
                     if ("Accounts".equals(page)) showPage(page);
@@ -1711,24 +1736,42 @@ public final class MainActivity extends GateActivity {
         long revision = WorkbenchStore.revision();
         YearMonth targetMonth = month;
         long scope = scopeEpoch(CACHE_BALANCE_HISTORY, targetMonth);
-        if (preparingBalanceHistory || (!archiveReady && !summaryReady && !demo) || now - balanceHistoryPrepareFailedAt < 10_000) return;
+        if (preparingBalanceHistory || (!archiveReady && !summaryReady && !balancesAndCardsReady && !demo && store == null)
+                || now - balanceHistoryPrepareFailedAt < 10_000) return;
+        boolean needFastFallback = !archiveReady && !summaryReady && !balancesAndCardsReady && !demo;
         var hit = cachedEntry(CACHE_BALANCE_HISTORY, targetMonth, AccountsModel.BalanceHistoryPrepared.class);
-        if (hit != null && hit.isCurrent(revision, scope, demo, zone, today)) return;
+        if (!needFastFallback && hit != null && hit.isCurrent(revision, scope, demo, zone, today)) return;
         var balances = bankBalances;
+        var activeStore = store;
         boolean preview = demo;
         ZoneId z = zone;
         preparingBalanceHistory = true;
         tabWorker.execute(() -> {
             AccountsModel.BalanceHistoryPrepared prepared = null;
+            HomeSummaryController.BalanceCardProjection fastProj = null;
             try {
-                prepared = AccountsScreenBinder.prepareBalanceHistory(targetMonth, balances, System.currentTimeMillis());
+                var effBalances = balances;
+                if (needFastFallback && activeStore != null) {
+                    fastProj = new HomeSummaryController().refreshBalancesAndCards(activeStore, z);
+                    effBalances = fastProj.balances();
+                }
+                prepared = AccountsScreenBinder.prepareBalanceHistory(targetMonth, effBalances, System.currentTimeMillis());
             } catch (Exception unavailable) {
                 SafeLog.failure("MainActivity-prepare-balance-history", unavailable);
             }
             final var out = prepared;
+            final var proj = fastProj;
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 preparingBalanceHistory = false;
+                if (proj != null && !archiveReady && !summaryReady && !demo && !balancesAndCardsReady
+                        && proj.revision() == WorkbenchStore.revision()) {
+                    bankBalances = proj.balances();
+                    cardAccounts = proj.cards();
+                    daily = proj.daily();
+                    adjustments = proj.adjustments();
+                    balancesAndCardsReady = true;
+                }
                 if (out == null) {
                     balanceHistoryPrepareFailedAt = System.currentTimeMillis();
                     if ("Balance history".equals(page)) showPage(page);
@@ -1779,7 +1822,7 @@ public final class MainActivity extends GateActivity {
                 loadingWeeklyAllowance = true;
                 var activeStore = store;
                 ZoneId z = zone;
-                tabWorker.execute(() -> {
+                homeCardWorker.execute(() -> {
                     WorkbenchStore.WeeklyAllowanceState nextState = null;
                     try { nextState = WeeklyAllowanceNotifications.snapshot(this, activeStore, z, System.currentTimeMillis()); }
                     catch (Exception unavailable) { SafeLog.failure("MainActivity-weekly-allowance", unavailable); }
@@ -1990,7 +2033,7 @@ public final class MainActivity extends GateActivity {
                     if (fingerprint == null || fingerprint.isEmpty()) return;
                     var finSnapshot = financialInput(messages);
                     var activeStore = store;
-                    tabWorker.execute(() -> {
+                    homeCardWorker.execute(() -> {
                         Ledger.Message found = null;
                         for (var m : finSnapshot) {
                             if (fingerprint.equals(m.fingerprint())) {
@@ -5928,13 +5971,28 @@ public final class MainActivity extends GateActivity {
         knownMonths.add(targetMonth);
         var activeStore = store;
 
-        tabWorker.execute(() -> {
+        warmWorker.execute(() -> {
             int priorPriority = android.os.Process.myTid() > 0
                 ? android.os.Process.getThreadPriority(android.os.Process.myTid()) : 0;
             try {
                 android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
             } catch (Throwable ignored) {}
             try {
+                if (needAccounts && !isDestroyed() && !preparingAccounts) {
+                    try {
+                        var acctOut = computeAccountsPrepared(
+                            balances, cards, rows, journal, adjusted, prefReader, contacts, activeStore, full, preview, z, today);
+                        if (acctOut != null) {
+                            runOnUiThread(() -> {
+                                if (!isDestroyed()) commitPreparedResult(
+                                    CACHE_ACCOUNTS, null, accountsScope, preview, z, acctOut.computedAt(), acctOut,
+                                    "Accounts".equals(page));
+                            });
+                        }
+                    } catch (Exception unavailable) {
+                        SafeLog.failure("MainActivity-warm-accounts", unavailable);
+                    }
+                }
                 if (needInsights && !isDestroyed() && !preparingInsights) {
                     try {
                         var insOut = computeInsightsPrepared(
@@ -5949,21 +6007,6 @@ public final class MainActivity extends GateActivity {
                         }
                     } catch (Exception unavailable) {
                         SafeLog.failure("MainActivity-warm-insights", unavailable);
-                    }
-                }
-                if (needAccounts && !isDestroyed() && !preparingAccounts) {
-                    try {
-                        var acctOut = computeAccountsPrepared(
-                            balances, cards, rows, journal, adjusted, prefReader, contacts, activeStore, full, preview, z, today);
-                        if (acctOut != null) {
-                            runOnUiThread(() -> {
-                                if (!isDestroyed()) commitPreparedResult(
-                                    CACHE_ACCOUNTS, null, accountsScope, preview, z, acctOut.computedAt(), acctOut,
-                                    "Accounts".equals(page));
-                            });
-                        }
-                    } catch (Exception unavailable) {
-                        SafeLog.failure("MainActivity-warm-accounts", unavailable);
                     }
                 }
                 if (needActivity && !isDestroyed() && !preparingActivity) {
@@ -6442,6 +6485,7 @@ public final class MainActivity extends GateActivity {
         summaryMessageCount = s.messageCount();
         summaryAutoCount = s.autoCategorizedCount();
         summaryReady = true;
+        balancesAndCardsReady = true;
         appliedInboxRevision = s.inboxRevision();
         if (s.messageCount() == 0) archiveReady = true;
         // Keep the first-frame snapshot current even when no full inbox is opened.
@@ -6499,6 +6543,7 @@ public final class MainActivity extends GateActivity {
         cachedSpendingLedger = data.spending;
         summaryMessageCount = data.items.size();
         summaryReady = true;
+        balancesAndCardsReady = true;
         saveHomeSummaryAsync(data);
     }
 
@@ -6842,6 +6887,8 @@ public final class MainActivity extends GateActivity {
     @Override protected void onDestroy() {
         worker.shutdown();
         tabWorker.shutdown();
+        homeCardWorker.shutdown();
+        warmWorker.shutdown();
         maintenanceWorker.shutdown();
         smsExecutor.shutdownNow();
         super.onDestroy();

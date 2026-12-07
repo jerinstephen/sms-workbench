@@ -137,6 +137,12 @@ class MainThreadSafetyCheck(unittest.TestCase):
         self.assertIn("monthSpendSummary(", store)
         self.assertIn("hasFreshTransactionIndex(", store)
         self.assertIn("readFinancialMessagesInRange(", store)
+        self.assertIn("readBalanceCardSource()", store)
+
+        summary_ctrl = read("app/src/main/java/app/smsworkbench/HomeSummaryController.java")
+        self.assertIn("refreshBalancesAndCards(", summary_ctrl)
+        self.assertIn("warmWorker", main)
+        self.assertIn("homeCardWorker", main)
 
         gate = read("app/src/main/java/app/smsworkbench/GateActivity.java")
         self.assertIn("PreparedCache.clearAll()", gate)

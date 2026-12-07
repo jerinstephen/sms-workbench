@@ -1000,6 +1000,28 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         }
     }
 
+    record BalanceCardSource(long revision, List<Ledger.Message> financialMessages,
+                             DailyLedger daily, FinanceAdjustments adjustments) {}
+
+    /** Lock-free WAL financial slice for fast Accounts cold fallback without waiting on summary LOCK. */
+    BalanceCardSource readBalanceCardSource() throws Exception {
+        FinanceState mem = cachedFinanceState;
+        long rev = revision();
+        if (mem != null && cachedFinanceRevision == rev) {
+            return new BalanceCardSource(rev, mem.data().inbox().messages(), mem.data().daily(), mem.data().adjustments());
+        }
+        if (!db.parts().exists("sms-index")) {
+            var state = readFinanceState().data();
+            return new BalanceCardSource(revision(), state.inbox().messages(), state.daily(), state.adjustments());
+        }
+        long snapRev = revision();
+        var journal = DailyLedger.decode(db.get("daily"));
+        var deleted = readDeletedOnly();
+        var rows = decodeMessagesForFingerprints(db.parts().financialFingerprints());
+        var snapshot = new WorkbenchData(new Archive.State(rows, deleted), readTrips(), journal);
+        return new BalanceCardSource(snapRev, rows, journal, snapshot.adjustments());
+    }
+
     HomeActionSummary readHomeActions(long revision) {
         try {
             var actions = HomeActionSummary.decode(db.get("home/actions"));

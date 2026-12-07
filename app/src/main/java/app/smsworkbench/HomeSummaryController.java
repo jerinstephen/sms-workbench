@@ -6,6 +6,29 @@ import java.util.*;
 
 /** Background home projection: ordinary cold starts never hydrate personal texts. */
 final class HomeSummaryController {
+    record BalanceCardProjection(
+        long revision,
+        DailyLedger daily,
+        FinanceAdjustments adjustments,
+        List<BankBalances.History> balances,
+        List<CardAccounts.Account> cards
+    ) {}
+
+    /** Lightweight Accounts/Balance projection when Home summary is absent: skips totals, analytics, payday plan, and actions. */
+    BalanceCardProjection refreshBalancesAndCards(WorkbenchStore store, ZoneId zone) throws Exception {
+        for (int attempt = 0; attempt < 3; attempt++) {
+            var source = store.readBalanceCardSource();
+            var rows = source.financialMessages();
+            var journal = source.daily();
+            var adjusted = source.adjustments();
+            var balances = BankBalances.history(rows, zone, journal);
+            var cards = CardAccounts.index(rows, zone, adjusted, journal);
+            if (source.revision() != WorkbenchStore.revision()) continue;
+            return new BalanceCardProjection(source.revision(), journal, adjusted, balances, cards);
+        }
+        throw new java.io.IOException("Messages changed during accounts projection. Try again.");
+    }
+
     HomeSummaryCodec.Summary refresh(WorkbenchStore store, ZoneId zone) throws Exception {
         return store.withSnapshot(() -> build(store, zone));
     }
