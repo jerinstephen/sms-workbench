@@ -30,7 +30,7 @@ public final class BillNotifier extends BroadcastReceiver {
     }
     private static PendingIntent destination(Context context, String command, String id, String card) {
         if (card == null || card.isEmpty()) return open(context, command, id);
-        var intent = CardProgrammeActivity.intent(context, card, "payment")
+        var intent = CardProgrammeActivity.intent(context, card, id.startsWith("refundwatch:") ? "detail" : "payment")
             .putExtra("card_notice_action", command).putExtra("card_notice_id", id)
             .setData(new android.net.Uri.Builder().scheme("workbench").authority("card-reminder").appendPath(command).appendPath(id).build());
         return PendingIntent.getActivity(context, id.hashCode(), intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
@@ -46,6 +46,7 @@ public final class BillNotifier extends BroadcastReceiver {
         var zone = ZoneId.systemDefault();
         long next = Long.MAX_VALUE, now = System.currentTimeMillis();
         for (var reminder : DueReminder.all(data.inbox().messages(), data.daily())) {
+            if (reminder.id().startsWith("refundwatch:") && CardChargeInsights.refundResolved(data,reminder.id().substring("refundwatch:".length()))) continue;
             if (reminder == null || reminder.closed(data.daily()) || data.daily().on("notified", reminder.id())) continue;
             long due = allowed(context, reminder.notifyAt(data.daily(), zone), zone);
             if (due != Long.MAX_VALUE && due >= now - 86_400_000L) next = Math.min(next, due);
@@ -77,6 +78,7 @@ public final class BillNotifier extends BroadcastReceiver {
                 manager.createNotificationChannel(channel);
                 if (manager.getNotificationChannel("bill_reminders").getImportance() == NotificationManager.IMPORTANCE_NONE) return;
                 for (var reminder : DueReminder.all(data.inbox().messages(), data.daily())) {
+                    if (reminder.id().startsWith("refundwatch:") && CardChargeInsights.refundResolved(data,reminder.id().substring("refundwatch:".length()))) continue;
                     if (reminder == null || reminder.closed(data.daily()) || data.daily().on("notified", reminder.id())) continue;
                     long at = allowed(context, reminder.notifyAt(data.daily(), ZoneId.systemDefault()), ZoneId.systemDefault());
                     if (at > now || at < now - 86_400_000L) continue;
@@ -85,6 +87,7 @@ public final class BillNotifier extends BroadcastReceiver {
                     long displayAmount = cardId.isEmpty() ? reminder.paise() : data.daily().number(data.daily().get("cardplan-amount:" + id));
                     String title = cardId.isEmpty() ? (reminder.paise() > 0 ? "Bill due " + reminder.at().toLocalDate() : "Upcoming reminder") : "Card Payment Reminder";
                     String detail = displayAmount > 0 ? Trip.money(displayAmount) + " due "+ (cardId.isEmpty() ? reminder.at().toLocalDate() : data.daily().get("cardplan-due:" + id)) : "Open to review the details";
+                    if (id.startsWith("refundwatch:")) { title="Refund Follow-Up"; detail="No fully linked refund is recorded yet. Open to review your saved data."; }
                     if (WidgetPrivacy.hideAmounts(context)) { title = "Bill Reminder"; detail = "Amounts are hidden. Open Workbench to review."; }
                     var gap = DueReminder.shortfall(reminder.paise(),balance);
                     if (gap.signum() > 0 && new NotificationPreferences(context).feature("shortfall",true))
@@ -92,7 +95,7 @@ public final class BillNotifier extends BroadcastReceiver {
                     var notice = new Notification.Builder(context,"bill_reminders").setSmallIcon(android.R.drawable.ic_popup_reminder)
                         .setContentTitle(title).setContentText(detail).setStyle(new Notification.BigTextStyle().bigText(detail))
                         .setAutoCancel(true).setLocalOnly(true).setContentIntent(destination(context,"details",id,cardId))
-                        .addAction(new Notification.Action.Builder(null,reminder.paise() > 0 ? "Mark paid" : "Mark done",destination(context,"paid",id,cardId)).build())
+                        .addAction(new Notification.Action.Builder(null,displayAmount > 0 ? "Mark paid" : "Mark done",destination(context,"paid",id,cardId)).build())
                         .addAction(new Notification.Action.Builder(null,"Snooze",destination(context,"snooze",id,cardId)).build());
                     notice.addAction(new Notification.Action.Builder(null,"Open",destination(context,"details",id,cardId)).build());
                     NotificationFactory.privacy(context,notice,"Bill reminder",false);

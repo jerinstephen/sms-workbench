@@ -1357,17 +1357,21 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
     }
 
     WorkbenchData readForBackup() throws Exception {
+        var paused = WaitListStore.read(context); // Complete legacy migration before snapshotting the backup.
         synchronized (LOCK) {
             var data = readLocked();
             var journal = data.daily().with("aux:pause-version", "1");
-            for (var row : db.spending().allPauseItems()) journal = journal.with("aux:pause:" + row.id,
-                PauseItemBackup.encode(new PauseItemBackup.Item(row.id, row.name, row.amountPaise, row.createdAt, row.remindAt, row.status)));
+            for (String key : journal.keys()) if (key.startsWith("aux:pause:")) journal = journal.with(key, "");
+            journal = journal.with("aux:pause-baseline", Long.toString(context.getSharedPreferences("wait_list", Context.MODE_PRIVATE).getLong("legacy_skipped_baseline",0)));
+            for (var row : paused) journal = journal.with("aux:pause:" + row.id(),
+                PauseItemBackup.encode(new PauseItemBackup.Item(row.id(), row.name(), row.amountPaise(), row.createdAt(), row.remindAt(), row.status())));
             return new WorkbenchData(data.inbox(), data.trips(), journal);
         }
     }
 
     WorkbenchData restore(WorkbenchData imported) throws Exception {
         synchronized (LOCK) {
+            imported.validate();
             var previous = readLocked();
             if (BuildConfig.FINANCE_ONLY) {
                 var bank = BankSmsScope.filter(imported.inbox());
@@ -1383,7 +1387,12 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
                     row.id=item.id(); row.name=item.name(); row.amountPaise=item.amount(); row.createdAt=item.created(); row.remindAt=item.remind(); row.status=item.status();
                     restoredPause.add(row);
                 }
-                db.runInTransaction(() -> { db.spending().clearPauseItems(); for (var row : restoredPause) db.spending().upsertPauseItem(row); });
+                var presentPause = new HashSet<String>();
+                for (var row : db.spending().allPauseItems()) presentPause.add(row.id);
+                db.runInTransaction(() -> { for (var row : restoredPause) if (!presentPause.contains(row.id)) db.spending().upsertPauseItem(row); });
+                var waitPrefs = context.getSharedPreferences("wait_list", Context.MODE_PRIVATE);
+                long baseline = Math.max(waitPrefs.getLong("legacy_skipped_baseline",0), imported.daily().number(imported.daily().get("aux:pause-baseline")));
+                waitPrefs.edit().putBoolean("room_migrated",true).putLong("legacy_skipped_baseline",baseline).commit();
                 WaitListStore.skippedTotalPaiseSync(context);
             }
             return result;

@@ -23,6 +23,9 @@ PURE_JAVA_FILES = [
     "ManualCash.java",
 ]
 REDESIGNED_LAYOUTS = [
+    "card_programme_widget.xml",
+    "card_programme_widget_ring.xml",
+    "card_programme_widget_compact.xml",
     "widget_pace_wide.xml",
     "widget_pace_ring.xml",
     "widget_quick_pace.xml",

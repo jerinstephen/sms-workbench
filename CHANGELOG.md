@@ -142,3 +142,8 @@ See the [Code Review Report](docs/code-review-report.md) for commits and verific
 - Added account selection, balance privacy, a 7/30/90-day chart, and reported balance and transaction history.
 - Added searchable daily transactions, method filters, sort, and opening and closing balances where a dated statement is available.
 - Added selectable category bars and a donut chart and updated colors and controls across Workbench.
+
+
+## Credit Card Programme — Phase 1 (2026-12-07)
+Card Detail, Plan Payment, Part Paid and Check Before You Buy now use background prepared data. Responsive card widgets provide On Track, Due Soon, Locked and setup states. Total Outstanding is additive; existing bill, spend, balance and widget calculations are unchanged. Optional explicit posted fees, EMI counts and linked-refund follow-up are supported; inferred EMI interest schedules are omitted because SMS does not reliably disclose them. Payment reminders reserve zero additional funds and respect quiet hours. Card settings and pause items are backup safe. No new tables or migrations. Settings: marker (30%), APR (42%), cycle/limit/plan and explicit reminders. Native labels and 48dp controls use calm amber warnings. Global amount privacy covers screens, dialogs and notifications.
+The user deferred all outstanding Phase 0 gaps. Phase 1 has no comparable pre-change card navigation measurement because these routes are new; the integration test verifies prepared content and all widget sizes/themes. The earlier navigation benchmark remains the baseline; no new performance claim is made.

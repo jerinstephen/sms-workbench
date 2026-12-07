@@ -76,7 +76,8 @@ public final class CardProgrammeActivity extends GateActivity {
                     String action=getIntent().getStringExtra("card_notice_action");
                     String event=getIntent().getStringExtra("card_notice_id");
                     getIntent().removeExtra("card_notice_action");
-                    if("paid".equals(action))alreadyPaid();
+                    if("paid".equals(action)&&event!=null&&event.startsWith("refundwatch:"))save(d->d.with("paid:"+event,"1"),"Follow-Up Closed");
+                    else if("paid".equals(action))alreadyPaid();
                     else if("snooze".equals(action)&&event!=null)save(d->d.with("snooze:"+event,Long.toString(System.currentTimeMillis()+86_400_000L)).with("notified:"+event,""),"Reminder Snoozed");
                 });
             } catch(Exception error) {
@@ -93,20 +94,20 @@ public final class CardProgrammeActivity extends GateActivity {
         title.setText("buy".equals(route)?"Check Before You Buy":"payment".equals(route)?"Plan Payment":"Card Detail");
         subtitle.setText(card==null?"Credit Cards":card.title());
         if(card==null) {note(content,BuildConfig.PHONE_SMS?"No credit card is detected yet. Connect bank SMS or import a statement SMS backup from Settings.":"Import a statement SMS XML backup from Settings to enable card tracking. Card tools stay hidden until card data is available."); return;}
-        if(data.cards().size()>1)button(content,"Choose Card",()->new AlertDialog.Builder(this).setTitle("Choose Card")
+        if(data.cards().size()>1)button(content,"Choose Card",()->PrivacyDialog.builder(this).setTitle("Choose Card")
             .setItems(data.cards().stream().map(CardDetailModel.Prepared::title).toArray(String[]::new),(d,i)->{
                 selected=data.cards().get(i).account().id().toString();CardProgrammeRepository.clear();load();}).show());
-        if("payment".equals(route)) payment(); else if("buy".equals(route)) buy(); else detail();
+        if("payment".equals(route)) payment(); else if("buy".equals(route)) buy(); else if("charges".equals(route)) charges(); else detail();
     }
     private void detail() {
         var bill=panel("Total Due");
         text(bill,money(card.statement().total()),32,true);
         note(bill,card.paymentDate()==null?"Set a due date in Card Settings":dueLabel(card.paymentDate()));
-        row(bill,"Minimum Due",money(card.statement().minimum()));
-        row(bill,"Paid Since Statement",money(card.billing().paid()));
+        duo(bill,"Minimum Due",money(card.statement().minimum()),"Paid Since Statement",money(card.billing().paid()));
         progress(bill,card.billing().paid(),card.statement().total());
         note(bill,"Estimated from your statement SMS and matched repayments.");
-        button(bill,"Plan Payment",()->move("payment"));button(bill,"Mark Paid",this::alreadyPaid);
+        actions(bill,"Plan Payment",()->move("payment"),"Mark Paid",this::alreadyPaid);
+        if(card.billing().quoted())warning(bill,"This amount is quoted in an EMI offer. Check your bank statement before paying.");
         if(card.partPaid()) {
             var part=panel("Still To Pay");text(part,money(card.billing().remaining()),28,true);
             warning(part,"Worth a look. Paying the remaining amount by the due date avoids interest on this statement.");
@@ -130,6 +131,8 @@ public final class CardProgrammeActivity extends GateActivity {
         if(card.dailyPace()!=null)note(cycle,money(card.dailyPace())+" a day to stay on plan");
         note(cycle,card.billing().cycle()==null?"Set up your billing cycle":card.daysToStatement()+" days to statement");
         button(cycle,"Card Settings",this::settings);button(content,"Check Before You Buy",()->move("buy"));
+        button(content,"Fees And EMIs",()->move("charges"));
+        button(content,"Refund Follow-Up",this::refundWatch);
     }
     private void payment() {
         if(card.paymentDate()==null){note(content,"Set a payment due date in Card Settings first.");button(content,"Card Settings",this::settings);return;}
@@ -164,7 +167,7 @@ public final class CardProgrammeActivity extends GateActivity {
             new NotificationPreferences(this).featureSet("reminders",true);
             if(android.os.Build.VERSION.SDK_INT>=33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
                 requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},41);
-            var chosen=Set.copyOf(leads);save(d->CardJournal.reminders(d,selected,card.account().id().issuer(),card.paymentDate(),value,chosen),"Reminders Saved");
+            var chosen=Set.copyOf(leads);save(d->CardJournalData.reminders(d,selected,card.account().id().issuer(),card.paymentDate(),value,chosen),"Reminders Saved");
         });
         button(content,"I Already Paid",this::alreadyPaid);preview.run();
     }
@@ -202,31 +205,54 @@ public final class CardProgrammeActivity extends GateActivity {
             }catch(Exception error){SafeLog.failure("card-purchase-choice",error);runOnUiThread(()->toast("Your choice could not be saved."));}
         });
     }
+    private void charges() {
+        var prepared=data.charges().get(selected);
+        var fees=panel("Fees And Charges");row(fees,"This Year",money(prepared.yearlyFees()));
+        for(var fee:prepared.fees())row(fees,fee.kind()+" \u00b7 "+fee.date(),money(fee.amount()));
+        if(prepared.fees().isEmpty())note(fees,"No explicit posted fee charges were identified in the saved SMS.");
+        var emis=panel("EMI Instalments");
+        for(var emi:prepared.emis())row(emis,emi.title()+" \u00b7 "+emi.instalment()+" Of "+emi.total(),money(emi.amount()));
+        if(prepared.emis().isEmpty())note(emis,"No reliable instalment counts are available. EMI offers are not treated as new spending.");
+        if(prepared.billOffer())warning(emis,"This statement amount was quoted in a bill offer. Check your bank statement before making a payment.");
+        note(emis,"Interest components are shown only when a posted charge explicitly identifies them; offers are not repayment schedules.");
+    }
+    private void refundWatch() {
+        var purchases=card.account().recent();
+        if(purchases.isEmpty()){toast("No saved card purchase is available to follow up.");return;}
+        PrivacyDialog.builder(this).setTitle("Choose Purchase For Refund Follow-Up")
+            .setItems(purchases.stream().map(p->DailyLedger.vendor(p.message())+" \u00b7 "+money(p.amount())).toArray(String[]::new),(dialog,index)->{
+                var purchase=purchases.get(index).message();
+                PrivacyDialog.builder(this).setTitle("Refund Follow-Up").setMessage("Remind you in 7 days if no fully linked refund is recorded? You can close or snooze the reminder. Saved SMS may be incomplete.")
+                    .setPositiveButton("Watch For 7 Days",(d,w)->{new NotificationPreferences(this).featureSet("reminders",true);save(j->CardChargeInsights.watchRefund(j,selected,purchase,data.day(),7),"Refund Follow-Up Saved");})
+                    .setNegativeButton("Cancel",null).show();
+            }).show();
+    }
+
     private void alreadyPaid() {
         var payments=card.account().payments();
         String message=payments.isEmpty()?"No matching card payment is available yet. Import a bank debit or wait for your bank SMS. Closing reminders does not invent a payment or change your balances."
             :"Matched payments are already included in Paid Since Statement. Closing reminders does not deduct them again.";
-        new AlertDialog.Builder(this).setTitle("I Already Paid").setMessage(message)
-            .setPositiveButton("Close Reminders",(d,w)->save(j->CardJournal.closeCardReminders(j,selected),"Reminders Closed"))
+        PrivacyDialog.builder(this).setTitle("I Already Paid").setMessage(message)
+            .setPositiveButton("Close Reminders",(d,w)->save(j->CardJournalData.closeCardReminders(j,selected),"Reminders Closed"))
             .setNegativeButton("Keep Reminders",null).show();
     }
     private void marker(){editNumber("Limit Marker (%)",Integer.toString(card.marker()),1,100,value->save(d->d.with("card-marker:"+selected,value.toPlainString()),"Marker Saved"));}
     private void rate(){editNumber("Annual Interest Rate (%)",card.annualRate().toPlainString(),0,1000,value->save(d->d.with("card-rate:"+selected,value.toPlainString()),"Rate Saved"));}
     private void editNumber(String heading,String value,int min,int max,java.util.function.Consumer<BigDecimal> done) {
         var box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);var field=number(box,heading,value);
-        var dialog=new AlertDialog.Builder(this).setTitle(heading).setView(box).setPositiveButton("Save",null).setNegativeButton("Cancel",null).create();dialog.show();
-        dialog.getButton(-1).setOnClickListener(v->{try{var n=new BigDecimal(field.getText().toString());if(n.compareTo(BigDecimal.valueOf(min))<0||n.compareTo(BigDecimal.valueOf(max))>0)throw new NumberFormatException();done.accept(n);dialog.dismiss();}catch(NumberFormatException e){toast("Enter a value from "+min+" to "+max+".");}});
+        var dialog=PrivacyDialog.builder(this).setTitle(heading).setView(box).setPositiveButton("Save",null).setNegativeButton("Cancel",null).create();dialog.show();
+        dialog.getButton(-1).setOnClickListener(v->{try{var n=new BigDecimal(field.getText().toString());if(n.compareTo(BigDecimal.valueOf(min))<0||n.compareTo(BigDecimal.valueOf(max))>0||(heading.startsWith("Limit Marker")&&n.stripTrailingZeros().scale()>0))throw new NumberFormatException();done.accept(n);dialog.dismiss();}catch(NumberFormatException e){toast("Enter a value from "+min+" to "+max+".");}});
     }
     private void settings() {
         var prefs=getSharedPreferences("card_settings",MODE_PRIVATE);var box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
         var close=number(box,"Statement Day (1-31)",Integer.toString(prefs.getInt("close:"+selected,19)));
         var due=number(box,"Due Day (1-31)",Integer.toString(prefs.getInt("due:"+selected,8)));
         var limit=number(box,"Credit Limit",prefs.getString("limit:"+selected,""));var budget=number(box,"Cycle Plan",prefs.getString("budget:"+selected,""));
-        var dialog=new AlertDialog.Builder(this).setTitle("Card Settings").setView(box).setNegativeButton("Cancel",null).setPositiveButton("Save",null).create();dialog.show();
+        var dialog=PrivacyDialog.builder(this).setTitle("Card Settings").setView(box).setNegativeButton("Cancel",null).setPositiveButton("Save",null).create();dialog.show();
         dialog.getButton(-1).setOnClickListener(v->{try{
             int a=Integer.parseInt(close.getText().toString()),b=Integer.parseInt(due.getText().toString());var cap=CardDetailModel.positive(limit.getText().toString());var plan=CardDetailModel.positive(budget.getText().toString());
             if(a<1||a>31||b<1||b>31||cap==null)throw new NumberFormatException();
-            save(d->CardJournal.settings(d,selected,a,b,cap.toPlainString(),plan==null?"":plan.toPlainString(),card.marker(),card.annualRate()),"Card Settings Saved");dialog.dismiss();
+            save(d->CardJournalData.settings(d,selected,a,b,cap.toPlainString(),plan==null?"":plan.toPlainString(),card.marker(),card.annualRate()),"Card Settings Saved");dialog.dismiss();
         }catch(NumberFormatException invalid){toast("Enter days from 1 to 31 and a positive credit limit.");}});
     }
     private void save(java.util.function.UnaryOperator<DailyLedger> update,String message) {
@@ -237,18 +263,28 @@ public final class CardProgrammeActivity extends GateActivity {
         }catch(Exception error){SafeLog.failure("card-programme-save",error);runOnUiThread(()->toast("Your change could not be saved."));}});
     }
     private void move(String next){route=next;bind();}
-    private LinearLayout panel(String heading){var p=new WorkbenchCardView(this);p.setVariant(WorkbenchCardView.VARIANT_SURFACE,theme);content.addView(p,new LinearLayout.LayoutParams(-1,-2));text(p,heading,16,true);return p;}
+    private LinearLayout panel(String heading){var p=new WorkbenchCardView(this);p.setVariant(WorkbenchCardView.VARIANT_SURFACE,theme);var lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=getResources().getDimensionPixelSize(R.dimen.card_gap);content.addView(p,lp);text(p,heading,16,true);return p;}
     private TextView text(LinearLayout parent,String value,int size,boolean bold){var t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(theme.ink());if(bold)t.setTypeface(null,1);t.setPadding(0,dp(6),0,dp(6));parent.addView(t);if(bold&&android.os.Build.VERSION.SDK_INT>=28)t.setAccessibilityHeading(true);return t;}
     private void note(LinearLayout p,String value){text(p,value,13,false).setTextColor(theme.muted());}
     private void warning(LinearLayout p,String value){var t=text(p,value,14,false);t.setTextColor(theme.attention());t.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);}
     private void row(LinearLayout p,String label,String value){text(p,label,13,false).setTextColor(theme.muted());text(p,value,18,true);}
+    private void duo(LinearLayout p,String label1,String value1,String label2,String value2) {
+        var group=new LinearLayout(this);group.setOrientation(LinearLayout.HORIZONTAL);p.addView(group);
+        String[] labels={label1,label2},values={value1,value2};
+        for(int i=0;i<2;i++){var cell=new LinearLayout(this);cell.setOrientation(LinearLayout.VERTICAL);cell.setPadding(dp(10),dp(8),dp(10),dp(8));cell.setBackground(ThemeAttrs.rounded(this,theme.surfaceRaised(),12,0));var lp=new LinearLayout.LayoutParams(0,-2,1);if(i>0)lp.setMarginStart(dp(8));group.addView(cell,lp);text(cell,labels[i],12,false).setTextColor(theme.muted());text(cell,values[i],17,true);}
+    }
+    private void actions(LinearLayout p,String primary,Runnable first,String secondary,Runnable second){
+        var row=new LinearLayout(this);p.addView(row);String[] labels={primary,secondary};Runnable[] tasks={first,second};
+        for(int i=0;i<2;i++){var b=new Button(this);b.setAllCaps(false);b.setText(labels[i]);b.setMinHeight(dp(48));b.setTextColor(i==0?theme.onHero():theme.accent());b.setBackground(ThemeAttrs.rounded(this,i==0?theme.hero():theme.tint(),14,0));int n=i;b.setOnClickListener(v->tasks[n].run());var lp=new LinearLayout.LayoutParams(0,-2,1);if(i>0)lp.setMarginStart(dp(8));row.addView(b,lp);}
+    }
     private void button(LinearLayout p,String label,Runnable action){var b=new Button(this);b.setText(label);b.setAllCaps(false);b.setMinHeight(dp(48));b.setTextColor(theme.accent());b.setOnClickListener(v->action.run());p.addView(b,new LinearLayout.LayoutParams(-1,-2));}
-    private EditText number(LinearLayout p,String label,String initial){text(p,label,14,false);var f=new EditText(this);f.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);f.setSingleLine(true);f.setText(initial);f.setContentDescription(label);f.setMinimumHeight(dp(48));p.addView(f);return f;}
+    private EditText number(LinearLayout p,String label,String initial){text(p,label,14,false);var f=new EditText(this);f.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);f.setSingleLine(true);f.setText(initial);f.setContentDescription(label);if(hidden()&&Set.of("Payment Amount","Purchase Price","Credit Limit","Cycle Plan").contains(label))f.setTransformationMethod(android.text.method.PasswordTransformationMethod.getInstance());f.setMinimumHeight(dp(48));p.addView(f);return f;}
     private void progress(LinearLayout p,BigDecimal value,BigDecimal total){if(hidden()||value==null||total==null||total.signum()<=0)return;var bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setMax(1000);bar.setProgress(value.multiply(BigDecimal.valueOf(1000)).divide(total,0,RoundingMode.DOWN).max(BigDecimal.ZERO).min(BigDecimal.valueOf(1000)).intValue());bar.setProgressTintList(android.content.res.ColorStateList.valueOf(theme.accent()));p.addView(bar,new LinearLayout.LayoutParams(-1,dp(10)));}
     private AdapterView.OnItemSelectedListener selected(java.util.function.IntConsumer action){return new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?> a,View v,int i,long id){action.accept(i);}public void onNothingSelected(AdapterView<?> a){}};}
     private String dueLabel(LocalDate due){long days=due.toEpochDay()-data.day().toEpochDay();return days<0?"Worth a look. Due "+due:days==0?"Due Today":"Due In "+days+" Days \u00b7 "+due.format(DateTimeFormatter.ofPattern("d MMM"));}
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private void toast(String message){Toast.makeText(this,message,Toast.LENGTH_SHORT).show();}
+    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] grants){super.onRequestPermissionsResult(request,permissions,grants);if(request==41){if(grants.length>0&&grants[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)worker.execute(()->{try{BillNotifier.schedule(this,new WorkbenchStore(this).readFinanceState().data());}catch(Exception e){SafeLog.failure("card-reminder-permission",e);}});else toast("Reminders are saved. Enable notifications in Android Settings to receive them.");}}
     @Override protected void onDestroy(){worker.shutdown();super.onDestroy();}
     private static final class LimitMarkerView extends View {
         final android.graphics.Paint paint=new android.graphics.Paint(3);final ThemeTokens theme;final float fraction,marker;

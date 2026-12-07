@@ -72,7 +72,8 @@ final class CardDetailModel {
             account, bill, statement, liability, rate, marker, plan, left, pace, days, paymentDate, interest);
     }
     static BigDecimal positive(String raw) {
-        try { var n = new BigDecimal(raw.trim()); return n.signum() > 0 ? n : null; }
+        try { if (raw == null || !raw.trim().matches("[0-9]{1,12}(?:\\.[0-9]{1,2})?")) return null;
+            var n = new BigDecimal(raw.trim()); return n.signum() > 0 ? n : null; }
         catch (RuntimeException invalid) { return null; }
     }
     private static String money(BigDecimal value) { return value == null ? "Unavailable" : MoneyFormat.whole(value); }

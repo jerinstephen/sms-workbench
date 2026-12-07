@@ -297,7 +297,7 @@ final class LabelSpendingFlow {
     private void chooseOtherCategory(ReviewBatch.Group g) {
         var cats = new ArrayList<String>(data.categories());
         String[] labels = cats.stream().map(data::displayName).toArray(String[]::new);
-        new AlertDialog.Builder(host.dialogContext())
+        PrivacyDialog.builder(host)
             .setTitle("Choose Category for " + g.title())
             .setItems(labels, (d, which) -> applyCategoryToGroup(g, cats.get(which)))
             .setNegativeButton("Cancel", null)

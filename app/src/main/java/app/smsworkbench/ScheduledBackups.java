@@ -105,7 +105,7 @@ public final class ScheduledBackups extends JobService {
         Uri child = null;
         boolean verified = false;
         try {
-            byte[] plain = new WorkbenchStore(context).read().encode();
+            byte[] plain = new WorkbenchStore(context).readForBackup().encode();
             byte[] ciphertext = Vault.encrypt(plain, password);
             if (stop.get() || !destination.equals(prefs.getString("tree", ""))) return;
             Uri tree = Uri.parse(destination);

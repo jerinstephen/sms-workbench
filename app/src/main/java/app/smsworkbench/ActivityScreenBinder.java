@@ -630,7 +630,7 @@ final class ActivityScreenBinder {
         for (int i = 0; i < 18; i++) choices.add(now.minusMonths(i));
         var months = new ArrayList<>(choices);
         String[] labels = months.stream().map(MONTH_LABEL::format).toArray(String[]::new);
-        new AlertDialog.Builder(activity.dialogContext())
+        PrivacyDialog.builder(activity)
             .setTitle(R.string.ui_title_choose_month_b0e111)
             .setItems(labels, (d, which) -> cb.onMonthSelected(months.get(which)))
             .setNegativeButton(R.string.ui_button_cancel_19766e, null)

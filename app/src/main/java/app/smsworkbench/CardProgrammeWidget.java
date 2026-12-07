@@ -38,13 +38,13 @@ final class CardProgrammeWidget {
         v.setOnClickPendingIntent(R.id.card_widget_plan,tap(c,card,"payment",882));
         v.setViewVisibility(R.id.card_widget_plan,View.GONE);
         if(state==WidgetState.Kind.LOCKED||state==WidgetState.Kind.HIDDEN){
-            v.setTextViewText(R.id.card_widget_title,"Credit Card");v.setTextViewText(R.id.card_widget_value,"Amounts Hidden");
+            v.setTextViewText(R.id.card_widget_title,"Credit Card");v.setTextViewText(R.id.card_widget_value,"\u20b9 \u2022\u2022\u2022\u2022");
             v.setTextViewText(R.id.card_widget_status,locked?"Locked":"Hidden");v.setTextViewText(R.id.card_widget_subtitle,locked?"Tap To Unlock":"Open Workbench To Review");
             v.setTextViewText(R.id.card_widget_outstanding,"");v.setTextViewText(R.id.card_widget_bill,"");v.setTextViewText(R.id.card_widget_left,"");
             v.setViewVisibility(R.id.card_widget_check,View.GONE);v.setImageViewBitmap(R.id.card_widget_bar,PaydayWidgetGraphics.lockedRing(c,theme.muted()));return v;
         }
         if(state==WidgetState.Kind.NOT_SET_UP){
-            v.setTextViewText(R.id.card_widget_title,"Credit Card");v.setTextViewText(R.id.card_widget_status,"Set Up");v.setTextViewText(R.id.card_widget_value,"Set Your Cycle");
+            v.setTextViewText(R.id.card_widget_title,"Credit Card");v.setTextViewText(R.id.card_widget_status,"Set Up");v.setTextViewText(R.id.card_widget_value,"Set Up");
             v.setTextViewText(R.id.card_widget_subtitle,"Tap To Set Up");v.setTextViewText(R.id.card_widget_outstanding,"");v.setTextViewText(R.id.card_widget_bill,"");v.setTextViewText(R.id.card_widget_left,"");
             v.setViewVisibility(R.id.card_widget_check,View.GONE);v.setImageViewBitmap(R.id.card_widget_bar,PaydayWidgetGraphics.setupRing(c,theme.muted()));return v;
         }
@@ -62,9 +62,11 @@ final class CardProgrammeWidget {
             v.setTextViewText(R.id.card_widget_subtitle,data.leftToday()!=null?"Left Today Of "+money(data.dayBudget()):"Estimated Bills Remaining");
             v.setTextViewText(R.id.card_widget_left,data.leftCycle()!=null?"Left In Cycle "+money(data.leftCycle()):"Cycle Spend "+money(data.cycleSpend()));
         }
-        v.setTextViewText(R.id.card_widget_outstanding,"Total Outstanding "+money(data.outstanding()));
-        v.setTextViewText(R.id.card_widget_bill,"Bill "+money(data.bill())+(data.due()==null?"":" Due "+data.due()));
-        float fraction=data.statement()!=null&&data.statement().signum()>0&&due?ratio(data.paid(),data.statement()):ratio(data.spentToday(),data.dayBudget());
+        v.setTextViewText(R.id.card_widget_outstanding,("ring".equals(size)?"Outstanding ":"Total Outstanding ")+money(data.outstanding()));
+        v.setTextViewText(R.id.card_widget_bill,"ring".equals(size)?(due?money(data.bill())+" To Pay":data.dueDays()==null?"Bill "+money(data.bill()):"Bill Due In "+data.dueDays()+" Days"):
+            "Bill "+money(data.bill())+(data.due()==null?"":" Due "+data.due()));
+        float fraction="ring".equals(size) ? (due ? Math.min(1,data.dueDays()/31f) : ratio(data.leftToday(),data.dayBudget()))
+            : data.statement()!=null&&data.statement().signum()>0&&due?ratio(data.paid(),data.statement()):ratio(data.spentToday(),data.dayBudget());
         v.setImageViewBitmap(R.id.card_widget_bar,"ring".equals(size)?PaydayWidgetGraphics.ring(c,fraction,due||over?amber:theme.accent(),WidgetTheme.trackColor(theme)):
             PaydayWidgetGraphics.progressBar(c,fraction,due||over?amber:theme.accent(),WidgetTheme.trackColor(theme)));
         return v;

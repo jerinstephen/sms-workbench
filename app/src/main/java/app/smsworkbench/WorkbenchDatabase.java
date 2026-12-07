@@ -270,9 +270,6 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
         @Query("DELETE FROM transaction_allocations")
         void clearAllocations();
 
-        @Query("DELETE FROM pause_items")
-        void clearPauseItems();
-
         @Query("SELECT * FROM pause_items ORDER BY created_at DESC")
         List<PauseItemRow> allPauseItems();
 

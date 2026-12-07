@@ -63,6 +63,9 @@ abstract class GateActivity extends Activity {
             PreparedCache.clearAll();
         }
     };
+    private final ScreenAmountPrivacy amountPrivacy = new ScreenAmountPrivacy();
+    private final android.view.ViewTreeObserver.OnGlobalLayoutListener amountLayout = () ->
+        amountPrivacy.apply(getWindow().getDecorView(), WidgetPrivacy.hideAmountsSetting(this));
     private PinUnlockView gate;
     private boolean resumed;
     private final java.util.ArrayDeque<Runnable> afterUnlock = new java.util.ArrayDeque<>();
@@ -96,6 +99,8 @@ abstract class GateActivity extends Activity {
     @Override protected void onCreate(Bundle savedInstanceState) {
         ThemeAttrs.applyActivityTheme(this);
         super.onCreate(savedInstanceState);
+        applyScreenshotPreference();
+        getWindow().getDecorView().getViewTreeObserver().addOnGlobalLayoutListener(amountLayout);
     }
 
     @Override protected void onStart() {
@@ -110,6 +115,7 @@ abstract class GateActivity extends Activity {
         if (visible == 0) {
             if (enabled()) {
                 PreparedCache.clearAll();
+                amountPrivacy.clear();
                 onLockCleared();
             }
             clock.postDelayed(lock, 400);
@@ -135,6 +141,9 @@ abstract class GateActivity extends Activity {
     @Override protected void onDestroy() {
         if (gate != null) gate.dismiss();
         afterUnlock.clear();
+        var observer = getWindow().getDecorView().getViewTreeObserver();
+        if (observer.isAlive()) observer.removeOnGlobalLayoutListener(amountLayout);
+        amountPrivacy.clear();
         super.onDestroy();
     }
 
@@ -162,6 +171,7 @@ abstract class GateActivity extends Activity {
     private void protect() {
         if (!enabled() || unlocked || isFinishing()) return;
         PreparedCache.clearAll();
+        amountPrivacy.clear();
         onLockCleared();
         var content = findViewById(android.R.id.content);
         content.setVisibility(View.INVISIBLE);

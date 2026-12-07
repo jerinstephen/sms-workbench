@@ -84,7 +84,7 @@ final class DailyScreen {
                 + Trip.money(CategorySplit.paise(Ledger.total(data.allocations(reconciled, item)))) + " · "
                 + day(item) + " · " + reconciled.method(item).label;
         }).toArray(String[]::new);
-        var dialog = new AlertDialog.Builder(host.dialogContext()).setTitle("SMS-detected · " + matched.size() + " expenses")
+        var dialog = PrivacyDialog.builder(host).setTitle("SMS-detected · " + matched.size() + " expenses")
             .setItems(rows, (opened, index) -> { edit(matched.get(start + index)); }).setNeutralButton("Close", null);
         if (page > 0) dialog.setNegativeButton("Previous", (opened, index) -> results(query, page - 1));
         if (end < matched.size()) dialog.setPositiveButton("Next", (opened, index) -> results(query, page + 1));
@@ -520,7 +520,7 @@ final class DailyScreen {
                 sheetPanel.addView(picker);
 
                 int finalTxCount = txCount;
-                new AlertDialog.Builder(host.dialogContext())
+                PrivacyDialog.builder(host)
                     .setTitle(toRemove.size() == 1 ? "Remove 1 Category?" : "Remove " + toRemove.size() + " Categories?")
                     .setView(sheetPanel)
                     .setNegativeButton("Cancel", null)
@@ -592,7 +592,7 @@ final class DailyScreen {
         options.add("Rename Category");
         options.add("Reassign Assigned Items");
         if (!"Other".equals(id)) options.add("Move & Remove Category");
-        new AlertDialog.Builder(host.dialogContext()).setTitle(name)
+        PrivacyDialog.builder(host).setTitle(name)
             .setItems(options.toArray(new String[0]), (d, which) -> {
                 if (which == 0) editCategory(id);
                 else if (which == 1) chooseReassignTarget(id, false);
@@ -609,7 +609,7 @@ final class DailyScreen {
         }
         String[] labels = targets.stream().map(data::displayName).toArray(String[]::new);
         String title = removeSource ? "Move " + data.displayName(fromId) + " to" : "Reassign items from " + data.displayName(fromId) + " to";
-        new AlertDialog.Builder(host.dialogContext()).setTitle(title)
+        PrivacyDialog.builder(host).setTitle(title)
             .setItems(labels, (d, which) -> {
                 String toId = targets.get(which);
                 host.saveDaily(state -> state.reassignCategory(fromId, toId, messages, reconciled, removeSource),
@@ -646,7 +646,7 @@ final class DailyScreen {
             "Snooze 1 day", "Edit reminder", "Show original SMS"));
         options.add("Add to phone calendar");
         if (reminder.paise() > 0 && !reminder.closed(data)) options.add("Match payment");
-        new AlertDialog.Builder(host.dialogContext()).setTitle(reminder.label()).setItems(options.toArray(new String[0]), (dialog, choice) -> {
+        PrivacyDialog.builder(host).setTitle(reminder.label()).setItems(options.toArray(new String[0]), (dialog, choice) -> {
             String id = reminder.id();
             switch (choice) {
                 case 0:
@@ -715,11 +715,11 @@ final class DailyScreen {
                     && !claimed.contains(CategoryReview.fingerprint(item))) candidates.add(item);
         }
         if (candidates.isEmpty()) { notice("Match payment", "No unused same-amount payments were found."); return; }
-        new AlertDialog.Builder(host.dialogContext()).setTitle("Possible payments")
+        PrivacyDialog.builder(host).setTitle("Possible payments")
             .setItems(candidates.stream().map(item -> DailyLedger.vendor(item) + " · " + day(item)).toArray(String[]::new),
                 (dialog, index) -> {
                     var selected = candidates.get(index);
-                    new AlertDialog.Builder(host.dialogContext()).setTitle("Confirm payment").setMessage(selected.body)
+                    PrivacyDialog.builder(host).setTitle("Confirm payment").setMessage(selected.body)
                         .setNegativeButton("Cancel", null).setPositiveButton("Confirm", (confirmation, which) ->
                             host.saveDaily(state -> state.with("paid:" + reminder.id(), "1")
                                 .with("billmatch:" + reminder.id(), CategoryReview.fingerprint(selected)), changed)).show();
@@ -737,7 +737,7 @@ final class DailyScreen {
     private AlertDialog dialog(String title, LinearLayout panel, String action) {
         var scroll = new ScrollView(host);
         scroll.addView(panel);
-        return new AlertDialog.Builder(host.dialogContext()).setTitle(title).setView(scroll).setNegativeButton("Cancel", null)
+        return PrivacyDialog.builder(host).setTitle(title).setView(scroll).setNegativeButton("Cancel", null)
             .setPositiveButton(action, null).show();
     }
 
@@ -760,7 +760,7 @@ final class DailyScreen {
         return spinner;
     }
 
-    private void notice(String title, String body) { new AlertDialog.Builder(host.dialogContext()).setTitle(title).setMessage(body).setPositiveButton("Close", null).show(); }
+    private void notice(String title, String body) { PrivacyDialog.builder(host).setTitle(title).setMessage(body).setPositiveButton("Close", null).show(); }
     private String value(EditText input) { return input.getText().toString().trim(); }
     private LocalDate day(EditText input) { return value(input).isEmpty() ? null : LocalDate.parse(value(input)); }
     private LocalDate day(Ledger.Message message) { return Instant.ofEpochMilli(message.date).atZone(zone).toLocalDate(); }

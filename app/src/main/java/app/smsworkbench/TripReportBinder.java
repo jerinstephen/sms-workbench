@@ -18,7 +18,7 @@ final class TripReportBinder {
     }
 
     void shareReport(Trip selected, Trip.Summary summary, Supplier<DailyLedger> catalog) {
-        new AlertDialog.Builder(host.dialogContext()).setTitle(R.string.ui_title_share_trip_report_0bea2a)
+        PrivacyDialog.builder(host).setTitle(R.string.ui_title_share_trip_report_0bea2a)
             .setItems(new String[]{"PDF table", "Text message"}, (dialog, option) -> {
                 if (option == 1) {
                     var intent = new Intent(Intent.ACTION_SEND).setType("text/plain")

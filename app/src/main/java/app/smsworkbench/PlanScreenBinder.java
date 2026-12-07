@@ -566,7 +566,7 @@ final class PlanScreenBinder {
         });
         box.addView(dateBtn);
 
-        new AlertDialog.Builder(activity.dialogContext())
+        PrivacyDialog.builder(activity)
             .setTitle("Add Reminder")
             .setView(box)
             .setNegativeButton("Cancel", null)
