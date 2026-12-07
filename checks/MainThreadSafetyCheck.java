@@ -19,6 +19,7 @@ public final class MainThreadSafetyCheck {
         testInsightsPrepareFromAggregatesMatchesFull();
         testContentSignatureStableAcrossTimestamps();
         testAccountsAndDeductionsModelParity();
+        testThirtyThousandIndexedAccountsGoldenParity();
         System.out.println("MainThreadSafetyCheck: ALL PASSED");
     }
 
@@ -425,5 +426,194 @@ public final class MainThreadSafetyCheck {
             assert false : "Expected unmodifiable commitments list";
         } catch (UnsupportedOperationException expected) {
         }
+    }
+
+    private static void testThirtyThousandIndexedAccountsGoldenParity() {
+        ZoneId ist = ZoneId.of("Asia/Kolkata");
+        java.time.LocalDate today = java.time.LocalDate.of(2026, 12, 5);
+        long nowMs = today.atTime(15, 0).atZone(ist).toInstant().toEpochMilli();
+        DailyLedger daily = DailyLedger.EMPTY
+            .with("cardclose:HDFC Bank|9084", "19")
+            .with("carddue:HDFC Bank|9084", "8")
+            .with("cardlimit:HDFC Bank|9084", "200000");
+
+        // Build 30,000 realistic multi-account, multi-card SMS messages across 62 days.
+        int count = 30_000;
+        var all = new ArrayList<Ledger.Message>(count);
+        for (int i = 0; i < count; i++) {
+            long ts = nowMs - (long) (count - 1 - i) * 180_000L; // ascending over ~62.5 days
+            int mod = i % 20;
+            String sender;
+            String body;
+            if (mod < 7) {
+                sender = "VM-HDFCBK";
+                long amt = 100 + (i % 15) * 50L;
+                long bal = 50_000 + (i % 200) * 100L;
+                body = "Rs. " + amt + ".00 debited from a/c XX1234 via UPI to SWIGGY Ref "
+                    + (100000000000L + i) + ". Avl Bal Rs. " + bal + ".00";
+            } else if (mod < 11) {
+                sender = "AD-ICICIB";
+                long amt = 150 + (i % 12) * 75L;
+                long bal = 30_000 + (i % 150) * 100L;
+                body = "ICICI Bank Acct XX5678 debited for Rs " + amt + ".00; AMAZON credited. Ref "
+                    + (200000000000L + i) + ". Avl Bal Rs " + bal + ".00";
+            } else if (mod < 15) {
+                sender = (i % 2 == 0) ? "VM-HDFCBK" : "VK-AXISBK";
+                String cardPhrase = (i % 2 == 0)
+                    ? "HDFC Bank Credit Card xx9084"
+                    : "Axis Bank Credit Card no. XX4321";
+                long amt = 250 + (i % 20) * 110L;
+                long avl = 180_000 - (i % 50) * 500L;
+                body = "INR " + amt + ".00 spent on " + cardPhrase + " at BIGBASKET. Avl Lmt INR " + avl + ".00";
+            } else if (mod == 15) {
+                sender = "VM-HDFCBK";
+                body = "Your a/c XX1234 is credited with INR 12000.00 by SALARY. Avl Bal INR 62000.00";
+            } else if (mod == 16) {
+                sender = "VM-HDFCBK";
+                body = "HDFC Bank Credit Card xx9084 statement has been generated. Total amount due INR 14500.00. Avl Limit INR 185500.00";
+            } else {
+                sender = "AD-PROMO";
+                body = (100000 + i) + " is your promo code #" + i;
+            }
+            all.add(new Ledger.Message(sender, body, ts, 1, false));
+        }
+        // Append deterministic post-snapshot movements, HDFC daily report, and card repayment.
+        all.add(new Ledger.Message("VM-HDFCBK",
+            "Available Balance in HDFC Bank A/c XX1234 as on yesterday : 04-Dec-26 is INR 59800.00",
+            nowMs - 3_600_000L, 1, false));
+        all.add(new Ledger.Message("VM-HDFCBK",
+            "Payment of INR 2500.00 received towards your HDFC Bank Credit Card xx9084. Avl Limit INR 188000.00",
+            nowMs - 1_800_000L, 1, false));
+
+        var financial = ParsedSmsIndex.filterFinancial(all);
+        var fullBalances = BankBalances.history(financial, ist, daily);
+        var fullCards = CardAccounts.index(financial, ist, FinanceAdjustments.EMPTY, daily);
+
+        // Simulate indexed Room SQL + targeted-blob projection on the exact same 30,000 SMS.
+        var parsedRows = new ArrayList<ParsedSmsIndex.Row>(financial.size());
+        var byFp = new HashMap<String, Ledger.Message>(financial.size());
+        for (var m : financial) {
+            var r = ParsedSmsIndex.parse(m, daily, FinanceAdjustments.EMPTY, ist, ParsedSmsIndex.PARSER_VERSION, 1);
+            parsedRows.add(r);
+            byFp.put(r.fingerprint(), m);
+        }
+
+        var bankSeeds = new ArrayList<BankBalances.IndexedSnapshot>();
+        var perAcctMax = new HashMap<String, Long>();
+        var perLabelMax = new HashMap<String, Long>();
+        var bankDecode = new ArrayList<Ledger.Message>();
+        for (var r : parsedRows) {
+            if (r.balancePaise() != null && r.bank() != null) {
+                String lbl = r.accountLabel();
+                String suffix = (lbl != null && lbl.contains(" •••• ")) ? lbl.substring(lbl.lastIndexOf(" •••• ") + 6) : "";
+                bankSeeds.add(new BankBalances.IndexedSnapshot(
+                    r.fingerprint(), r.bank(), suffix, CategorySplit.rupees(r.balancePaise()), r.date(), r.balanceDailyReport()));
+                perAcctMax.merge(r.bank() + "|" + suffix, r.date(), Math::max);
+                if (lbl != null) perLabelMax.merge(lbl, r.date(), Math::max);
+            }
+        }
+        for (var s : bankSeeds) {
+            long maxTs = perAcctMax.getOrDefault(s.bank() + "|" + s.suffix(), 0L);
+            if (s.dailyReport() || s.received() >= maxTs - 2L * 86_400_000L) {
+                bankDecode.add(byFp.get(s.fingerprint()));
+            }
+        }
+        for (var r : parsedRows) {
+            if (r.accountLabel() != null && r.bank() != null) {
+                long maxTs = perLabelMax.getOrDefault(r.accountLabel(), Long.MAX_VALUE);
+                if (r.date() >= maxTs - 3L * 86_400_000L && r.balancePaise() == null) {
+                    bankDecode.add(byFp.get(r.fingerprint()));
+                }
+            }
+        }
+        var indexedBalances = BankBalances.historyIndexed(bankSeeds, bankDecode, ist, daily);
+
+        // Card selection (newest 10 BILL/notice + newest 20 DEBIT + all TRANSFER/REFUND per card).
+        parsedRows.sort(java.util.Comparator.comparingLong(ParsedSmsIndex.Row::date).reversed()
+            .thenComparing(ParsedSmsIndex.Row::fingerprint));
+        var cardDecoded = new ArrayList<Ledger.Message>();
+        var cardDecodedSet = new HashSet<String>();
+        var debitsCount = new HashMap<String, Integer>();
+        var billsCount = new HashMap<String, Integer>();
+        var olderCardDebits = new ArrayList<CardAccounts.IndexedCardDebit>();
+        for (var r : parsedRows) {
+            if (r.bank() == null || (!r.creditCard() && !(r.cardLast4() != null && (r.kind() == 3 || r.kind() == 4 || r.kind() == 5)))) {
+                continue;
+            }
+            String sfx = r.cardLast4() == null ? "" : r.cardLast4();
+            String cKey = r.bank() + "|" + sfx;
+            if (r.kind() == 3 || r.kind() == 4) {
+                if (cardDecodedSet.add(r.fingerprint())) cardDecoded.add(byFp.get(r.fingerprint()));
+            } else if (r.kind() == 1) {
+                int c = debitsCount.getOrDefault(cKey, 0);
+                if (c < 20) {
+                    debitsCount.put(cKey, c + 1);
+                    if (cardDecodedSet.add(r.fingerprint())) cardDecoded.add(byFp.get(r.fingerprint()));
+                } else {
+                    olderCardDebits.add(new CardAccounts.IndexedCardDebit(
+                        r.fingerprint(), r.date(), CategorySplit.rupees(r.amountPaise()),
+                        new CardAccounts.Id(r.bank(), sfx), r.creditCard(), FlowType.SPEND.name().equals(r.flowType())));
+                }
+            } else {
+                int b = billsCount.getOrDefault(cKey, 0);
+                if (b < 10) {
+                    billsCount.put(cKey, b + 1);
+                    if (cardDecodedSet.add(r.fingerprint())) cardDecoded.add(byFp.get(r.fingerprint()));
+                }
+            }
+        }
+        var indexedCards = CardAccounts.indexIndexed(olderCardDebits, cardDecoded, ist, FinanceAdjustments.EMPTY, daily);
+
+        assert fullBalances.size() == indexedBalances.size() : "30k bank account count mismatch";
+        for (int i = 0; i < fullBalances.size(); i++) {
+            var a = fullBalances.get(i);
+            var b = indexedBalances.get(i);
+            assert a.latest().bank().equals(b.latest().bank()) && a.latest().account().equals(b.latest().account());
+            assert a.latest().amount().compareTo(b.latest().amount()) == 0 : "30k latest amount mismatch";
+            assert a.estimate().amount().compareTo(b.estimate().amount()) == 0 : "30k estimate amount mismatch";
+            assert a.estimate().movements() == b.estimate().movements() : "30k estimate movement count mismatch";
+            assert a.points().size() == b.points().size() : "30k bank chart points count mismatch";
+        }
+        assert fullCards.size() == indexedCards.size() : "30k card count mismatch";
+        for (int i = 0; i < fullCards.size(); i++) {
+            var a = fullCards.get(i);
+            var b = indexedCards.get(i);
+            assert a.id().equals(b.id()) : "30k card order/id mismatch";
+            assert a.spending().equals(b.spending()) : "30k monthly card spending mismatch for " + a.id();
+            assert (a.statement() == null) == (b.statement() == null)
+                && (a.statement() == null || a.statement().amount().compareTo(b.statement().amount()) == 0)
+                : "30k card statement mismatch";
+            assert (a.available() == null) == (b.available() == null)
+                && (a.available() == null || a.available().amount().compareTo(b.available().amount()) == 0)
+                : "30k card available mismatch";
+            assert a.payments().size() == b.payments().size() : "30k card payments count mismatch";
+            assert a.recent().size() == b.recent().size() : "30k card recent count mismatch";
+        }
+
+        // Indexed recent map vs full scan prepareAccounts golden comparison on 30,000 SMS.
+        var sortedFinancialDesc = new ArrayList<Ledger.Message>(financial);
+        sortedFinancialDesc.sort(java.util.Comparator.comparingLong((Ledger.Message m) -> m.date).reversed());
+        var indexedRecentByLabel = new HashMap<String, List<Ledger.Message>>();
+        for (var r : parsedRows) {
+            if (r.accountLabel() != null && r.kind() > 0 && r.kind() < 5) {
+                var list = indexedRecentByLabel.computeIfAbsent(r.accountLabel(), ignored -> new ArrayList<>(10));
+                if (list.size() < 10) list.add(byFp.get(r.fingerprint()));
+            }
+        }
+        AccountsModel.CardPrefReader prefs = new AccountsModel.CardPrefReader() {
+            @Override public boolean hidden(CardAccounts.Id id) { return false; }
+            @Override public boolean configured(CardAccounts.Id id) { return "9084".equals(id.lastFour()); }
+            @Override public int closeDay(CardAccounts.Id id) { return 19; }
+            @Override public int dueDay(CardAccounts.Id id) { return 8; }
+            @Override public String limit(CardAccounts.Id id) { return "9084".equals(id.lastFour()) ? "200000" : ""; }
+            @Override public String budget(CardAccounts.Id id) { return ""; }
+        };
+        var oldPrepared = AccountsModel.prepareAccounts(
+            fullBalances, fullCards, sortedFinancialDesc, daily, FinanceAdjustments.EMPTY, prefs, a -> null, true, ist, today, nowMs);
+        var newPrepared = AccountsModel.prepareAccounts(
+            indexedBalances, indexedCards, indexedRecentByLabel, Collections.emptyList(),
+            daily, FinanceAdjustments.EMPTY, prefs, a -> null, true, ist, today, nowMs);
+        assert oldPrepared.contentSignature() == newPrepared.contentSignature()
+            : "30k AccountsPrepared contentSignature must match identically between full scan and indexed projection";
     }
 }

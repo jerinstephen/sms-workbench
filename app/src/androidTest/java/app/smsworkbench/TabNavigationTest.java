@@ -140,6 +140,9 @@ public final class TabNavigationTest {
                 "INR 1,250.00 spent on HDFC Credit Card XX9876 at AMAZON on 05-Dec-26. Avl Lmt INR 86,350.00",
                 now - 3L * 86_400_000L, 1, false));
             base.add(new Ledger.Message("HDFCBK",
+                "Payment of INR 2,400.00 received towards your HDFC Credit Card XX9876 on 08-Dec-26. Avl Limit INR 90,000.00",
+                now - 2L * 86_400_000L - 3_600_000L, 1, false));
+            base.add(new Ledger.Message("HDFCBK",
                 "A/c XX1234 debited for INR 2,000.00 to BIGBASKET on 10-Dec-26. Avl Bal INR 43,500.00",
                 now - 2L * 86_400_000L, 1, false));
             base.add(new Ledger.Message("ICICIB",
@@ -168,7 +171,7 @@ public final class TabNavigationTest {
                 .filter(b -> b.title().contains("1234")).findFirst().orElseThrow().estimateAmountText();
             assertEquals("₹43,500", expectedHdfcBal);
 
-            // 1. Warm saved summary -> open Accounts immediately without archiveReady
+            // 1. Warm saved summary + Room account_label index -> open Accounts immediately without archiveReady!
             openedSummary = (MainActivity) instrumentation.startActivitySync(
                 new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             MainActivity activity = openedSummary;
@@ -184,16 +187,22 @@ public final class TabNavigationTest {
                 catch (ReflectiveOperationException e) { throw new AssertionError(e); }
                 navClickMs[0] = SystemClock.uptimeMillis() - t0;
             });
-            await(() -> findText(activity, expectedHdfcBal) != null);
+            awaitFast(() -> findText(activity, expectedHdfcBal) != null
+                && findText(activity, "Balance & Transaction History") != null);
             long warmReadyMs = SystemClock.uptimeMillis() - startWarm;
             android.util.Log.i("Accounts30kTest", "warm_summary_open_ms=" + warmReadyMs
                 + " click_ui_ms=" + navClickMs[0] + " archive_ready=" + archiveReady(activity));
+            assertFalse("Warm indexed Accounts must not load full archive", archiveReady(activity));
+            assertTrue("Warm summary Accounts must render within 150 ms (was " + warmReadyMs + " ms)", warmReadyMs <= 150);
 
-            // 2. Wait for full archive & indexed lookup, then verify in-place toggles + zero recomputation
-            await(() -> archiveReady(activity) && findText(activity, "Balance & Transaction History") != null);
+            // 2. Verify golden figures & in-place toggles with zero UI rebuilds and zero recomputation
             var contentView = (android.view.ViewGroup) field(activity, "content");
             final View[] bankCardIdentity = new View[1];
             instrumentation.runOnMainSync(() -> {
+                assertNotNull("HDFC Bank balance must match golden", findText(activity, expectedHdfcBal));
+                assertNotNull("ICICI Bank balance must match golden", findText(activity, "₹21,000"));
+                assertNotNull("HDFC Credit Card must be shown", findText(activity, "HDFC Bank · •••• 9876"));
+                assertNotNull("Card Activity toggle must be enabled", findText(activity, "Card Activity"));
                 assertTrue(contentView.getChildCount() >= 2);
                 bankCardIdentity[0] = contentView.getChildAt(1);
             });
@@ -210,6 +219,7 @@ public final class TabNavigationTest {
                 assertNotNull("Hide History label must appear", findText(activity, "Hide History"));
                 assertNotNull("Indexed recent transactions must populate", findText(activity, "Recent Matched Transactions"));
             });
+            assertTrue("Expand UI click must stay <= 16 ms (was " + expandUiMs[0] + " ms)", expandUiMs[0] <= 16);
             assertNotNull("BIGBASKET matched tx must appear", findTextStarting(activity, "Bigbasket") != null
                 ? findTextStarting(activity, "Bigbasket") : findTextStarting(activity, "BIGBASKET"));
 
@@ -228,6 +238,7 @@ public final class TabNavigationTest {
                 showBtn.performClick();
                 assertNotNull("Restored balance must appear in place", findText(activity, expectedHdfcBal));
             });
+            assertTrue("Hide/Show UI toggle must stay <= 16 ms (was " + hideUiMs[0] + " ms)", hideUiMs[0] <= 16);
 
             long epochBefore = ((Number) field(activity, "accountsEpoch")).longValue();
             tapTab(activity, "Today");
@@ -239,7 +250,7 @@ public final class TabNavigationTest {
                 catch (ReflectiveOperationException e) { throw new AssertionError(e); }
                 warmReopenUiMs[0] = SystemClock.uptimeMillis() - t0;
             });
-            await(() -> findText(activity, expectedHdfcBal) != null);
+            awaitFast(() -> findText(activity, expectedHdfcBal) != null);
             long reopenReadyMs = SystemClock.uptimeMillis() - tReopen;
             long epochAfter = ((Number) field(activity, "accountsEpoch")).longValue();
             assertEquals("Zero recomputation expected when nothing changed", epochBefore, epochAfter);
@@ -255,15 +266,44 @@ public final class TabNavigationTest {
             openedCold = (MainActivity) instrumentation.startActivitySync(
                 new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             MainActivity coldActivity = openedCold;
-            await(() -> field(coldActivity, "content") != null);
+            awaitFast(() -> field(coldActivity, "content") != null);
             long startCold = SystemClock.uptimeMillis();
             instrumentation.runOnMainSync(() -> {
                 try { navigate.invoke(coldActivity, "Accounts"); }
                 catch (ReflectiveOperationException e) { throw new AssertionError(e); }
             });
-            await(() -> findText(coldActivity, expectedHdfcBal) != null);
+            awaitFast(() -> findText(coldActivity, expectedHdfcBal) != null);
             long coldNoSummaryMs = SystemClock.uptimeMillis() - startCold;
             android.util.Log.i("Accounts30kTest", "cold_no_summary_open_ms=" + coldNoSummaryMs);
+            assertTrue("Cold no-summary Accounts must open within 300 ms (was " + coldNoSummaryMs + " ms)", coldNoSummaryMs <= 300);
+            instrumentation.runOnMainSync(() -> {
+                assertNotNull("Cold Accounts must match golden HDFC balance", findText(coldActivity, expectedHdfcBal));
+                assertNotNull("Cold Accounts must match golden ICICI balance", findText(coldActivity, "₹21,000"));
+                assertNotNull("Cold Accounts must show HDFC Credit Card", findText(coldActivity, "HDFC Bank · •••• 9876"));
+            });
+            instrumentation.runOnMainSync(coldActivity::finish);
+            openedCold = null;
+
+            // 4. Summary ready while archive & index unavailable -> Updating pill shown & history disabled until ready
+            new HomeSummaryController().refresh(store, zone);
+            WorkbenchDatabase.open(context).parts().clearTransactions();
+            WorkbenchStore.clearCacheForBenchmark();
+            openedCold = (MainActivity) instrumentation.startActivitySync(
+                new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            MainActivity updatingActivity = openedCold;
+            awaitFast(() -> summaryReady(updatingActivity));
+            instrumentation.runOnMainSync(() -> {
+                try { navigate.invoke(updatingActivity, "Accounts"); }
+                catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+            });
+            awaitFast(() -> findText(updatingActivity, expectedHdfcBal) != null);
+            instrumentation.runOnMainSync(() -> {
+                if (!archiveReady(updatingActivity)) {
+                    assertNotNull("Updating pill must show when archive & index are still syncing", findText(updatingActivity, "Updating"));
+                    assertNotNull("Pending history note must show when details not ready",
+                        findText(updatingActivity, "History & Transactions Available After Archive Sync"));
+                }
+            });
         } finally {
             if (openedSummary != null) instrumentation.runOnMainSync(openedSummary::finish);
             if (openedCold != null) instrumentation.runOnMainSync(openedCold::finish);
@@ -408,12 +448,20 @@ public final class TabNavigationTest {
     }
 
     private void await(BooleanSupplier condition) {
+        awaitStep(condition, 50);
+    }
+
+    private void awaitFast(BooleanSupplier condition) {
+        awaitStep(condition, 5);
+    }
+
+    private void awaitStep(BooleanSupplier condition, long stepMs) {
         long deadline = SystemClock.uptimeMillis() + 120_000;
         var met = new AtomicBoolean();
         while (SystemClock.uptimeMillis() < deadline) {
             instrumentation.runOnMainSync(() -> met.set(condition.getAsBoolean()));
             if (met.get()) return;
-            SystemClock.sleep(50);
+            SystemClock.sleep(stepMs);
         }
         fail("Tab data did not become ready");
     }

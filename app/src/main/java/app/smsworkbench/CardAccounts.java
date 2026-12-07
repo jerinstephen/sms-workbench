@@ -58,6 +58,7 @@ final class CardAccounts {
     record Charge(Ledger.Message message, BigDecimal amount) {}
     record Account(Id id, boolean credit, Balance available, Balance outstanding, Balance statement,
                    Map<YearMonth, BigDecimal> spending, Map<LocalDate, BigDecimal> daily, List<Charge> recent, List<Charge> payments, List<Charge> events, Ledger.Message issuedNotice) {}
+    record IndexedCardDebit(String fingerprint, long timestamp, BigDecimal amount, Id id, boolean creditCard, boolean countsAsSpend) {}
 
     record Estimate(LocalDate closing, BigDecimal purchases, BigDecimal payments, BigDecimal available, boolean fromSnapshot) {}
     static LocalDate statementClose(LocalDate received, int closeDay) {
@@ -150,10 +151,22 @@ final class CardAccounts {
     }
 
     static List<Account> index(Iterable<Ledger.Message> messages, ZoneId zone, FinanceAdjustments adjustments, DailyLedger daily) {
+        return indexIndexed(Collections.emptyList(), messages, zone, adjustments, daily);
+    }
+
+    static List<Account> indexIndexed(
+            List<IndexedCardDebit> indexedDebits,
+            Iterable<Ledger.Message> messages,
+            ZoneId zone,
+            FinanceAdjustments adjustments,
+            DailyLedger daily
+    ) {
         var payeeRules = PayeeRule.fromDaily(daily);
         var byId = new LinkedHashMap<Id, Running>();
+        var decodedFingerprints = new HashSet<String>();
         var sorted = new ArrayList<Ledger.Message>();
         for (var item : messages) {
+            decodedFingerprints.add(item.fingerprint());
             if (item.type == 1 && !item.toll && TransactionParties.hasCardDetails(item.body)
                     && !isDebitCard(item.body) && !OtpCode.isOtp(item.body)
                     && (item.transaction() != null || hasBalanceNotice(item.body))) sorted.add(item);
@@ -197,6 +210,23 @@ final class CardAccounts {
             running.daily.merge(Trip.time(item, zone).instant().atZone(zone).toLocalDate(), expense, BigDecimal::add);
             running.spending.merge(month, expense, BigDecimal::add);
             if (running.recent.size() < 10) running.recent.add(new Charge(item, expense));
+        }
+        if (indexedDebits != null && !indexedDebits.isEmpty()) {
+            for (var d : indexedDebits) {
+                if (decodedFingerprints.contains(d.fingerprint())
+                        || adjustments.duplicates().contains(d.fingerprint())) continue;
+                var running = byId.computeIfAbsent(d.id(), ignored -> new Running());
+                running.credit |= d.creditCard();
+                if (!running.references.add(FinanceSms.Kind.EXPENSE + ":" + d.fingerprint() + ":" + d.amount().stripTrailingZeros())) continue;
+                if (!d.countsAsSpend()) continue;
+                BigDecimal expense = adjustments.refunds().isEmpty()
+                    ? d.amount()
+                    : d.amount().subtract(CategorySplit.rupees(adjustments.refunds().getOrDefault(d.fingerprint(), 0L))).max(BigDecimal.ZERO);
+                if (expense.signum() <= 0) continue;
+                var instant = Instant.ofEpochMilli(d.timestamp()).atZone(zone);
+                running.daily.merge(instant.toLocalDate(), expense, BigDecimal::add);
+                running.spending.merge(YearMonth.from(instant), expense, BigDecimal::add);
+            }
         }
         var accounts = new ArrayList<Account>();
         byId.forEach((id, running) -> accounts.add(new Account(id, running.credit, running.available, running.outstanding,

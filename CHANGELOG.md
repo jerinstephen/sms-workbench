@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.29.38
+
+- Fix Balance After Commitments classifying credit card limits and card balances as bank balances (`TransactionParties`, `CardAccounts`, `BankBalances`), bumping `PARSER_VERSION` to 8 (`Room` schema `version = 12`) and `CALCULATION_VERSION` to 3.
+- Gate `Accounts` on `summaryReady` / `balancesAndCardsReady` with an `Updating` pill during initial archive sync instead of blocking behind `loadingCards()` or `loadFullInboxAsync()`.
+- Add Room migration `11 -> 12` storing indexed `transactions.account_label` and composite index `(is_financial, account_label, timestamp DESC, fingerprint ASC)` for O(1) recent-transaction lookups.
+- Add SQL-indexed lock-free `HomeSummaryController.refreshBalancesAndCards` (`WorkbenchStore.readFastBalanceCardProjection`, `BankBalances.historyIndexed`, `CardAccounts.indexIndexed`) and `DeviceSecrets` `SecretKey` caching so cold visits without a saved `home_summary` open in ~105–126 ms on 30,000 SMS.
+- Move `Accounts` and `Balance History` view-model preparation off the main thread (`AccountsModel` / `AccountsScreenBinder`), invalidate per account/card slice via `DirtyDelta`, warm at low priority after Home's first frame, and make expand/collapse and `Hide/Show Balances` toggles update strictly in place without full `render()`.
+- Fix `MainActivity.computeInsightsPrepared` when `totalsSnapshot`/`cachedLedger` is ready before `archiveReady`, and add 30,000-SMS golden parity and `MainThreadSafetyCheck` regressions.
+
 ## 0.29.37
 
 - Move wait-list alarm and Trip dialog Room writes off the main UI thread (`WaitListReceiver` via `goAsync()`/`BroadcastWork` and `TripActivity` worker).

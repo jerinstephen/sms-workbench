@@ -217,6 +217,20 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
         List<MerchantDisplayRow> allMerchantDisplay();
         @Query("SELECT fingerprint FROM transactions WHERE is_financial = 1 AND account_label = :accountLabel AND direction IN ('DEBIT', 'CREDIT', 'REFUND', 'TRANSFER') ORDER BY timestamp DESC, fingerprint ASC LIMIT :limit")
         List<String> recentAccountFingerprints(String accountLabel, int limit);
+        @Query("SELECT p.owner, p.payload FROM parts p INNER JOIN transactions t ON p.owner = ('sms:' || t.fingerprint) WHERE t.is_financial = 1 ORDER BY t.timestamp DESC, t.fingerprint ASC, p.part ASC")
+        android.database.Cursor financialSmsChunks();
+        @Query("SELECT COALESCE(MIN(last_ts), 0) FROM (SELECT MAX(timestamp) AS last_ts FROM transactions WHERE is_financial = 1 AND balance_paise IS NOT NULL AND bank IS NOT NULL GROUP BY account_label)")
+        long earliestLatestBankBalanceMs();
+        @Query("SELECT p.owner, p.payload FROM parts p INNER JOIN transactions t ON p.owner = ('sms:' || t.fingerprint) WHERE t.is_financial = 1 AND (t.balance_paise IS NOT NULL OR t.credit_card = 1 OR t.direction IN ('BILL', 'TRANSFER') OR t.timestamp >= :sinceMs OR (t.account_suffix IS NOT NULL AND t.account_label IS NULL)) ORDER BY t.timestamp DESC, t.fingerprint ASC, p.part ASC")
+        android.database.Cursor balanceCardSmsChunks(long sinceMs);
+        @Query("SELECT EXISTS(SELECT 1 FROM transactions WHERE is_financial = 1 AND parser_version != :pv LIMIT 1)")
+        boolean hasStaleFinancialParser(int pv);
+        @Query("SELECT fingerprint, timestamp, bank, account_label AS accountLabel, balance_paise AS balancePaise, balance_daily_report AS balanceDailyReport, direction FROM transactions WHERE is_financial = 1 AND balance_paise IS NOT NULL AND bank IS NOT NULL ORDER BY timestamp ASC, fingerprint ASC")
+        List<BalanceSnapshotMeta> balanceSnapshotMetas();
+        @Query("SELECT fingerprint, timestamp, direction, bank, account_label AS accountLabel, credit_card AS creditCard FROM transactions WHERE is_financial = 1 AND bank IS NOT NULL AND direction IN ('DEBIT', 'CREDIT', 'REFUND', 'TRANSFER') AND timestamp >= :minSinceMs AND (credit_card = 0 OR direction = 'TRANSFER') ORDER BY timestamp DESC, fingerprint ASC")
+        List<BankMovementMeta> bankMovementMetasSince(long minSinceMs);
+        @Query("SELECT fingerprint, timestamp, amount, direction, bank, account_suffix AS accountSuffix, credit_card AS creditCard, flow_type AS flowType, effective_spend_paise AS effectiveSpendPaise, merchant FROM transactions WHERE is_financial = 1 AND bank IS NOT NULL AND (credit_card = 1 OR (account_suffix IS NOT NULL AND direction IN ('BILL', 'TRANSFER', 'REFUND'))) ORDER BY timestamp DESC, fingerprint ASC")
+        List<CardTxMeta> cardTransactionMetas();
     }
 
     @Dao
@@ -334,6 +348,38 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
         public String merchant;
         public int txCount;
         public long totalPaise;
+    }
+
+    public static class BalanceSnapshotMeta {
+        @NonNull public String fingerprint = "";
+        public long timestamp;
+        public String bank;
+        public String accountLabel;
+        public long balancePaise;
+        public boolean balanceDailyReport;
+        @NonNull public String direction = "";
+    }
+
+    public static class BankMovementMeta {
+        @NonNull public String fingerprint = "";
+        public long timestamp;
+        @NonNull public String direction = "";
+        public String bank;
+        public String accountLabel;
+        public boolean creditCard;
+    }
+
+    public static class CardTxMeta {
+        @NonNull public String fingerprint = "";
+        public long timestamp;
+        public long amount;
+        @NonNull public String direction = "";
+        public String bank;
+        public String accountSuffix;
+        public boolean creditCard;
+        @NonNull public String flowType = "";
+        public long effectiveSpendPaise;
+        public String merchant;
     }
 
     abstract Parts parts();
