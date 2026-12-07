@@ -5,8 +5,8 @@ import java.math.BigDecimal;
 import java.time.*;
 import java.util.*;
 
-final class DailyLedger {
-    static final DailyLedger EMPTY = new DailyLedger(new Properties());
+public final class DailyLedger {
+    public static final DailyLedger EMPTY = new DailyLedger(new Properties());
     private final Properties values;
 
     record Query(String vendor, LocalDate from, LocalDate through, BigDecimal low, BigDecimal high,
@@ -27,9 +27,9 @@ final class DailyLedger {
 
     DailyLedger(Properties values) { this.values = values; }
 
-    String get(String id) { return values.getProperty(id, ""); }
+    public String get(String id) { return values.getProperty(id, ""); }
 
-    Set<String> keys() { return values.stringPropertyNames(); }
+    public Set<String> keys() { return values.stringPropertyNames(); }
 
     int contentHash() { return values.hashCode(); }
 

@@ -1,4 +1,5 @@
 package app.smsworkbench;
+import app.smsworkbench.domain.journal.JournalDiff;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;

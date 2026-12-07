@@ -1,4 +1,5 @@
 package app.smsworkbench;
+import app.smsworkbench.core.format.MoneyFormat;
 
 import android.content.Context;
 import android.graphics.Canvas;

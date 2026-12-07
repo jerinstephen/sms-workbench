@@ -1,18 +1,18 @@
-package app.smsworkbench;
+package app.smsworkbench.core.format;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.math.RoundingMode;
 
 /** Single currency formatter for Indian rupee digit grouping across screens, widgets, and reports. */
-final class MoneyFormat {
+public final class MoneyFormat {
     private MoneyFormat() {}
 
-    static String compactPaise(long paise) {
+    public static String compactPaise(long paise) {
         return compact(BigDecimal.valueOf(paise, 2));
     }
 
-    static String compact(BigDecimal amount) {
+    public static String compact(BigDecimal amount) {
         if (amount == null) return "—";
         boolean neg = amount.signum() < 0;
         BigDecimal abs = amount.abs();
@@ -21,39 +21,39 @@ final class MoneyFormat {
         return (neg ? "−" : "") + "₹" + format(abs, decimals);
     }
 
-    static String wholePaise(long paise) {
+    public static String wholePaise(long paise) {
         return whole(BigDecimal.valueOf(paise, 2));
     }
 
-    static String whole(BigDecimal amount) {
+    public static String whole(BigDecimal amount) {
         if (amount == null) return "—";
         boolean neg = amount.signum() < 0;
         BigDecimal rounded = amount.abs().setScale(0, RoundingMode.HALF_UP);
         return (neg ? "−" : "") + "₹" + format(rounded, 0);
     }
 
-    static String longFormPaise(long paise) {
+    public static String longFormPaise(long paise) {
         return longFormPaise(BigInteger.valueOf(paise));
     }
 
-    static String longFormPaise(BigInteger paise) {
+    public static String longFormPaise(BigInteger paise) {
         if (paise == null) return "—";
         return longForm(new BigDecimal(paise, 2));
     }
 
-    static String longForm(BigDecimal amount) {
+    public static String longForm(BigDecimal amount) {
         if (amount == null) return "—";
         boolean neg = amount.signum() < 0;
         return (neg ? "−" : "") + "₹" + format(amount.abs(), 2);
     }
 
-    static String signedCompact(BigDecimal amount) {
+    public static String signedCompact(BigDecimal amount) {
         if (amount == null) return "—";
         if (amount.signum() == 0) return compact(BigDecimal.ZERO);
         return (amount.signum() > 0 ? "+" : "") + compact(amount);
     }
 
-    static String signedLongForm(BigDecimal amount) {
+    public static String signedLongForm(BigDecimal amount) {
         if (amount == null) return "—";
         if (amount.signum() == 0) return longForm(BigDecimal.ZERO);
         return (amount.signum() > 0 ? "+" : "") + longForm(amount);

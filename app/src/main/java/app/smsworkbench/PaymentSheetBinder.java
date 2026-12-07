@@ -1,4 +1,5 @@
 package app.smsworkbench;
+import app.smsworkbench.core.format.MoneyFormat;
 
 import android.app.AlertDialog;
 import android.content.Context;

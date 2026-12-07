@@ -1,4 +1,5 @@
 package app.smsworkbench;
+import app.smsworkbench.core.format.MoneyMasking;
 import android.view.*;
 import android.widget.*;
 import java.util.*;

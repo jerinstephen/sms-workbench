@@ -1,4 +1,5 @@
 package app.smsworkbench;
+import app.smsworkbench.core.format.MoneyFormat;
 import app.smsworkbench.core.executors.AppExecutors;
 import app.smsworkbench.core.executors.TaskQueueRunner;
 import app.smsworkbench.core.logging.SafeLog;

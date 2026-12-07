@@ -1,29 +1,30 @@
-package app.smsworkbench;
+package app.smsworkbench.domain.journal;
 
+import app.smsworkbench.DailyLedger;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.HashSet;
 
 /** Pure-JVM diff classifier for DailyLedger mutations to scope incremental index and summary updates. */
-final class JournalDiff {
-    record Plan(
+public final class JournalDiff {
+    public record Plan(
             boolean requiresGlobalRebuild,
             boolean flowChanged,
             Set<String> affectedFps,
             Map<String, Long> merchantSince,
             Set<String> payeeRuleKeys
     ) {
-        boolean hasAnyIndexWork() {
+        public boolean hasAnyIndexWork() {
             return requiresGlobalRebuild || !affectedFps.isEmpty() || !merchantSince.isEmpty() || !payeeRuleKeys.isEmpty();
         }
     }
 
     private JournalDiff() {}
 
-    static Plan analyze(DailyLedger previous, DailyLedger next) {
+    public static Plan analyze(DailyLedger previous, DailyLedger next) {
         DailyLedger prevSafe = previous == null ? DailyLedger.EMPTY : previous;
         DailyLedger nextSafe = next == null ? DailyLedger.EMPTY : next;
         var allKeys = new HashSet<String>(prevSafe.keys());

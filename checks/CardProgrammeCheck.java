@@ -1,4 +1,5 @@
 package app.smsworkbench;
+import app.smsworkbench.core.format.MoneyMasking;
 import java.math.*;
 import java.time.*;
 import java.util.*;

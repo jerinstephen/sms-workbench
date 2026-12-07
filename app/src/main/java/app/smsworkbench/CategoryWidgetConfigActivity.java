@@ -1,4 +1,5 @@
 package app.smsworkbench;
+import app.smsworkbench.core.format.MoneyFormat;
 import app.smsworkbench.core.logging.SafeLog;
 
 import android.app.Activity;
