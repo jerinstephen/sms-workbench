@@ -47,10 +47,58 @@ final class ActivityScreenBinder {
         BigDecimal spent
     ) {
         static final DayRows EMPTY = new DayRows(List.of(), List.of(), List.of(), BigDecimal.ZERO);
+
+        long contentSignature() {
+            long h = Objects.hash(spent);
+            h = 31L * h + rowsSignature(spends);
+            h = 31L * h + rowsSignature(others);
+            h = 31L * h + holdsSignature(holds);
+            return h;
+        }
     }
 
     private record MonthRows(Map<LocalDate, DayRows> days, BigDecimal spent, int paymentCount) {
         static final MonthRows EMPTY = new MonthRows(Map.of(), BigDecimal.ZERO, 0);
+
+        long contentSignature() {
+            long h = Objects.hash(spent, paymentCount);
+            if (days != null) {
+                for (var entry : days.entrySet()) {
+                    h = 31L * h + Objects.hashCode(entry.getKey());
+                    h = 31L * h + (entry.getValue() == null ? 0L : entry.getValue().contentSignature());
+                }
+            }
+            return h;
+        }
+    }
+
+    private static long rowsSignature(List<SpendingLedger.ResolvedRow> rows) {
+        if (rows == null || rows.isEmpty()) return 0L;
+        long h = 1L;
+        for (var r : rows) {
+            h = 31L * h + Objects.hash(
+                r.message() == null ? "" : r.message().fingerprint(),
+                r.flowType(), r.flowTypeSource(), r.pairedTransactionId(), r.heldUntilMs(),
+                r.effectiveSpendPaise(), r.categoryPaise(), r.category(), r.categorySource(),
+                r.confidence(), r.merchantKey(), r.merchantDisplay(), r.creditCard(),
+                r.methodName(), r.bank(), r.accountSuffix(), r.note(), r.tripTag()
+            );
+        }
+        return h;
+    }
+
+    private static long holdsSignature(List<TransferDetector.Suggestion> holds) {
+        if (holds == null || holds.isEmpty()) return 0L;
+        long h = 1L;
+        for (var s : holds) {
+            h = 31L * h + Objects.hash(
+                s.debit() == null ? "" : s.debit().fingerprint(),
+                s.credit() == null ? "" : s.credit().fingerprint(),
+                s.reason(),
+                s.heldUntilMs()
+            );
+        }
+        return h;
     }
 
     record Prepared(Map<YearMonth, MonthRows> months, Set<YearMonth> knownMonths, ReviewBatch reviewBatch, long computedAt) {
@@ -58,8 +106,33 @@ final class ActivityScreenBinder {
             this(months, months == null ? Set.of() : months.keySet(), reviewBatch, computedAt);
         }
 
+        long monthSignature(YearMonth m) {
+            if (months == null || m == null) return 0L;
+            var mr = months.get(m);
+            return mr == null ? 0L : mr.contentSignature();
+        }
+
+        BigDecimal monthSpent(YearMonth m) {
+            if (months == null || m == null) return BigDecimal.ZERO;
+            var mr = months.get(m);
+            return mr == null ? BigDecimal.ZERO : mr.spent();
+        }
+
+        int monthPaymentCount(YearMonth m) {
+            if (months == null || m == null) return 0;
+            var mr = months.get(m);
+            return mr == null ? 0 : mr.paymentCount();
+        }
+
         long contentSignature() {
-            return Objects.hash(months, knownMonths, reviewBatch == null ? 0 : reviewBatch.pending.size());
+            long monthsSig = 1L;
+            if (months != null) {
+                for (var entry : months.entrySet()) {
+                    monthsSig = 31L * monthsSig + Objects.hashCode(entry.getKey());
+                    monthsSig = 31L * monthsSig + (entry.getValue() == null ? 0L : entry.getValue().contentSignature());
+                }
+            }
+            return Objects.hash(monthsSig, knownMonths, reviewBatch == null ? 0 : reviewBatch.pending.size());
         }
     }
 

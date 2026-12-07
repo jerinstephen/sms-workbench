@@ -246,6 +246,9 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
         @Query("SELECT EXISTS(SELECT 1 FROM spend_transactions WHERE held_until IS NULL OR held_until <= :nowMs LIMIT 1)")
         boolean hasAnySpend(long nowMs);
 
+        @Query("SELECT EXISTS(SELECT 1 FROM transactions WHERE is_financial = 1 AND timestamp < :beforeMs LIMIT 1)")
+        boolean hasFinancialBefore(long beforeMs);
+
         @Query("SELECT * FROM transactions WHERE flow_type_source = 'USER'")
         List<TransactionRow> userFlowRows();
 

@@ -54,6 +54,16 @@ public final class PerfBenchmarkReceiver extends BroadcastReceiver {
                 store.saveHomeSummary(store.computeHomeSummary(
                     data.inbox().messages().size(), autoCount, data.daily(), data.adjustments(),
                     zone, totals, analytics, balances, cards, plan));
+                if (clear && PhoneSmsConsent.canRead(appContext)) {
+                    try (var cursor = appContext.getContentResolver().query(
+                            android.provider.Telephony.Sms.CONTENT_URI,
+                            new String[]{android.provider.Telephony.Sms._ID},
+                            null, null, android.provider.Telephony.Sms._ID + " DESC")) {
+                        if (cursor != null && cursor.moveToFirst()) {
+                            store.markProviderIdForBenchmark(cursor.getLong(0));
+                        }
+                    } catch (Throwable ignored) {}
+                }
                 WorkbenchStore.clearCacheForBenchmark();
                 long elapsedMs = Math.round((System.nanoTime() - t0) / 1e6);
                 Log.i("SmsWorkbenchPerf", String.format(Locale.ENGLISH,

@@ -183,7 +183,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
             context.getApplicationContext().getSharedPreferences("workbench_revisions", Context.MODE_PRIVATE).edit()
                 .putLong("generation", generation)
                 .putLong("inbox_generation", inboxGeneration)
-                .apply();
+                .commit();
         }
     }
     private List<Ledger.Message> indexedSource;
@@ -484,21 +484,23 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         return db.spending().hasAnySpend(nowMs);
     }
 
+    boolean hasFinancialBefore(long beforeMs) {
+        return db.spending().hasFinancialBefore(beforeMs);
+    }
+
     boolean monthHasPersonalShares(java.time.YearMonth month, java.time.ZoneId zone) throws Exception {
         long start = month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
         long end = month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
-        synchronized (LOCK) {
-            if (!db.parts().exists("sms-index")) return false;
-            var fps = db.spending().spendFingerprintsBetween(start, end, System.currentTimeMillis());
-            if (fps.isEmpty()) return false;
-            for (int i = 0; i < fps.size(); i += 250) {
-                var slice = fps.subList(i, Math.min(fps.size(), i + 250));
-                for (var m : decodeMessagesForFingerprints(slice)) {
-                    if (m.hasPeople()) return true;
-                }
+        if (!db.parts().exists("sms-index")) return false;
+        var fps = db.spending().spendFingerprintsBetween(start, end, System.currentTimeMillis());
+        if (fps.isEmpty()) return false;
+        for (int i = 0; i < fps.size(); i += 400) {
+            var slice = fps.subList(i, Math.min(fps.size(), i + 400));
+            for (var m : decodeMessagesForFingerprints(slice)) {
+                if (m.hasPeople()) return true;
             }
-            return false;
         }
+        return false;
     }
 
     List<WorkbenchDatabase.MerchantSum> spendTopMerchants(long startMs, long endMs, int limit) {
@@ -741,6 +743,8 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
     private static FinanceState cachedFinanceState;
     private static long cachedFinanceRevision = -1;
     private static final PayeeRuleSnapshot PAYEE_RULE_CACHE = new PayeeRuleSnapshot();
+    private static final Object PAGE_CACHE_LOCK = new Object();
+    private static long pageCacheEpoch = 0;
     private static final int PAGE_CACHE_MAX = 12;
     private static final LinkedHashMap<String, List<Ledger.Message>> pageCache =
         new LinkedHashMap<>(16, 0.75f, true) {
@@ -761,13 +765,14 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
             cachedFinanceState = null;
             cachedFinanceRevision = -1;
             PAYEE_RULE_CACHE.clear();
-            pageCache.clear();
+            clearPageCache();
         }
     }
 
     static void clearPageCache() {
-        synchronized (LOCK) {
+        synchronized (PAGE_CACHE_LOCK) {
             pageCache.clear();
+            pageCacheEpoch++;
         }
     }
 
@@ -843,39 +848,47 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
     private interface FingerprintQuery { List<String> run(); }
 
     private List<Ledger.Message> readPaged(String cacheKey, FingerprintQuery query, int offset, int limit, boolean financialOnly) throws Exception {
-        synchronized (LOCK) {
+        if (offset < 0 || limit < 1 || limit > 500) throw new IllegalArgumentException("Invalid message page.");
+        final long epoch;
+        synchronized (PAGE_CACHE_LOCK) {
             var hit = pageCache.get(cacheKey);
             if (hit != null) return hit;
-            if (offset < 0 || limit < 1 || limit > 500) throw new IllegalArgumentException("Invalid message page.");
-            // Migration is allowed once; ordinary pages never sort the full archive.
-            if (!db.parts().exists("sms-index")) readLocked();
-            var fps = query.run();
-            if (fps.isEmpty()) {
-                pageCache.put(cacheKey, Collections.emptyList());
-                return Collections.emptyList();
-            }
-            var immutable = Collections.unmodifiableList(decodeMessagesForFingerprints(fps));
-            pageCache.put(cacheKey, immutable);
-            return immutable;
+            epoch = pageCacheEpoch;
         }
+        // Migration is allowed once; ordinary pages never sort the full archive or block on sync LOCK.
+        if (!db.parts().exists("sms-index")) {
+            synchronized (LOCK) {
+                if (!db.parts().exists("sms-index")) readLocked();
+            }
+        }
+        var fps = query.run();
+        var immutable = fps.isEmpty()
+            ? Collections.<Ledger.Message>emptyList()
+            : Collections.unmodifiableList(decodeMessagesForFingerprints(fps));
+        synchronized (PAGE_CACHE_LOCK) {
+            if (epoch == pageCacheEpoch) pageCache.put(cacheKey, immutable);
+        }
+        return immutable;
     }
 
     List<Ledger.Message> readFinancialMessagesInRange(long startMs, long endMs) throws Exception {
-        synchronized (LOCK) {
-            if (!db.parts().exists("sms-index")) readLocked();
-            var rows = db.spending().financialRangeOrdered(startMs, endMs);
-            if (rows.isEmpty()) return Collections.emptyList();
-            var fps = new ArrayList<String>(rows.size());
-            for (var r : rows) fps.add(r.fingerprint);
-            return decodeMessagesForFingerprints(fps);
+        if (!db.parts().exists("sms-index")) {
+            synchronized (LOCK) {
+                if (!db.parts().exists("sms-index")) readLocked();
+            }
         }
+        var rows = db.spending().financialRangeOrdered(startMs, endMs);
+        if (rows.isEmpty()) return Collections.emptyList();
+        var fps = new ArrayList<String>(rows.size());
+        for (var r : rows) fps.add(r.fingerprint);
+        return decodeMessagesForFingerprints(fps);
     }
 
     private List<Ledger.Message> decodeMessagesForFingerprints(List<String> fps) throws Exception {
         if (fps == null || fps.isEmpty()) return Collections.emptyList();
         var result = new ArrayList<Ledger.Message>(fps.size());
-        for (int offset = 0; offset < fps.size(); offset += 250) {
-            var batch = fps.subList(offset, Math.min(fps.size(), offset + 250));
+        for (int offset = 0; offset < fps.size(); offset += 400) {
+            var batch = fps.subList(offset, Math.min(fps.size(), offset + 400));
             var owners = new ArrayList<String>(batch.size());
             for (String fp : batch) owners.add("sms:" + fp);
             var parts = db.parts().readBatch(owners);
@@ -973,12 +986,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
                 rebuildParsedIndex(full.inbox().messages(), full.daily(), full.adjustments(), java.time.ZoneId.systemDefault());
             }
             int count = db.parts().transactionCount();
-            var rows = new ArrayList<Ledger.Message>();
-            for (int offset = 0; ; offset += 500) {
-                var page = readFinancialPage(offset, 500);
-                rows.addAll(page);
-                if (page.size() < 500) break;
-            }
+            var rows = decodeMessagesForFingerprints(db.parts().financialFingerprints());
             var snapshot = new WorkbenchData(new Archive.State(rows, readDeletedOnly()), readTrips(), journal);
             if (parsedIndexNeedsRebuild(journal, snapshot.adjustments(), count)) {
                 var full = readLocked();
@@ -1204,6 +1212,10 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
                         ? new DataInputStream(new ByteArrayInputStream(db.get("sync/provider-id"))).readLong()
                         : -1L;
                     long nextHighest = Math.max(currentLast, highest[0]);
+                    if (latest.isEmpty()) {
+                        db.runInTransaction(() -> { saveProviderId(nextHighest); return null; });
+                        return cached;
+                    }
                     var old = readLocked();
                     var state = Archive.merge(old.inbox(), new Archive.State(latest, Collections.emptySet()));
                     if (state.messages().size() == old.inbox().messages().size()) {
@@ -1395,10 +1407,16 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
     }
 
     private DirtyDelta writeInboxRows(Archive.State old, Archive.State next) throws Exception {
-        return writeInboxRows(old, next, null);
+        return writeInboxRows(old, next, null, null, null);
     }
 
-    private DirtyDelta writeInboxRows(Archive.State old, Archive.State next, PhoneInboxScanner.Progress progress) throws Exception {
+    private DirtyDelta writeInboxRows(
+            Archive.State old,
+            Archive.State next,
+            DailyLedger effectiveDaily,
+            FinanceAdjustments effectiveAdj,
+            PhoneInboxScanner.Progress progress
+    ) throws Exception {
         var prior = new HashMap<String, Ledger.Message>();
         if (old != null) for (var m : old.messages()) prior.put(m.fingerprint(),m);
         var changed = new ArrayList<Ledger.Message>();
@@ -1439,8 +1457,8 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         }
         boolean autoEnabled = autoCategorizeEnabled();
         var dictionary = dictionary();
-        var curDaily = cached == null ? null : cached.daily();
-        var curAdj = cached == null ? null : cached.adjustments();
+        var curDaily = effectiveDaily != null ? effectiveDaily : (cached == null ? null : cached.daily());
+        var curAdj = effectiveAdj != null ? effectiveAdj : (cached == null ? null : cached.adjustments());
         int rulesVer = ParsedSmsIndex.rulesVersion(curDaily, curAdj, autoEnabled);
         var userRows = new HashMap<String, WorkbenchDatabase.TransactionRow>();
         for (var u : db.parts().userCategorizedRows()) userRows.put(u.fingerprint, u);
@@ -1580,7 +1598,8 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         var zone = java.time.ZoneId.systemDefault();
         DirtyDelta delta = DirtyDelta.NONE;
         if (previous == null || previous.inbox() != data.inbox()) {
-            delta = delta.merge(writeInboxRows(previous == null ? null : previous.inbox(), data.inbox(), progress));
+            delta = delta.merge(writeInboxRows(previous == null ? null : previous.inbox(),
+                data.inbox(), data.daily(), data.adjustments(), progress));
         }
         if (previous == null || previous.daily() != data.daily()) {
             db.put("daily", data.daily().encode());
@@ -1612,6 +1631,15 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
             db.put("order", bytes.toByteArray());
         }
         return delta;
+    }
+
+    void markProviderIdForBenchmark(long id) throws Exception {
+        synchronized (LOCK) {
+            db.runInTransaction(() -> {
+                saveProviderId(id);
+                return null;
+            });
+        }
     }
 
     private void saveProviderId(long id) throws IOException {
@@ -1663,7 +1691,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         }
         bumpRevisions(previous.inbox() != data.inbox(), writtenDelta[0]);
         cached = data;
-        pageCache.clear();
+        clearPageCache();
         CommitmentsRepository.invalidateMemory();
         SpendingWidget.refresh(context);
         return data;

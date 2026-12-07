@@ -17,6 +17,7 @@ public final class MainThreadSafetyCheck {
         testPreparedCacheBoundsThreadSafetyAndClear();
         testInsightsPrepareFromAggregatesMatchesFull();
         testContentSignatureStableAcrossTimestamps();
+        testAccountsAndDeductionsModelParity();
         System.out.println("MainThreadSafetyCheck: ALL PASSED");
     }
 
@@ -269,5 +270,49 @@ public final class MainThreadSafetyCheck {
         var p1 = InsightsModel.prepare(dec, byMonth, ledger, msgs, List.of(), daily, FinanceAdjustments.EMPTY, Map.of(), 0L, ist, t1);
         var p2 = InsightsModel.prepare(dec, byMonth, ledger, msgs, List.of(), daily, FinanceAdjustments.EMPTY, Map.of(), 0L, ist, t2);
         assert p1.contentSignature() == p2.contentSignature() : "contentSignature must ignore computedAt";
+    }
+
+    private static void testAccountsAndDeductionsModelParity() {
+        ZoneId ist = ZoneId.of("Asia/Kolkata");
+        YearMonth dec = YearMonth.of(2026, 12);
+        java.time.LocalDate today = dec.atDay(15);
+        long t0 = dec.atDay(2).atTime(9, 0).atZone(ist).toInstant().toEpochMilli();
+        long t1 = dec.atDay(5).atTime(14, 0).atZone(ist).toInstant().toEpochMilli();
+        long t2 = dec.atDay(10).atTime(18, 0).atZone(ist).toInstant().toEpochMilli();
+        var msgs = List.of(
+            new Ledger.Message("HDFCBK", "A/c XX1234 debited for INR 500.00 on 02-Dec-26. Avl Bal INR 45,500.00", t0, 1, false),
+            new Ledger.Message("HDFCBK", "Your HDFC Credit Card XX9876 statement has been generated. Total Amount Due INR 12,400.00 Avl Limit INR 87,600.00", t0 + 3_600_000L, 1, false),
+            new Ledger.Message("HDFCBK", "INR 1,250.00 spent on HDFC Credit Card XX9876 at AMAZON on 05-Dec-26. Avl Lmt INR 86,350.00", t1, 1, false),
+            new Ledger.Message("HDFCBK", "A/c XX1234 debited for INR 2,000.00 on 10-Dec-26. Avl Bal INR 43,500.00", t2, 1, false)
+        );
+        var daily = DailyLedger.EMPTY;
+        var balances = BankBalances.history(msgs, ist, daily);
+        var cards = CardAccounts.index(msgs, ist, FinanceAdjustments.EMPTY);
+        var prefs = new AccountsModel.CardPrefReader() {
+            @Override public boolean hidden(CardAccounts.Id id) { return false; }
+            @Override public boolean configured(CardAccounts.Id id) { return true; }
+            @Override public int closeDay(CardAccounts.Id id) { return 19; }
+            @Override public int dueDay(CardAccounts.Id id) { return 8; }
+            @Override public String limit(CardAccounts.Id id) { return "100000"; }
+            @Override public String budget(CardAccounts.Id id) { return ""; }
+        };
+        long now1 = dec.atDay(15).atTime(10, 0).atZone(ist).toInstant().toEpochMilli();
+        long now2 = now1 + 120_000L;
+        var a1 = AccountsModel.prepareAccounts(balances, cards, msgs, daily, FinanceAdjustments.EMPTY, prefs, a -> null, ist, today, now1);
+        var a2 = AccountsModel.prepareAccounts(balances, cards, msgs, daily, FinanceAdjustments.EMPTY, prefs, a -> null, ist, today, now2);
+        assert !a1.empty() && !a1.bankCards().isEmpty() : "AccountsModel must produce bank cards";
+        assert !a1.visibleCards().isEmpty() : "AccountsModel must produce credit card items";
+        assert a1.contentSignature() == a2.contentSignature() : "AccountsPrepared signature must ignore minute ticks in timestamp text";
+
+        var b1 = AccountsModel.prepareBalanceHistory(dec, balances, now1);
+        var b2 = AccountsModel.prepareBalanceHistory(dec, balances, now2);
+        assert !b1.accounts().isEmpty() : "BalanceHistoryPrepared must include bank accounts";
+        assert b1.contentSignature() == b2.contentSignature() : "BalanceHistoryPrepared signature must ignore computedAt";
+
+        var snap1 = CommitmentEngine.compute(msgs, daily, FinanceAdjustments.EMPTY, Map.of(), balances, Set.of(), Map.of(), today, ist, now1);
+        var snap2 = CommitmentEngine.compute(msgs, daily, FinanceAdjustments.EMPTY, Map.of(), balances, Set.of(), Map.of(), today, ist, now2);
+        var d1 = DeductionsModel.prepare(snap1, msgs, now1);
+        var d2 = DeductionsModel.prepare(snap2, msgs, now2);
+        assert d1.contentSignature() == d2.contentSignature() : "DeductionsModel signature must ignore updatedAtMs and computedAt";
     }
 }

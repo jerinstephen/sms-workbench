@@ -40,6 +40,9 @@ class MainThreadSafetyCheck(unittest.TestCase):
         today_binder = read("app/src/main/java/app/smsworkbench/TodayScreenBinder.java")
         self.assertIn("boolean nextBillReady", today_binder)
         self.assertIn("pickNextBill(", today_binder)
+        today_bind = today_binder.split("static View inflateAndBind(", 2)[-1]
+        self.assertNotIn("WaitListStore.", today_bind)
+        self.assertNotIn("messages.stream()", today_bind)
 
         plan_binder = read("app/src/main/java/app/smsworkbench/PlanScreenBinder.java")
         self.assertIn("record Prepared(", plan_binder)
@@ -113,7 +116,20 @@ class MainThreadSafetyCheck(unittest.TestCase):
         self.assertNotIn("Loading Plan…", read("app/src/main/java/app/smsworkbench/PlanScreenBinder.java"))
         self.assertNotIn("Loading Activity…", read("app/src/main/java/app/smsworkbench/ActivityScreenBinder.java"))
         self.assertNotIn("Loading Balance After Commitments…", read("app/src/main/java/app/smsworkbench/DeductionsScreenBinder.java"))
+        self.assertNotIn("Loading Balance After Commitments…", read("app/src/main/java/app/smsworkbench/DeductionsScreenBinder.java"))
         self.assertNotIn("Loading Your Local Ledger", read("app/src/main/java/app/smsworkbench/TodayScreenBinder.java"))
+        self.assertIn("Loading Balance After Commitments", read("app/src/main/java/app/smsworkbench/DeductionsScreenBinder.java"))
+        for bad in ("SpendingReport", "SpendingLedger.build", "DerivedInsights.", "BankBalances.history", "CardAccounts.", "CardBillingSummary.", "WaitListStore."):
+            self.assertNotIn(bad, show_block)
+
+        ded_binder = read("app/src/main/java/app/smsworkbench/DeductionsScreenBinder.java")
+        ded_build = ded_binder.split("static View buildView(", 1)[1]
+        self.assertNotIn("WorkbenchDatabase", ded_build)
+        self.assertNotIn("SpendingLedger.build", ded_build)
+        self.assertIn("DeductionsModel.Prepared", ded_build)
+
+        self.assertIn("tab_switch ", main)
+        self.assertIn("Choreographer.getInstance().postFrameCallback", main)
 
         store = read("app/src/main/java/app/smsworkbench/WorkbenchStore.java")
         self.assertIn("dirtyDeltaSince(", store)
