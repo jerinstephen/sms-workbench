@@ -3498,7 +3498,7 @@ public final class MainActivity extends GateActivity {
         screen.show();
     }
 
-    private record PauseSheetPrep(PaydayPlan.PaceSnapshot snap, List<WaitListStore.Item> waiting) {}
+    private record PauseSheetPrep(PaydayPlan.PaceSnapshot snap, List<WaitListStore.Item> waiting, PriceInTerms.Config terms) {}
 
     private void checkBeforeYouBuy() {
         var today = LocalDate.now(zone);
@@ -3508,8 +3508,8 @@ public final class MainActivity extends GateActivity {
             var spending = SpendingLedger.build(messages, daily, adjustments, rules, null, null, true, zone, nowMs);
             var snap = PaydayPlan.pace(daily, spending, today, zone, bankBalances, null);
             var waiting = WaitListStore.waiting(this);
-            return new PauseSheetPrep(snap, waiting);
-        }, prep -> PauseBuySheetBinder.open(this, themeTokens(), prep.snap(), prep.waiting(), new PauseBuySheetBinder.Callbacks() {
+            return new PauseSheetPrep(snap, waiting, PriceInTerms.config(daily, snap.hasPayday()?snap.pace():null));
+        }, prep -> PauseBuySheetBinder.open(this, themeTokens(), prep.snap(), prep.waiting(), prep.terms(), new PauseBuySheetBinder.Callbacks() {
             @Override public void onRemindTomorrow(String name, long paise) {
                 worker.execute(() -> {
                     WaitListStore.add(MainActivity.this, name, paise, System.currentTimeMillis());
@@ -4450,6 +4450,7 @@ public final class MainActivity extends GateActivity {
 
         var mindfulGroup = card(content, SURFACE);
         text(mindfulGroup, "Mindful Spending", 16, theme.accentSurface(), true);
+        settingsRow(mindfulGroup, R.drawable.nav_spending, "Price In Goal Terms", "Confirm work hours, income and review waiting purchases.", () -> startActivity(MindfulProgrammeActivity.intent(this)));
         var mindfulness = new NotificationPreferences(this);
         settingsRow(mindfulGroup, R.drawable.nav_spending, "Weekly Allowance",
             "Set a weekly limit and choose which spending categories count.", this::editWeeklyAllowance);

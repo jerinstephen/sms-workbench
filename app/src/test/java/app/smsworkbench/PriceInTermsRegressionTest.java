@@ -1,0 +1,1 @@
+package app.smsworkbench; public final class PriceInTermsRegressionTest { @org.junit.Test public void goldens() throws Exception {PriceInTermsCheck.main(new String[0]);}}

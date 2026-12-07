@@ -177,6 +177,8 @@ public final class CardProgrammeActivity extends GateActivity {
         Runnable preview=()->{
             result.removeAllViews();var price=CardDetailModel.positive(amount.getText().toString());if(price==null)return;
             var impact=CardPurchaseImpact.from(card,price);
+            if(!hidden()){String terms=PriceInTerms.of(price,PriceInTerms.config(data.source().daily(),card.dailyPace())).line();if(!terms.isBlank())note(result,terms);}
+            button(result,"Price In Goal Terms Settings",()->startActivity(MindfulProgrammeActivity.intent(this)));
             text(result,"What It Does To This Card",18,true);row(result,"Cycle Spend",money(card.billing().spending())+" \u2192 "+money(impact.cycleAfter()));
             row(result,"Available Credit",money(card.liability()==null?null:card.liability().available())+" \u2192 "+money(impact.creditAfter()));
             row(result,"Limit Used",hidden()?"Hidden":card.used()+" \u2192 "+(impact.usedAfter()==null?"Unavailable":impact.usedAfter()+"%"));

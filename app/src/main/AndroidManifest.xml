@@ -200,5 +200,6 @@
         <service android:name="app.smsworkbench.SmartAlertJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false" />
         <receiver android:name="app.smsworkbench.MoneyCopyReceiver" android:exported="false"/>
         <receiver android:name="app.smsworkbench.AlertActionReceiver" android:exported="false"/>
+        <activity android:name=".MindfulProgrammeActivity" android:exported="false" />
     </application>
 </manifest>

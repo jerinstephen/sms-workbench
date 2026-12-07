@@ -37,6 +37,7 @@ final class PauseBuySheetBinder {
             ThemeTokens theme,
             PaydayPlan.PaceSnapshot snap,
             List<WaitListStore.Item> waitingItems,
+            PriceInTerms.Config terms,
             Callbacks cb
     ) {
         var dialog = new Dialog(activity, ThemeAttrs.themeResId(activity));
@@ -77,8 +78,11 @@ final class PauseBuySheetBinder {
         skipBtn.setVariant(WorkbenchPrimaryButton.Variant.OUTLINED_OK, theme);
         buyNowBtn.setVariant(WorkbenchPrimaryButton.Variant.TEXT_MUTED, theme);
 
+        var termsLine=new TextView(activity);termsLine.setTextColor(theme.muted());impactCard.addView(termsLine);
+        if(WidgetPrivacy.hideAmountsSetting(activity))amountInput.setTransformationMethod(android.text.method.PasswordTransformationMethod.getInstance());
         Runnable updatePreview = () -> {
             BigDecimal amt = PaydayPlan.amount(amountInput.getText().toString().replace(",", "").trim());
+            termsLine.setText(WidgetPrivacy.hideAmountsSetting(activity)?"":PriceInTerms.of(amt,terms).line());
             if (amt.signum() <= 0) {
                 if (snap == null || !snap.hasPayday()) {
                     headline.setText("Enter an amount to pause before deciding.");
@@ -152,7 +156,7 @@ final class PauseBuySheetBinder {
         remindBtn.setOnClickListener(v -> {
             BigDecimal amt = PaydayPlan.amount(amountInput.getText().toString().replace(",", "").trim());
             if (amt.signum() <= 0) {
-                amountInput.setError("Enter an amount");
+                android.widget.Toast.makeText(activity,"Enter a positive amount.",android.widget.Toast.LENGTH_SHORT).show();
                 return;
             }
             dialog.dismiss();
@@ -162,7 +166,7 @@ final class PauseBuySheetBinder {
         skipBtn.setOnClickListener(v -> {
             BigDecimal amt = PaydayPlan.amount(amountInput.getText().toString().replace(",", "").trim());
             if (amt.signum() <= 0) {
-                amountInput.setError("Enter an amount");
+                android.widget.Toast.makeText(activity,"Enter a positive amount.",android.widget.Toast.LENGTH_SHORT).show();
                 return;
             }
             dialog.dismiss();
@@ -208,6 +212,7 @@ final class PauseBuySheetBinder {
                 });
                 row.addView(boughtChip);
                 card.addView(row);
+                if(!WidgetPrivacy.hideAmountsSetting(activity)){var perspective=new TextView(activity);perspective.setText(PriceInTerms.of(BigDecimal.valueOf(it.amountPaise(),2),terms).line());perspective.setTextColor(theme.muted());card.addView(perspective);}
             }
         }
 
@@ -221,6 +226,7 @@ final class PauseBuySheetBinder {
             win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
             if (!activity.screenshotsAllowed()) win.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         }
+        var masking=new ScreenAmountPrivacy();root.getViewTreeObserver().addOnGlobalLayoutListener(()->masking.apply(root,WidgetPrivacy.hideAmountsSetting(activity)));
         dialog.show();
         if (win != null) win.setLayout(-1, -2);
     }
