@@ -1,5 +1,9 @@
 # Code-review remediation record
 
+> Historical branch record from 2026-12-03. Its remaining-scope list describes
+> that branch at the time, not the current implementation. The branch was merged
+> on 2026-12-07; newer main safeguards and the Gradle-aware runner were retained.
+
 Work is isolated on `fix/code-review-0.29.37` in a separate worktree. The starting
 commit is `2645d7dca8a3db264f6e457a2cc7de115eb62ace`, newer than the supplied
 review's `51e2560`. Main's working tree is not modified by this work.
