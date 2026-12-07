@@ -43,6 +43,7 @@ final class AccountsScreenBinder {
             AccountsModel.CardPrefReader prefs,
             ContactNames contacts,
             boolean demo,
+            boolean detailsReady,
             ZoneId zone,
             java.time.LocalDate today,
             long nowMs
@@ -50,7 +51,26 @@ final class AccountsScreenBinder {
         return AccountsModel.prepareAccounts(
             bankBalances, cardAccounts, financialMessages, daily, adjustments, prefs,
             address -> (!demo && contacts != null) ? contacts.find(address) : null,
-            zone, today, nowMs
+            detailsReady, zone, today, nowMs
+        );
+    }
+
+    static AccountsModel.AccountsPrepared prepareAccounts(
+            List<BankBalances.History> bankBalances,
+            List<CardAccounts.Account> cardAccounts,
+            List<Ledger.Message> financialMessages,
+            DailyLedger daily,
+            FinanceAdjustments adjustments,
+            AccountsModel.CardPrefReader prefs,
+            ContactNames contacts,
+            boolean demo,
+            ZoneId zone,
+            java.time.LocalDate today,
+            long nowMs
+    ) {
+        return prepareAccounts(
+            bankBalances, cardAccounts, financialMessages, daily, adjustments, prefs,
+            contacts, demo, true, zone, today, nowMs
         );
     }
 
@@ -71,12 +91,27 @@ final class AccountsScreenBinder {
             int surfaceColor,
             int pineColor,
             boolean showBalance,
+            boolean updating,
             Set<String> expandedAccounts,
             String smsActionLabel,
             AccountsModel.AccountsPrepared prepared,
             ZoneId zone,
             Callbacks cb
     ) {
+        if (updating) {
+            var statusRow = new LinearLayout(activity);
+            statusRow.setOrientation(LinearLayout.HORIZONTAL);
+            statusRow.setPadding(0, 0, 0, activity.dp(8));
+            var pill = new TextView(activity);
+            pill.setText("Updating");
+            pill.setTextSize(12);
+            pill.setTypeface(pill.getTypeface(), android.graphics.Typeface.BOLD);
+            pill.setTextColor(theme.accent());
+            pill.setBackground(ThemeAttrs.rounded(activity, theme.chip(), 99, theme.divider()));
+            pill.setPadding(activity.dp(12), activity.dp(4), activity.dp(12), activity.dp(4));
+            statusRow.addView(pill);
+            content.addView(statusRow);
+        }
         if (prepared == null) {
             bindAccountsSkeleton(activity, content, theme, surfaceColor);
             return;
@@ -84,7 +119,7 @@ final class AccountsScreenBinder {
         if (prepared.empty()) {
             var empty = activity.card(content, surfaceColor);
             activity.text(empty, "No Account or Card SMS Found", 18, inkColor, true);
-            activity.text(empty, "Once bank or card balance SMS arrive, your accounts appear here.", 14, mutedColor, false);
+            activity.text(empty, "Once Bank or Card Balance SMS Arrive, Your Accounts Appear Here.", 14, mutedColor, false);
             activity.button(empty, smsActionLabel, cb::onConnectSms);
             return;
         }
@@ -94,7 +129,7 @@ final class AccountsScreenBinder {
         content.addView(quickRow);
         var toggleBtn = activity.control(quickRow, showBalance ? "Hide Balances" : "Show Balances", false, "chip", cb::onToggleShowBalance);
         toggleBtn.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-        if (!prepared.bankCards().isEmpty()) {
+        if (!prepared.bankCards().isEmpty() && prepared.detailsReady()) {
             var trendLp = new LinearLayout.LayoutParams(0, -2, 1);
             trendLp.setMarginStart(activity.dp(8));
             var trendBtn = activity.control(quickRow, "Balance History", false, "chip", cb::onOpenBalanceHistory);
@@ -122,24 +157,26 @@ final class AccountsScreenBinder {
                     13, bank.deltaNegative() ? theme.expense() : theme.income(), true);
                 chgView.setFontFeatureSettings("tnum");
             }
-            if (showBalance) {
+            if (showBalance && prepared.detailsReady()) {
                 activity.button(account, expandedAccounts.contains(bank.title()) ? "Hide History" : "Balance & Transaction History",
                     () -> cb.onToggleExpanded(bank.title()));
             }
-            if (showBalance && expandedAccounts.contains(bank.title())) {
+            if (showBalance && prepared.detailsReady() && expandedAccounts.contains(bank.title())) {
                 activity.drawBalanceChart(account, bank.chartPoints(), bank.chartFrom(), bank.chartUntil());
                 for (var pt : bank.pointRows()) {
                     activity.financeRow(account, pt.dayText(), "Reported Balance", pt.amountText());
                 }
-                activity.text(account, "Recent matched transactions", 15, inkColor, true);
+                activity.text(account, "Recent Matched Transactions", 15, inkColor, true);
                 if (bank.recentTransactions().isEmpty()) {
-                    activity.text(account, "No transactions matched to this account", 13, mutedColor, false);
+                    activity.text(account, "No Transactions Matched to This Account", 13, mutedColor, false);
                 } else {
                     for (var tx : bank.recentTransactions()) {
                         var row = activity.financeRow(account, tx.title(), tx.subtitle(), tx.amountText());
                         row.setOnClickListener(view -> cb.onOpenMessage(tx.message()));
                     }
                 }
+            } else if (showBalance && !prepared.detailsReady()) {
+                activity.text(account, "History & Transactions Available After Archive Sync", 12, mutedColor, false);
             }
         }
 
@@ -147,7 +184,7 @@ final class AccountsScreenBinder {
             activity.text(content, "Credit Card Center", 19, inkColor, true);
             for (var cardItem : prepared.visibleCards()) {
                 bindCreditCard(activity, content, theme, inkColor, mutedColor, surfaceColor, pineColor,
-                    showBalance, expandedAccounts, cardItem, zone, cb);
+                    showBalance, prepared.detailsReady(), expandedAccounts, cardItem, zone, cb);
             }
             var hidden = prepared.hiddenCards();
             if (!hidden.isEmpty()) {
@@ -171,6 +208,7 @@ final class AccountsScreenBinder {
             int surfaceColor,
             int pineColor,
             boolean showBalance,
+            boolean detailsReady,
             Set<String> expandedAccounts,
             AccountsModel.CardItem item,
             ZoneId zone,
@@ -222,10 +260,11 @@ final class AccountsScreenBinder {
                 : "Based on the statement and subsequent SMS purchases, repayments and posted refunds.", 13, mutedColor, false);
             activity.text(account, "SMS coverage may be incomplete.", 13, mutedColor, false);
         }
-        bindCardBalance(activity, account, "Last bank-reported credit", item.available(), zone, cb);
+        bindCardBalance(activity, account, "Last Bank-Reported Credit", item.available(), zone, cb);
+        if (!detailsReady) return;
         if (!item.repaymentsPreview().isEmpty()) {
             String historyKey = "repayments:" + id;
-            activity.button(account, expandedAccounts.contains(historyKey) ? "Hide repayment history" : "Repayment history",
+            activity.button(account, expandedAccounts.contains(historyKey) ? "Hide Repayment History" : "Repayment History",
                 () -> cb.onToggleExpanded(historyKey));
             if (expandedAccounts.contains(historyKey)) {
                 for (var payment : item.repaymentsPreview()) {

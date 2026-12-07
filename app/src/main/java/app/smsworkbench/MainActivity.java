@@ -1647,12 +1647,10 @@ public final class MainActivity extends GateActivity {
             ZoneId z,
             LocalDate today
     ) throws Exception {
-        List<Ledger.Message> accountRows = rows;
-        if (!full && !preview && accountRows.isEmpty() && activeStore != null) {
-            accountRows = activeStore.readFinancialPage(0, 300);
-        }
+        boolean detailsReady = full || preview;
+        List<Ledger.Message> accountRows = detailsReady ? rows : Collections.emptyList();
         return AccountsScreenBinder.prepareAccounts(
-            balances, cards, accountRows, journal, adjusted, prefReader, contacts, preview, z, today, System.currentTimeMillis());
+            balances, cards, accountRows, journal, adjusted, prefReader, contacts, preview, detailsReady, z, today, System.currentTimeMillis());
     }
 
     private void prepareAccountsInBackground() {
@@ -1663,8 +1661,11 @@ public final class MainActivity extends GateActivity {
         long revision = WorkbenchStore.revision();
         long scope = scopeEpoch(CACHE_ACCOUNTS, null);
         if (preparingAccounts || (!archiveReady && !summaryReady && !demo) || now - accountsPrepareFailedAt < 10_000) return;
+        boolean full = archiveReady;
+        boolean wantDetails = full || demo;
         var hit = cachedEntry(CACHE_ACCOUNTS, null, AccountsModel.AccountsPrepared.class);
-        if (hit != null && hit.isCurrent(revision, scope, demo, zone, today)) return;
+        if (hit != null && hit.isCurrent(revision, scope, demo, zone, today)
+                && hit.value().detailsReady() == wantDetails) return;
         var balances = bankBalances;
         var cards = cardAccounts;
         var rows = financialInput(messages);
@@ -1673,7 +1674,6 @@ public final class MainActivity extends GateActivity {
         var prefReader = cardPrefReader();
         var contacts = contactNames;
         var activeStore = store;
-        boolean full = archiveReady;
         boolean preview = demo;
         ZoneId z = zone;
         preparingAccounts = true;
@@ -3336,10 +3336,11 @@ public final class MainActivity extends GateActivity {
     private void accountsScreen() {
         prepareAccountsInBackground();
         var prepared = cachedPreparedValue(CACHE_ACCOUNTS, null, AccountsModel.AccountsPrepared.class);
+        boolean updating = !archiveReady && !demo;
         renderedShowingPlaceholder = (prepared == null);
         renderedContentSignature = signatureOf(prepared);
         AccountsScreenBinder.bindAccounts(
-            this, content, theme, INK, MUTED, SURFACE, PINE, showBalance, expandedAccounts,
+            this, content, theme, INK, MUTED, SURFACE, PINE, showBalance, updating, expandedAccounts,
             smsActionLabel(), prepared, zone, accountsCallbacks()
         );
     }
@@ -5906,7 +5907,8 @@ public final class MainActivity extends GateActivity {
         var insHit = cachedEntry(CACHE_INSIGHTS, targetMonth, InsightsScreenBinder.Prepared.class);
         boolean needInsights = !preparingInsights && (insHit == null || !insHit.isCurrent(revision, insightsScope, preview, z, today));
         var acctHit = cachedEntry(CACHE_ACCOUNTS, null, AccountsModel.AccountsPrepared.class);
-        boolean needAccounts = !preparingAccounts && (acctHit == null || !acctHit.isCurrent(revision, accountsScope, preview, z, today));
+        boolean needAccounts = !preparingAccounts && (acctHit == null || !acctHit.isCurrent(revision, accountsScope, preview, z, today)
+            || acctHit.value().detailsReady() != (full || preview));
         var actHit = cachedEntry(CACHE_ACTIVITY, activityCacheMonth, ActivityScreenBinder.Prepared.class);
         boolean needActivity = !preparingActivity && (actHit == null || !actHit.isCurrent(revision, activityScope, preview, z, today));
         if (!needInsights && !needAccounts && !needActivity) return;

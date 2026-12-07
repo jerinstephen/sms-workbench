@@ -107,14 +107,25 @@ final class AccountsModel {
         List<CardItem> visibleCards,
         List<HiddenCard> hiddenCards,
         boolean empty,
+        boolean detailsReady,
         long computedAt
     ) {
+        AccountsPrepared(
+                List<BankCard> bankCards,
+                List<CardItem> visibleCards,
+                List<HiddenCard> hiddenCards,
+                boolean empty,
+                long computedAt
+        ) {
+            this(bankCards, visibleCards, hiddenCards, empty, true, computedAt);
+        }
+
         long contentSignature() {
             long cardsSig = 1L;
             if (visibleCards != null) {
                 for (var c : visibleCards) cardsSig = 31L * cardsSig + c.contentSignature();
             }
-            return Objects.hash(bankCards, cardsSig, hiddenCards, empty);
+            return Objects.hash(bankCards, cardsSig, hiddenCards, empty, detailsReady);
         }
     }
 
@@ -155,6 +166,25 @@ final class AccountsModel {
             FinanceAdjustments adjustments,
             CardPrefReader prefs,
             Function<String, String> contactLookup,
+            ZoneId zone,
+            LocalDate today,
+            long nowMs
+    ) {
+        return prepareAccounts(
+            bankBalances, cardAccounts, financialMessages, daily, adjustments, prefs,
+            contactLookup, true, zone, today, nowMs
+        );
+    }
+
+    static AccountsPrepared prepareAccounts(
+            List<BankBalances.History> bankBalances,
+            List<CardAccounts.Account> cardAccounts,
+            List<Ledger.Message> financialMessages,
+            DailyLedger daily,
+            FinanceAdjustments adjustments,
+            CardPrefReader prefs,
+            Function<String, String> contactLookup,
+            boolean detailsReady,
             ZoneId zone,
             LocalDate today,
             long nowMs
@@ -330,6 +360,7 @@ final class AccountsModel {
             Collections.unmodifiableList(visibleCards),
             Collections.unmodifiableList(hiddenCards),
             empty,
+            detailsReady,
             nowMs
         );
     }

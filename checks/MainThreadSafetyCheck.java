@@ -299,11 +299,13 @@ public final class MainThreadSafetyCheck {
         };
         long now1 = dec.atDay(15).atTime(10, 0).atZone(ist).toInstant().toEpochMilli();
         long now2 = now1 + 120_000L;
-        var a1 = AccountsModel.prepareAccounts(balances, cards, msgs, daily, FinanceAdjustments.EMPTY, prefs, a -> null, ist, today, now1);
-        var a2 = AccountsModel.prepareAccounts(balances, cards, msgs, daily, FinanceAdjustments.EMPTY, prefs, a -> null, ist, today, now2);
+        var a1 = AccountsModel.prepareAccounts(balances, cards, msgs, daily, FinanceAdjustments.EMPTY, prefs, a -> null, true, ist, today, now1);
+        var a2 = AccountsModel.prepareAccounts(balances, cards, msgs, daily, FinanceAdjustments.EMPTY, prefs, a -> null, true, ist, today, now2);
+        var aSummaryOnly = AccountsModel.prepareAccounts(balances, cards, java.util.Collections.emptyList(), daily, FinanceAdjustments.EMPTY, prefs, a -> null, false, ist, today, now1);
         assert !a1.empty() && !a1.bankCards().isEmpty() : "AccountsModel must produce bank cards";
         assert !a1.visibleCards().isEmpty() : "AccountsModel must produce credit card items";
         assert a1.contentSignature() == a2.contentSignature() : "AccountsPrepared signature must ignore minute ticks in timestamp text";
+        assert aSummaryOnly.contentSignature() != a1.contentSignature() && !aSummaryOnly.detailsReady() : "Summary-only AccountsPrepared signature must differ from full detailsReady";
 
         var b1 = AccountsModel.prepareBalanceHistory(dec, balances, now1);
         var b2 = AccountsModel.prepareBalanceHistory(dec, balances, now2);
