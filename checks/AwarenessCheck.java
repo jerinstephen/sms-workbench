@@ -183,6 +183,16 @@ public final class AwarenessCheck {
         assert dedupedBanks.get(0).estimate().amount().compareTo(new BigDecimal("44839.00")) == 0
             : "Must not double-deduct when both bank-debit SMS and card confirmation SMS exist, got " + dedupedBanks.get(0).estimate().amount();
 
+        var maskedCards = CardAccounts.index(List.of(
+            new Ledger.Message("HDFCBK", "Rs. 500 spent on HDFC Card A/c XX4321 at CAFE. Avl.Bal:Rs.1,45,000.00", midday, 1, false),
+            new Ledger.Message("KOTAKB", "Rs. 600 spent on Card 43xx xxxx 9084 at MART. Avl Bal Rs. 82,000.00", midday, 1, false)
+        ), ZoneId.systemDefault(), FinanceAdjustments.EMPTY);
+        assert maskedCards.size() == 2 : "Expected 2 masked/card-ac cards, got " + maskedCards.size();
+        assert "4321".equals(maskedCards.get(0).id().lastFour()) && "9084".equals(maskedCards.get(1).id().lastFour())
+            : "Masked card suffixes must resolve accurately";
+        assert maskedCards.get(0).available() != null && maskedCards.get(0).available().amount().compareTo(new BigDecimal("145000.00")) == 0
+            : "Avl.Bal without space after dot must still parse card available credit";
+
         var groupBatch = new ReviewBatch(
             List.of(
                 new Ledger.Message("BANK", "Rs. 250.00 debited from a/c XX1234 via UPI to LOCALALPHA.", midday - 1000L, 1, false),

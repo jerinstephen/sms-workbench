@@ -46,7 +46,10 @@ final class BankBalances {
         "(?i)\\b(from|to|into)[ \\t]+(?:(?:your|the|beneficiary|sender|(?:HDFC|Kotak|ICICI|Axis|SBI)(?: Bank)?)[ \\t]+)*$");
     private static final Pattern HDFC_DEBIT_ACCOUNT = Pattern.compile(
         "(?i)\\bHDFC Bank\\s+[X*]+(\\d{3,19})\\s+on\\s+(\\d{1,2}-[A-Z]{3}-\\d{2}(?:\\d{2})?)\\b");
-    private static final Pattern CARD_LIMIT = Pattern.compile("(?i)\\b(?:credit limit|available credit|available limit|avl limit)\\b");
+    private static final Pattern NON_BANK_ACCOUNT_PREFIX = Pattern.compile("(?i)\\b(?:card|cc|c/c|loan)\\s+$");
+    private static final Pattern NON_BANK_CARD_MENTION = Pattern.compile("(?i)\\b(?:card|cc|c/c)\\b");
+    private static final Pattern CARD_LIMIT = Pattern.compile(
+        "(?i)\\b(?:credit[\\s.-]?limit|available[\\s.-]?credit|avail(?:able)?[\\s.-]?limit|avl\\.?\\s*(?:credit|limit|lmt)|credit[\\s.-]?bal(?:ance)?|card[\\s.-]?bal(?:ance)?|available[\\s.-]+card[\\s.-]+bal(?:ance)?)\\b");
     private static final Pattern BALANCE = Pattern.compile(
         "(?i)\\b(?:avl|avail(?:able)?)\\.?\\s*(?:a/c\\s*|account\\s*)?bal(?:ance)?\\.?\\s*(?:is\\s+)?[:=]?\\s*(?:₹|INR|Rs\\.?)\\s*(-?\\d[\\d,]*(?:\\.\\d{1,2})?)(?![\\d,]|\\.\\d)");
 
@@ -75,6 +78,7 @@ final class BankBalances {
             if (item.type != 1 || item.toll) continue;
             String bank = bankFor(item);
             if (bank == null || CARD_LIMIT.matcher(item.body).find() || CardAccounts.isCreditCard(item.body) || OtpCode.isOtp(item.body)) continue;
+            if (NON_BANK_CARD_MENTION.matcher(item.body).find() && !CardAccounts.isDebitCard(item.body) && !hasExplicitBankAccount(bank, item.body)) continue;
             var daily = HDFC_DAILY.matcher(item.body.trim());
             if ("HDFC Bank".equals(bank) && daily.find()) {
                 String date = daily.group(2);
@@ -93,7 +97,13 @@ final class BankBalances {
             if (!amount.find()) continue;
             var value = new BigDecimal(amount.group(1).replace(",", ""));
             var account = ACCOUNT.matcher(item.body);
-            String digits = account.find() ? account.group(1) : "";
+            String digits = "";
+            while (account.find()) {
+                if (!isNonBankAccountPrefix(item.body, account.start())) {
+                    digits = account.group(1);
+                    break;
+                }
+            }
             LocalDate asOf = null;
             if ("HDFC Bank".equals(bank)) {
                 var debit = HDFC_DEBIT_ACCOUNT.matcher(item.body);
@@ -257,11 +267,27 @@ final class BankBalances {
         return message == null ? null : bankForSender(message.sender);
     }
 
+    private static boolean hasExplicitBankAccount(String bank, String body) {
+        if (body == null) return false;
+        var matcher = ACCOUNT.matcher(body);
+        while (matcher.find()) {
+            if (!isNonBankAccountPrefix(body, matcher.start())) return true;
+        }
+        return "HDFC Bank".equals(bank) && HDFC_DEBIT_ACCOUNT.matcher(body).find();
+    }
+
+    private static boolean isNonBankAccountPrefix(String body, int matchStart) {
+        if (body == null || matchStart <= 0) return false;
+        int lookbackStart = Math.max(0, matchStart - 24);
+        return NON_BANK_ACCOUNT_PREFIX.matcher(body.substring(lookbackStart, matchStart)).find();
+    }
+
     private static Account accountFor(Ledger.Message message, String bank, FinanceSms.Kind kind) {
         var matcher = ACCOUNT.matcher(message.body);
         String digits = null;
         boolean found = false;
         while (matcher.find()) {
+            if (isNonBankAccountPrefix(message.body, matcher.start())) continue;
             found = true;
             if (kind != null) {
                 var direction = ACCOUNT_DIRECTION.matcher(message.body)

@@ -10,7 +10,7 @@ import java.util.regex.Pattern;
 
 final class CardAccounts {
     private static final String MONEY = "\\s*(?:of\\s+|is\\s+)?[:=-]?\\s*(?:INR|Rs\\.?|₹)\\s*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)(?![\\d,]|\\.\\d)";
-    private static final Pattern AVAILABLE = Pattern.compile("(?i)\\b(?:avl|avail(?:able)?)\\.?\\s+(?:credit(?:\\s+limit)?|limit|bal(?:ance)?)\\b(?:[ \\t]+(?:on|for)[^\\r\\n:]{1,55}:)?"+ MONEY);
+    private static final Pattern AVAILABLE = Pattern.compile("(?i)\\b(?:avl|avbl|avail(?:able)?)\\.?\\s*(?:credit(?:\\s+(?:limit|lmt|bal(?:ance)?))?|limit|lmt|bal(?:ance)?)\\b\\.?(?:[ \\t]+(?:on|for)[^\\r\\n:]{1,55}(?::|\\bis\\b))?"+ MONEY);
     private static final Pattern OUTSTANDING = Pattern.compile("(?i)\\b(?:(?:total|current)\\s+)?outstanding(?:\\s+(?:balance|amount))?\\b" + MONEY);
     private static final Pattern DUE = Pattern.compile("(?i)\\b(?:total\\s+(?:amount\\s+)?due|(?:bill|statement)\\s+amount|amount\\s+due)\\b" + MONEY);
     private static final Pattern BILL_OFFER = Pattern.compile("(?i)\\bbill\\s+of" + MONEY + "\\s+can be paid in parts\\b");
@@ -42,7 +42,7 @@ final class CardAccounts {
     }
     private static final Pattern STATEMENT = Pattern.compile("(?i)\\b(?:statement|bill|total (?:amount )?due)\\b");
     private static final Pattern PAYMENT = Pattern.compile("(?i)\\b(?:payment received|received (?:your )?payment|paid towards)\\b");
-    private static final Pattern CREDIT_CARD = Pattern.compile("(?i)\\b(?:credit[ -]?card|cc ending|block cc)\\b");
+    private static final Pattern CREDIT_CARD = Pattern.compile("(?i)(?:\\bcredit\\s*-?\\s*card\\b|\\bc/c\\b|\\bblock\\s+cc\\b|\\bcc\\s+(?:ending|no\\.?|number|a/c|acct|account|bill|stmt|statement|[x*]+\\d{4}|\\d{4})\\b|\\bcard\\s+(?:a/c|acct|account)\\b)");
     private static final Pattern DEBIT_CARD = Pattern.compile("(?i)\\bdebit[ -]?card\\b");
     private static final Pattern BLOCK_DC = Pattern.compile("(?i)\\bblock\\s+dc\\s+([0-9]{4})\\b");
 
