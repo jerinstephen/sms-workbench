@@ -1,4 +1,5 @@
 package app.smsworkbench;
+import app.smsworkbench.domain.text.SmsNumbers;
 
 import java.time.Instant;
 import java.time.LocalDate;

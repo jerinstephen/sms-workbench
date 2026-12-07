@@ -1,4 +1,5 @@
 package app.smsworkbench;
+import app.smsworkbench.domain.text.OtpCode;
 import java.io.*;import java.math.*;import java.nio.charset.StandardCharsets;import java.util.*;import java.util.regex.*;
 /** Literal local templates, one currency amount, prospective activation. Never replaces a built-in parse. */
 final class TeachingRules {

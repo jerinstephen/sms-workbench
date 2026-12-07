@@ -1,4 +1,5 @@
 package app.smsworkbench;
+import app.smsworkbench.domain.text.OtpCode;
 import app.smsworkbench.core.logging.SafeLog;
 
 import java.time.*;

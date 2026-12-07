@@ -1,4 +1,5 @@
 package app.smsworkbench;
+import app.smsworkbench.core.privacy.SensitiveClipboard;
 
 import android.content.*;
 import android.net.Uri;

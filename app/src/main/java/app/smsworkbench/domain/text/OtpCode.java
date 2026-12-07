@@ -1,12 +1,14 @@
-package app.smsworkbench;
+package app.smsworkbench.domain.text;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.regex.Pattern;
 
-final class OtpCode {
-    static final long ACTION_LIFETIME_MS = 120_000;
+public final class OtpCode {
+    private OtpCode() {}
+
+    public static final long ACTION_LIFETIME_MS = 120_000;
     private static final String MARKER = "(?:otp|one[ -]time (?:password|passcode|code|pin)|verification (?:code|pin)|login code|authentication code|security code|passcode)";
     private static final String TOKEN = "(?<![A-Za-z0-9])(?<![0-9][.,])([A-Za-z0-9]{4,12})(?![A-Za-z0-9]|[.,][0-9])";
     private static final Pattern CODE = Pattern.compile("[0-9]{4,8}|(?=[A-Za-z0-9]*[0-9])(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{4,12}");
@@ -20,19 +22,19 @@ final class OtpCode {
         "(?i)(?:^|\\s)@[a-z0-9-]+(?:\\.[a-z0-9-]+)+[ \\t]+#" + TOKEN + "(?=\\s*$)");
     private static final List<Pattern> PATTERNS = java.util.Arrays.asList(BEFORE, AFTER, DOMAIN_CODE);
 
-    static boolean isOtp(String body) {
+    public static boolean isOtp(String body) {
         return LABEL.matcher(body).find() || DOMAIN_CODE.matcher(body).find();
     }
 
-    static boolean isCopyable(String code) {
+    public static boolean isCopyable(String code) {
         return code != null && CODE.matcher(code).matches();
     }
 
-    static boolean isFresh(String code, long received, long now) {
+    public static boolean isFresh(String code, long received, long now) {
         return received >= 0 && now >= received && now - received < ACTION_LIFETIME_MS && isCopyable(code);
     }
 
-    static List<String> candidates(String body) {
+    public static List<String> candidates(String body) {
         var codes = new LinkedHashSet<String>();
         for (Pattern pattern : PATTERNS) {
             var matches = pattern.matcher(body);
@@ -45,7 +47,7 @@ final class OtpCode {
         return new ArrayList<>(codes);
     }
 
-    static String fromSms(String body) {
+    public static String fromSms(String body) {
         List<String> codes = candidates(body);
         return codes.size() == 1 ? codes.get(0) : null;
     }

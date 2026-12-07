@@ -29,6 +29,8 @@ PURE_JAVA_FILES = [
     "core/logging/SafeLog.java",
     "core/format/MoneyFormat.java",
     "core/format/MoneyMasking.java",
+    "domain/text/OtpCode.java",
+    "domain/text/SmsNumbers.java",
     "SalaryDetector.java",
     "CommitmentsSnapshotCodec.java",
     "NeedsYouResolver.java",

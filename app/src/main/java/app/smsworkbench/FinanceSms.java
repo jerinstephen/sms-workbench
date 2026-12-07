@@ -1,4 +1,5 @@
 package app.smsworkbench;
+import app.smsworkbench.domain.text.OtpCode;
 
 import java.math.BigDecimal;
 import java.util.regex.Pattern;

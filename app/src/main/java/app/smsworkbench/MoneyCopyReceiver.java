@@ -1,4 +1,5 @@
 package app.smsworkbench;
+import app.smsworkbench.core.privacy.SensitiveClipboard;
 
 import android.app.KeyguardManager;
 import android.content.*;

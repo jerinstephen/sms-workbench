@@ -1,11 +1,13 @@
-package app.smsworkbench;
+package app.smsworkbench.domain.text;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.regex.Pattern;
 
-final class SmsNumbers {
+public final class SmsNumbers {
+    private SmsNumbers() {}
+
     private static final String DAY = "[0-9]{1,2}[/.-][0-9]{1,2}[/.-][0-9]{2,4}";
     private static final String PHONE = "(?:\\+91[- ]?)?[6-9][0-9]{4}[- ]?[0-9]{5}";
     private static final String TOLL_FREE = "1[8][06]0[- ]?[0-9]{3,4}[- ]?[0-9]{3,4}";
@@ -18,7 +20,7 @@ final class SmsNumbers {
         "(?<![0-9])(" + TOLL_FREE + "|" + PHONE + ")(?![0-9])");
     private static final Pattern HELPLINE_CALL = Pattern.compile(HELPLINE_SHORT);
 
-    static List<String> find(String body) {
+    public static List<String> find(String body) {
         var unique = new LinkedHashSet<String>();
         var matches = ITEMS.matcher(body);
         while (matches.find()) {
@@ -29,7 +31,7 @@ final class SmsNumbers {
     }
 
     /** Extracts only phone/helpline numbers present in the original SMS (excludes dates, amounts, refs). */
-    static List<String> phoneNumbers(String body) {
+    public static List<String> phoneNumbers(String body) {
         if (body == null || body.isEmpty()) return List.of();
         var unique = new LinkedHashSet<String>();
         var m = PHONE_ONLY.matcher(body);

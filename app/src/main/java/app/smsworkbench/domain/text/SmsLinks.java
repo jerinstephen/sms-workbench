@@ -1,4 +1,4 @@
-package app.smsworkbench;
+package app.smsworkbench.domain.text;
 
 import java.net.URI;
 import java.util.ArrayList;
@@ -7,13 +7,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
-final class SmsLinks {
+public final class SmsLinks {
     private static final Pattern URL = Pattern.compile(
         "(?i)(?<![\\p{L}\\p{N}@._:/%+=-])(?:https?://|www\\.)[^\\s<>\\p{Cntrl}\"“”]+");
 
     private SmsLinks() {}
 
-    static List<URI> find(String body) {
+    public static List<URI> find(String body) {
         var links = new LinkedHashSet<URI>();
         var matcher = URL.matcher(body);
         while (matcher.find() && links.size() < 30) {

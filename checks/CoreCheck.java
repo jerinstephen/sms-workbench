@@ -1,4 +1,7 @@
 package app.smsworkbench;
+import app.smsworkbench.domain.text.OtpCode;
+import app.smsworkbench.domain.text.SmsLinks;
+import app.smsworkbench.domain.text.SmsNumbers;
 import java.util.Map;
 
 import java.math.BigDecimal;
