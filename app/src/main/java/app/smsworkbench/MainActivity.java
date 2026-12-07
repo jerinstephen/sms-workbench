@@ -1071,6 +1071,10 @@ public final class MainActivity extends GateActivity {
     private long accountsEpoch;
     private long balanceHistoryEpoch;
     private long insightsGlobalEpoch;
+    private final Set<String> dirtyAccountKeys = new HashSet<>();
+    private final Set<String> dirtyCardKeys = new HashSet<>();
+    private boolean dirtyAccountsAll;
+    private boolean dirtyCardsAll;
     private final Map<YearMonth, Long> insightsMonthEpochs = new HashMap<>();
     private LocalDate lastCacheDay;
     private ZoneId lastCacheZone;
@@ -1100,6 +1104,10 @@ public final class MainActivity extends GateActivity {
             deductionsEpoch++;
             accountsEpoch++;
             balanceHistoryEpoch++;
+            dirtyAccountsAll = true;
+            dirtyCardsAll = true;
+            dirtyAccountKeys.clear();
+            dirtyCardKeys.clear();
             return;
         }
         if (!delta.months().isEmpty()) {
@@ -1124,10 +1132,22 @@ public final class MainActivity extends GateActivity {
             todayEpoch++;
             planEpoch++;
             deductionsEpoch++;
+            if (delta.accountKeys().isEmpty()
+                    || delta.accountKeys().contains(WorkbenchStore.DirtyDelta.ALL_ACCOUNTS_SENTINEL)) {
+                dirtyAccountsAll = true;
+            } else {
+                dirtyAccountKeys.addAll(delta.accountKeys());
+            }
         }
         if (delta.touchesCards()) {
             accountsEpoch++;
             deductionsEpoch++;
+            if (delta.cardKeys().isEmpty()
+                    || delta.cardKeys().contains(WorkbenchStore.DirtyDelta.ALL_ACCOUNTS_SENTINEL)) {
+                dirtyCardsAll = true;
+            } else {
+                dirtyCardKeys.addAll(delta.cardKeys());
+            }
         }
     }
 
@@ -1222,8 +1242,21 @@ public final class MainActivity extends GateActivity {
         syncExternalDirtyDelta();
         if (scope != scopeEpoch(cacheScreen, cacheMonth) || preview != demo || !Objects.equals(z, zone)) return;
         LocalDate curDay = LocalDate.now(zone);
+        long rev = WorkbenchStore.revision();
         long nextSig = signatureOf(out);
-        putPrepared(cacheScreen, cacheMonth, WorkbenchStore.revision(), scope, preview, z, curDay, computedAt, out);
+        putPrepared(cacheScreen, cacheMonth, rev, scope, preview, z, curDay, computedAt, out);
+        if (CACHE_ACCOUNTS.equals(cacheScreen) && out instanceof AccountsModel.AccountsPrepared ap) {
+            dirtyAccountKeys.clear();
+            dirtyCardKeys.clear();
+            dirtyAccountsAll = false;
+            dirtyCardsAll = false;
+            for (var b : ap.bankCards()) {
+                putPrepared(CACHE_ACCOUNTS + ":bank:" + b.accountKey(), null, rev, scope, preview, z, curDay, computedAt, b);
+            }
+            for (var c : ap.visibleCards()) {
+                putPrepared(CACHE_ACCOUNTS + ":card:" + AccountsModel.cardKey(c.id()), null, rev, scope, preview, z, curDay, computedAt, c);
+            }
+        }
         if (!viewingCurrentPage) return;
         if (!renderedShowingPlaceholder && renderedContentSignature == nextSig && nextSig != 0L) return;
         showPage(page);
@@ -1658,18 +1691,55 @@ public final class MainActivity extends GateActivity {
             ZoneId z,
             LocalDate today
     ) throws Exception {
+        return computeAccountsPrepared(
+            null, null, null, balances, cards, rows, journal, adjusted, prefReader, contacts, activeStore, full, preview, z, today);
+    }
+
+    private AccountsModel.AccountsPrepared computeAccountsPrepared(
+            AccountsModel.AccountsPrepared previous,
+            Set<String> dirtyAccts,
+            Set<String> dirtyCards,
+            List<BankBalances.History> balances,
+            List<CardAccounts.Account> cards,
+            List<Ledger.Message> rows,
+            DailyLedger journal,
+            FinanceAdjustments adjusted,
+            AccountsModel.CardPrefReader prefReader,
+            ContactNames contacts,
+            WorkbenchStore activeStore,
+            boolean full,
+            boolean preview,
+            ZoneId z,
+            LocalDate today
+    ) throws Exception {
         boolean detailsReady = full || preview;
+        boolean selective = previous != null && previous.detailsReady() == detailsReady
+            && (dirtyAccts != null || dirtyCards != null);
+        List<BankBalances.History> balancesToQuery = balances;
+        if (selective && dirtyAccts != null) {
+            var prevKeys = new HashSet<String>(previous.bankCards().size() * 2 + 1);
+            for (var b : previous.bankCards()) prevKeys.add(b.accountKey());
+            var filtered = new ArrayList<BankBalances.History>(Math.min(balances.size(), dirtyAccts.size() + 2));
+            for (var h : balances) {
+                String key = AccountsModel.bankKey(h);
+                if (dirtyAccts.contains(key) || !prevKeys.contains(key)) filtered.add(h);
+            }
+            balancesToQuery = filtered;
+        }
         Map<String, List<Ledger.Message>> indexedAccountMessages = null;
         List<Ledger.Message> accountRows = Collections.emptyList();
         if (detailsReady) {
             if (!preview && activeStore != null && activeStore.hasFreshTransactionIndex(journal, adjusted)) {
-                indexedAccountMessages = activeStore.readRecentAccountMessages(balances, 10);
+                indexedAccountMessages = balancesToQuery.isEmpty()
+                    ? Collections.emptyMap()
+                    : activeStore.readRecentAccountMessages(balancesToQuery, 10);
             } else {
                 accountRows = rows;
             }
         }
         return AccountsScreenBinder.prepareAccounts(
-            balances, cards, indexedAccountMessages, accountRows, journal, adjusted, prefReader, contacts, preview, detailsReady, z, today, System.currentTimeMillis());
+            previous, balances, cards, indexedAccountMessages, accountRows,
+            dirtyAccts, dirtyCards, journal, adjusted, prefReader, contacts, preview, detailsReady, z, today, System.currentTimeMillis());
     }
 
     private void prepareAccountsInBackground() {
@@ -1686,6 +1756,12 @@ public final class MainActivity extends GateActivity {
         var hit = cachedEntry(CACHE_ACCOUNTS, null, AccountsModel.AccountsPrepared.class);
         if (!needFastFallback && hit != null && hit.isCurrent(revision, scope, demo, zone, today)
                 && hit.value().detailsReady() == wantDetails) return;
+        boolean canSlice = !dirtyAccountsAll && !dirtyCardsAll && hit != null
+            && hit.demoMode() == demo && Objects.equals(hit.zone(), zone)
+            && Objects.equals(hit.computedDate(), today) && hit.value().detailsReady() == wantDetails;
+        final AccountsModel.AccountsPrepared prevAccounts = canSlice ? hit.value() : null;
+        final Set<String> dirtyAcctSnapshot = canSlice ? Set.copyOf(dirtyAccountKeys) : null;
+        final Set<String> dirtyCardSnapshot = canSlice ? Set.copyOf(dirtyCardKeys) : null;
         var balances = bankBalances;
         var cards = cardAccounts;
         var rows = financialInput(messages);
@@ -1713,6 +1789,7 @@ public final class MainActivity extends GateActivity {
                     effAdjusted = fastProj.adjustments();
                 }
                 prepared = computeAccountsPrepared(
+                    prevAccounts, dirtyAcctSnapshot, dirtyCardSnapshot,
                     effBalances, effCards, rows, effJournal, effAdjusted, prefReader, contacts, activeStore, full, preview, z, today);
             } catch (Exception unavailable) {
                 SafeLog.failure("MainActivity-prepare-accounts", unavailable);
@@ -3439,14 +3516,16 @@ public final class MainActivity extends GateActivity {
             @Override public void onHideCard(CardAccounts.Id id) {
                 cardPrefs().edit().putBoolean("hidden:" + id, true).apply();
                 cardSettingsVersion++;
-                preparedCache.removeIf(k -> CACHE_ACCOUNTS.equals(k.screen()) || CACHE_DEDUCTIONS.equals(k.screen()));
+                dirtyCardKeys.add(AccountsModel.cardKey(id));
+                preparedCache.removeIf(k -> CACHE_DEDUCTIONS.equals(k.screen()));
                 SpendingWidget.refresh(MainActivity.this);
                 render();
             }
             @Override public void onRestoreHiddenCard(CardAccounts.Id id) {
                 cardPrefs().edit().remove("hidden:" + id).apply();
                 cardSettingsVersion++;
-                preparedCache.removeIf(k -> CACHE_ACCOUNTS.equals(k.screen()) || CACHE_DEDUCTIONS.equals(k.screen()));
+                dirtyCardKeys.add(AccountsModel.cardKey(id));
+                preparedCache.removeIf(k -> CACHE_DEDUCTIONS.equals(k.screen()));
                 SpendingWidget.refresh(MainActivity.this);
                 render();
             }
@@ -3538,7 +3617,8 @@ public final class MainActivity extends GateActivity {
                 .putInt(keys[1] + id, fields.get(1).getValue()).putString("limit:" + id, value)
                 .putString("budget:" + id, budgetValue).apply();
             cardSettingsVersion++;
-            preparedCache.removeIf(k -> CACHE_ACCOUNTS.equals(k.screen()) || CACHE_DEDUCTIONS.equals(k.screen()));
+            dirtyCardKeys.add(AccountsModel.cardKey(id));
+            preparedCache.removeIf(k -> CACHE_DEDUCTIONS.equals(k.screen()));
             int selPay = payAccountPicker.getSelectedItemPosition();
             String chosenPayAcct = selPay >= 0 && selPay < payKeys.size() ? payKeys.get(selPay) : "";
             if (!chosenPayAcct.equals(currentPayAcct) && (archiveReady || summaryReady) && !demo) {
@@ -5961,6 +6041,7 @@ public final class MainActivity extends GateActivity {
                     tasks.add(() -> maintenanceWorker.execute(() -> BillNotifier.schedule(getApplicationContext(), snapshot)));
                     tasks.add(this::ensureParsedIndexIfNeeded);
                     tasks.add(this::startPlainMigrationIfNeeded);
+                    if (store != null) tasks.add(this::warmCurrentMonthTabsInBackground);
                 } else if (!withFullArchive && summaryReady && !demo && store != null) {
                     tasks.add(this::warmCurrentMonthTabsInBackground);
                 }
@@ -5987,6 +6068,7 @@ public final class MainActivity extends GateActivity {
         ZoneId z = zone;
         long insightsScope = scopeEpoch(CACHE_INSIGHTS, targetMonth);
         long accountsScope = scopeEpoch(CACHE_ACCOUNTS, null);
+        long balanceHistoryScope = scopeEpoch(CACHE_BALANCE_HISTORY, targetMonth);
         YearMonth activityCacheMonth = full ? null : targetMonth;
         long activityScope = scopeEpoch(CACHE_ACTIVITY, activityCacheMonth);
 
@@ -5995,9 +6077,18 @@ public final class MainActivity extends GateActivity {
         var acctHit = cachedEntry(CACHE_ACCOUNTS, null, AccountsModel.AccountsPrepared.class);
         boolean needAccounts = !preparingAccounts && (acctHit == null || !acctHit.isCurrent(revision, accountsScope, preview, z, today)
             || acctHit.value().detailsReady() != (full || preview));
+        var bhHit = cachedEntry(CACHE_BALANCE_HISTORY, targetMonth, AccountsModel.BalanceHistoryPrepared.class);
+        boolean needBalanceHistory = !preparingBalanceHistory && (bhHit == null || !bhHit.isCurrent(revision, balanceHistoryScope, preview, z, today));
         var actHit = cachedEntry(CACHE_ACTIVITY, activityCacheMonth, ActivityScreenBinder.Prepared.class);
         boolean needActivity = !preparingActivity && (actHit == null || !actHit.isCurrent(revision, activityScope, preview, z, today));
-        if (!needInsights && !needAccounts && !needActivity) return;
+        if (!needInsights && !needAccounts && !needBalanceHistory && !needActivity) return;
+
+        boolean canSlice = !dirtyAccountsAll && !dirtyCardsAll && acctHit != null
+            && acctHit.demoMode() == preview && Objects.equals(acctHit.zone(), z)
+            && Objects.equals(acctHit.computedDate(), today) && acctHit.value().detailsReady() == (full || preview);
+        final AccountsModel.AccountsPrepared prevAccounts = canSlice ? acctHit.value() : null;
+        final Set<String> dirtyAcctSnapshot = canSlice ? Set.copyOf(dirtyAccountKeys) : null;
+        final Set<String> dirtyCardSnapshot = canSlice ? Set.copyOf(dirtyCardKeys) : null;
 
         var totalsSnapshot = spendingByMonth;
         var cachedLedger = cachedSpendingLedger;
@@ -6024,6 +6115,7 @@ public final class MainActivity extends GateActivity {
                 if (needAccounts && !isDestroyed() && !preparingAccounts) {
                     try {
                         var acctOut = computeAccountsPrepared(
+                            prevAccounts, dirtyAcctSnapshot, dirtyCardSnapshot,
                             balances, cards, rows, journal, adjusted, prefReader, contacts, activeStore, full, preview, z, today);
                         if (acctOut != null) {
                             runOnUiThread(() -> {
@@ -6034,6 +6126,20 @@ public final class MainActivity extends GateActivity {
                         }
                     } catch (Exception unavailable) {
                         SafeLog.failure("MainActivity-warm-accounts", unavailable);
+                    }
+                }
+                if (needBalanceHistory && !isDestroyed() && !preparingBalanceHistory) {
+                    try {
+                        var bhOut = AccountsScreenBinder.prepareBalanceHistory(targetMonth, balances, System.currentTimeMillis());
+                        if (bhOut != null) {
+                            runOnUiThread(() -> {
+                                if (!isDestroyed()) commitPreparedResult(
+                                    CACHE_BALANCE_HISTORY, targetMonth, balanceHistoryScope, preview, z, bhOut.computedAt(), bhOut,
+                                    "Balance history".equals(page));
+                            });
+                        }
+                    } catch (Exception unavailable) {
+                        SafeLog.failure("MainActivity-warm-balance-history", unavailable);
                     }
                 }
                 if (needInsights && !isDestroyed() && !preparingInsights) {

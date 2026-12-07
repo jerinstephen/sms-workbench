@@ -249,13 +249,23 @@ final class BankBalances {
     }
 
     static String accountLabel(Ledger.Message message, DailyLedger dailyLedger) {
+        var account = resolvedAccount(message, dailyLedger);
+        return account == null ? "" : account.bank() + " · •••• " + account.suffix();
+    }
+
+    static String accountKey(Ledger.Message message, DailyLedger dailyLedger) {
+        var account = resolvedAccount(message, dailyLedger);
+        return account == null ? null : account.bank() + "|" + account.suffix();
+    }
+
+    private static Account resolvedAccount(Ledger.Message message, DailyLedger dailyLedger) {
         String bank = bankFor(message);
         var account = bank == null ? null : accountFor(message, bank, null);
         if (account == null && dailyLedger != null && message.transaction() != null
                 && message.transaction().kind == FinanceSms.Kind.TRANSFER) {
             account = linkedCardPaymentAccount(message, dailyLedger);
         }
-        return account == null ? "" : account.bank() + " · •••• " + account.suffix();
+        return account;
     }
 
     static String bankForSender(String sender) {

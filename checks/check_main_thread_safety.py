@@ -155,6 +155,9 @@ class MainThreadSafetyCheck(unittest.TestCase):
         self.assertIn("readFinancialMessagesInRange(", store)
         self.assertIn("readBalanceCardSource()", store)
         self.assertIn("readRecentAccountMessages(", store)
+        self.assertIn("accountKeys", store)
+        self.assertIn("cardKeys", store)
+        self.assertIn("deltaForMessages(", store)
 
         room_db = read("app/src/main/java/app/smsworkbench/WorkbenchDatabase.java")
         self.assertIn("MIGRATION_11_12", room_db)
@@ -204,6 +207,11 @@ class MainThreadSafetyCheck(unittest.TestCase):
         self.assertNotIn("render()", accounts_header)
 
         self.assertIn("prepareBalanceHistoryInBackground()", main)
+        self.assertIn("dirtyAccountKeys", main)
+        self.assertIn("dirtyCardKeys", main)
+        self.assertIn("needBalanceHistory", main)
+        self.assertIn("\":bank:\"", main)
+        self.assertIn("\":card:\"", main)
 
         activity_block = main.split("private void activityScreen()", 1)[1].split("private boolean showBalance = true;", 1)[0]
         self.assertIn("payeeRulesForUi(", activity_block)

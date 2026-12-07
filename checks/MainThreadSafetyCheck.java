@@ -333,6 +333,35 @@ public final class MainThreadSafetyCheck {
         assert fromIndexed.bankCards().get(0).recentTransactions().equals(fromScan.bankCards().get(0).recentTransactions())
             : "Indexed recentTransactions must match full scan";
 
+        var multiMsgs = new java.util.ArrayList<>(msgs);
+        multiMsgs.add(new Ledger.Message("ICICIB", "ICICI Bank A/c XX5678 debited for INR 900.00 on 11-Dec-26. Avl Bal INR 21,000.00", t2 + 3_600_000L, 1, false));
+        multiMsgs.add(new Ledger.Message("ICICIB", "INR 2,500.00 spent on ICICI Credit Card XX4321 at BIGBASKET on 12-Dec-26. Avl Lmt INR 77,500.00", t2 + 7_200_000L, 1, false));
+        var multiBalances = BankBalances.history(multiMsgs, ist, daily);
+        var multiCards = CardAccounts.index(multiMsgs, ist, FinanceAdjustments.EMPTY);
+        var multiBase = AccountsModel.prepareAccounts(multiBalances, multiCards, multiMsgs, daily, FinanceAdjustments.EMPTY, prefs, a -> null, true, ist, today, now1);
+        assert multiBase.bankCards().size() == 2 && multiBase.visibleCards().size() == 2 : "Expected 2 bank accounts and 2 credit cards";
+
+        assert "HDFC Bank|1234".equals(BankBalances.accountKey(multiMsgs.get(0), daily))
+            : "Expected per-account key for HDFC account SMS";
+        assert "ICICI Bank|5678".equals(BankBalances.accountKey(multiMsgs.get(4), daily))
+            : "Expected per-account key for ICICI account SMS";
+        var withNewHdfcSms = new java.util.ArrayList<>(multiMsgs);
+        withNewHdfcSms.add(new Ledger.Message("HDFCBK", "A/c XX1234 debited for INR 300.00 on 13-Dec-26. Avl Bal INR 43,200.00", t2 + 10_800_000L, 1, false));
+        var updatedBalances = BankBalances.history(withNewHdfcSms, ist, daily);
+        var updatedCards = CardAccounts.index(withNewHdfcSms, ist, FinanceAdjustments.EMPTY);
+        var slicedUpdate = AccountsModel.rebuildSlices(
+            multiBase, updatedBalances, updatedCards, withNewHdfcSms,
+            java.util.Set.of("HDFC Bank|1234"), java.util.Set.of(),
+            daily, FinanceAdjustments.EMPTY, prefs, a -> null, true, ist, today, now2
+        );
+        assert slicedUpdate.bankCards().get(0) != multiBase.bankCards().get(0) : "Dirty HDFC bank slice must rebuild";
+        assert slicedUpdate.bankCards().get(1) == multiBase.bankCards().get(1) : "Clean ICICI bank slice must be reused untouched";
+        assert slicedUpdate.visibleCards().get(0) == multiBase.visibleCards().get(0)
+            && slicedUpdate.visibleCards().get(1) == multiBase.visibleCards().get(1)
+            : "Clean credit card slices must be reused untouched";
+        assert slicedUpdate.bankCards().get(0).estimateAmountText().contains("43,200")
+            : "Rebuilt HDFC bank slice must show updated balance";
+
         var todayCardHint = CardBillingSummary.nextUpcomingDue(cards, today, ist);
         assert todayCardHint == null : "Unconfigured card without parsed due date matches inline CardBillingSummary.from behavior";
 

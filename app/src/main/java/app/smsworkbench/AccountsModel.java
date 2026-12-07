@@ -459,12 +459,14 @@ final class AccountsModel {
         String paidSinceText = "";
         String estRemainingText = "";
         String billDueText = "";
+        BigDecimal paidForClosing = BigDecimal.ZERO;
         if (cardAccount.statement() != null) {
             var bill = cardAccount.statement();
             statementLabel = CardAccounts.isBillOffer(bill.source().body)
                 ? "EMI Offer · Quoted Bill Amount" : "Card Statement · Billed Amount";
             BigDecimal paidSince = billing.paid() != null ? billing.paid()
                 : CardAccounts.paymentsSince(cardAccount, Instant.ofEpochMilli(bill.source().date).atZone(zone).toLocalDate(), today, zone);
+            paidForClosing = paidSince;
             BigDecimal estRemaining = billing.paid() != null ? billing.remaining()
                 : bill.amount().subtract(paidSince).max(BigDecimal.ZERO);
             paidSinceText = MoneyFormat.compact(paidSince);
@@ -504,7 +506,7 @@ final class AccountsModel {
         }
 
         BigDecimal opening = cardAccount.statement() == null ? BigDecimal.ZERO : cardAccount.statement().amount();
-        BigDecimal closing = opening.subtract(billing.paid()).add(billing.spending());
+        BigDecimal closing = opening.subtract(paidForClosing).add(spendAmt);
         String closingText = closing.signum() > 0 ? "−" + MoneyFormat.compact(closing)
             : closing.signum() < 0 ? "+" + MoneyFormat.compact(closing.abs()) : MoneyFormat.compact(BigDecimal.ZERO);
 

@@ -24,25 +24,52 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
             Set<java.time.YearMonth> months,
             boolean touchesBalances,
             boolean touchesCards,
-            boolean touchesDaily
+            boolean touchesDaily,
+            Set<String> accountKeys,
+            Set<String> cardKeys
     ) {
-        static final DirtyDelta NONE = new DirtyDelta(false, Collections.emptySet(), false, false, false);
-        static final DirtyDelta GLOBAL = new DirtyDelta(true, Collections.emptySet(), true, true, true);
-        boolean isEmpty() {
-            return !globalReset && months.isEmpty() && !touchesBalances && !touchesCards && !touchesDaily;
+        static final String ALL_ACCOUNTS_SENTINEL = "*";
+        static final DirtyDelta NONE = new DirtyDelta(
+            false, Collections.emptySet(), false, false, false, Collections.emptySet(), Collections.emptySet());
+        static final DirtyDelta GLOBAL = new DirtyDelta(
+            true, Collections.emptySet(), true, true, true, Collections.emptySet(), Collections.emptySet());
+
+        DirtyDelta(boolean globalReset, Set<java.time.YearMonth> months,
+                   boolean touchesBalances, boolean touchesCards, boolean touchesDaily) {
+            this(
+                globalReset,
+                months,
+                touchesBalances,
+                touchesCards,
+                touchesDaily,
+                touchesBalances ? Collections.singleton(ALL_ACCOUNTS_SENTINEL) : Collections.emptySet(),
+                touchesCards ? Collections.singleton(ALL_ACCOUNTS_SENTINEL) : Collections.emptySet()
+            );
         }
+
+        boolean isEmpty() {
+            return !globalReset && months.isEmpty() && !touchesBalances && !touchesCards && !touchesDaily
+                && accountKeys.isEmpty() && cardKeys.isEmpty();
+        }
+
         DirtyDelta merge(DirtyDelta other) {
             if (other == null || other.isEmpty()) return this;
             if (this.isEmpty()) return other;
             if (this.globalReset || other.globalReset) return GLOBAL;
             var merged = new java.util.LinkedHashSet<java.time.YearMonth>(this.months);
             merged.addAll(other.months);
+            var mergedAccounts = new java.util.LinkedHashSet<String>(this.accountKeys);
+            mergedAccounts.addAll(other.accountKeys);
+            var mergedCards = new java.util.LinkedHashSet<String>(this.cardKeys);
+            mergedCards.addAll(other.cardKeys);
             return new DirtyDelta(
                 false,
                 Collections.unmodifiableSet(merged),
                 this.touchesBalances || other.touchesBalances,
                 this.touchesCards || other.touchesCards,
-                this.touchesDaily || other.touchesDaily
+                this.touchesDaily || other.touchesDaily,
+                Collections.unmodifiableSet(mergedAccounts),
+                Collections.unmodifiableSet(mergedCards)
             );
         }
     }
@@ -61,6 +88,8 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
             boolean touchesCards = false;
             boolean touchesDaily = false;
             var months = new java.util.LinkedHashSet<java.time.YearMonth>();
+            var accountKeys = new java.util.LinkedHashSet<String>();
+            var cardKeys = new java.util.LinkedHashSet<String>();
             boolean matchedAny = false;
             for (var rec : DELTA_HISTORY) {
                 if (rec.revision() <= fromRevision) continue;
@@ -71,15 +100,36 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
                 touchesBalances |= d.touchesBalances();
                 touchesCards |= d.touchesCards();
                 touchesDaily |= d.touchesDaily();
+                accountKeys.addAll(d.accountKeys());
+                cardKeys.addAll(d.cardKeys());
             }
             if (!matchedAny) return DirtyDelta.GLOBAL;
-            return new DirtyDelta(false, Collections.unmodifiableSet(months), touchesBalances, touchesCards, touchesDaily);
+            return new DirtyDelta(
+                false,
+                Collections.unmodifiableSet(months),
+                touchesBalances,
+                touchesCards,
+                touchesDaily,
+                Collections.unmodifiableSet(accountKeys),
+                Collections.unmodifiableSet(cardKeys)
+            );
         }
     }
 
     private static DirtyDelta deltaForMessages(Iterable<Ledger.Message> messages, java.time.ZoneId zone, boolean forceDaily) {
+        return deltaForMessages(messages, null, zone, forceDaily);
+    }
+
+    private static DirtyDelta deltaForMessages(
+            Iterable<Ledger.Message> messages,
+            DailyLedger daily,
+            java.time.ZoneId zone,
+            boolean forceDaily
+    ) {
         if (messages == null) return DirtyDelta.NONE;
         var months = new java.util.LinkedHashSet<java.time.YearMonth>();
+        var accountKeys = new java.util.LinkedHashSet<String>();
+        var cardKeys = new java.util.LinkedHashSet<String>();
         boolean touchesBalances = false;
         boolean touchesCards = false;
         boolean any = false;
@@ -87,14 +137,29 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
             if (m == null) continue;
             any = true;
             months.add(java.time.YearMonth.from(java.time.Instant.ofEpochMilli(m.date).atZone(zone)));
-            if (BankBalances.bankFor(m) != null || FinanceSms.cardPayment(m.body)) touchesBalances = true;
+            if (BankBalances.bankFor(m) != null || FinanceSms.cardPayment(m.body)) {
+                touchesBalances = true;
+                String acctKey = BankBalances.accountKey(m, daily);
+                accountKeys.add(acctKey != null ? acctKey : DirtyDelta.ALL_ACCOUNTS_SENTINEL);
+            }
             if (CardAccounts.isCreditCard(m.body) || CardAccounts.hasBalanceNotice(m.body)
                     || (m.transaction() != null && TransactionParties.hasCardDetails(m.body))) {
                 touchesCards = true;
+                String issuer = BankBalances.bankFor(m);
+                String last4 = TransactionParties.cardSuffix(m.body);
+                cardKeys.add((issuer != null && !last4.isEmpty()) ? (issuer + "|" + last4) : DirtyDelta.ALL_ACCOUNTS_SENTINEL);
             }
         }
         if (!any) return DirtyDelta.NONE;
-        return new DirtyDelta(false, Collections.unmodifiableSet(months), touchesBalances, touchesCards, forceDaily);
+        return new DirtyDelta(
+            false,
+            Collections.unmodifiableSet(months),
+            touchesBalances,
+            touchesCards,
+            forceDaily,
+            Collections.unmodifiableSet(accountKeys),
+            Collections.unmodifiableSet(cardKeys)
+        );
     }
 
     private DirtyDelta deltaForDailyDiff(DailyLedger previous, DailyLedger next, java.time.ZoneId zone) {
@@ -103,6 +168,8 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         if (previous != null) allKeys.addAll(previous.keys());
         if (next != null) allKeys.addAll(next.keys());
         var months = new java.util.LinkedHashSet<java.time.YearMonth>();
+        var accountKeys = new java.util.LinkedHashSet<String>();
+        var cardKeys = new java.util.LinkedHashSet<String>();
         boolean touchesBalances = false;
         boolean touchesCards = false;
         boolean touchesDaily = false;
@@ -111,9 +178,20 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
             String nextVal = next == null ? "" : next.get(key);
             if (java.util.Objects.equals(prevVal, nextVal)) continue;
             touchesDaily = true;
-            if ("self_ids".equals(key) || key.startsWith("cardpayacct:")) {
+            if (key.startsWith("cardpayacct:")) {
                 touchesBalances = true;
                 touchesCards = true;
+                String cKey = key.substring("cardpayacct:".length());
+                cardKeys.add(!cKey.isEmpty() ? cKey : DirtyDelta.ALL_ACCOUNTS_SENTINEL);
+                if (!prevVal.isEmpty()) accountKeys.add(prevVal.indexOf('|') > 0 ? prevVal : DirtyDelta.ALL_ACCOUNTS_SENTINEL);
+                if (!nextVal.isEmpty()) accountKeys.add(nextVal.indexOf('|') > 0 ? nextVal : DirtyDelta.ALL_ACCOUNTS_SENTINEL);
+                continue;
+            }
+            if ("self_ids".equals(key)) {
+                touchesBalances = true;
+                touchesCards = true;
+                accountKeys.add(DirtyDelta.ALL_ACCOUNTS_SENTINEL);
+                cardKeys.add(DirtyDelta.ALL_ACCOUNTS_SENTINEL);
                 continue;
             }
             if (key.startsWith("merchant:") || key.startsWith("merchantdate:")
@@ -142,6 +220,8 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
                             || "split".equals(prefix) || "method".equals(prefix) || "exclude".equals(prefix)) {
                         touchesBalances = true;
                         touchesCards = true;
+                        accountKeys.add(DirtyDelta.ALL_ACCOUNTS_SENTINEL);
+                        cardKeys.add(DirtyDelta.ALL_ACCOUNTS_SENTINEL);
                     }
                     Long ts = db.spending().timestampFor(rest);
                     if (ts != null) {
@@ -153,7 +233,15 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
             }
         }
         if (!touchesDaily) return DirtyDelta.NONE;
-        return new DirtyDelta(false, Collections.unmodifiableSet(months), touchesBalances, touchesCards, true);
+        return new DirtyDelta(
+            false,
+            Collections.unmodifiableSet(months),
+            touchesBalances,
+            touchesCards,
+            true,
+            Collections.unmodifiableSet(accountKeys),
+            Collections.unmodifiableSet(cardKeys)
+        );
     }
 
     private static void ensureRevisionsLoaded(Context context) {
@@ -1621,7 +1709,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         var touched = new ArrayList<Ledger.Message>(toUpdate.size() + prior.size());
         touched.addAll(toUpdate);
         touched.addAll(prior.values());
-        return deltaForMessages(touched, zone, false);
+        return deltaForMessages(touched, curDaily, zone, false);
     }
 
     private Archive.State readInboxRows() throws Exception {
