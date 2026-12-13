@@ -80,7 +80,7 @@ final class JournalMutationCoordinator {
                 }
                 if (matched) {
                     touchedFinancial.add(m);
-                    touchedMonths.add(YearMonth.from(Instant.ofEpochMilli(m.date).atZone(zone)));
+                    touchedMonths.add(YearMonth.from(Trip.effectiveInstant(m, zone).atZone(zone)));
                     if (TransactionParties.hasCardDetails(m.body) || BankBalances.bankFor(m) != null) {
                         balanceAffected |= diff.flowChanged();
                         cardAffected |= diff.flowChanged();
@@ -135,7 +135,7 @@ final class JournalMutationCoordinator {
             }
             var monthMsgs = new ArrayList<Ledger.Message>();
             for (var m : financialItems) {
-                if (touchedMonths.contains(YearMonth.from(Instant.ofEpochMilli(m.date).atZone(zone)))) {
+                if (touchedMonths.contains(YearMonth.from(Trip.effectiveInstant(m, zone).atZone(zone)))) {
                     monthMsgs.add(m);
                 }
             }
@@ -153,7 +153,7 @@ final class JournalMutationCoordinator {
         var totals = new TreeMap<YearMonth, Map<String, BigDecimal>>();
         for (var r : spending.allRows()) {
             if (!r.countsAsSpend(nowMs)) continue;
-            var period = YearMonth.from(Instant.ofEpochMilli(r.message().date).atZone(zone));
+            var period = YearMonth.from(Trip.effectiveInstant(r.message(), zone).atZone(zone));
             var buckets = totals.computeIfAbsent(period, k -> new HashMap<>());
             r.categoryPaise().forEach((k, paise) -> buckets.merge(k, CategorySplit.rupees(paise), BigDecimal::add));
         }

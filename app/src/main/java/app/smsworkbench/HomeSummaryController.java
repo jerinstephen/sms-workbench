@@ -62,7 +62,7 @@ final class HomeSummaryController {
                 && saved.parserVersion() == ParsedSmsIndex.PARSER_VERSION
                 && saved.rulesVersion() == ParsedSmsIndex.rulesVersion(journal, adjusted, store.autoCategorizeEnabled());
             var affected = partial ? rows.stream().filter(message -> changedMonths.contains(
-                YearMonth.from(Instant.ofEpochMilli(message.date).atZone(zone)))).collect(java.util.stream.Collectors.toList()) : rows;
+                YearMonth.from(Trip.effectiveInstant(message, zone).atZone(zone)))).collect(java.util.stream.Collectors.toList()) : rows;
             Map<YearMonth, Map<String, BigDecimal>> totals;
             if (reuse) totals = saved.totals();
             else {
@@ -70,7 +70,7 @@ final class HomeSummaryController {
                 if (partial) changedMonths.forEach(totals::remove);
                 var touchedMonths = new LinkedHashSet<YearMonth>();
                 for (var message : affected) {
-                    touchedMonths.add(YearMonth.from(Instant.ofEpochMilli(message.date).atZone(zone)));
+                    touchedMonths.add(YearMonth.from(Trip.effectiveInstant(message, zone).atZone(zone)));
                 }
                 if (store.hasTransactionIndex()) {
                     for (var ym : touchedMonths) {
@@ -79,7 +79,7 @@ final class HomeSummaryController {
                     }
                 } else {
                     for (var message : affected) {
-                        var period = YearMonth.from(Instant.ofEpochMilli(message.date).atZone(zone));
+                        var period = YearMonth.from(Trip.effectiveInstant(message, zone).atZone(zone));
                         var bucket = totals.computeIfAbsent(period, key -> new HashMap<>());
                         journal.allocations(adjusted, message).forEach((key, value) -> bucket.merge(key, value, BigDecimal::add));
                     }

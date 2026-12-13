@@ -331,6 +331,30 @@ public final class MainThreadSafetyCheck {
         assert ccItem.cardActivity().stream().noneMatch(e -> "Payment Received".equals(e.title()))
             : "Card activity must never include card repayments";
 
+        long dec13Ms = dec.atDay(13).atTime(16, 0).atZone(ist).toInstant().toEpochMilli();
+        var nov13Delayed = new Ledger.Message("HDFCBK",
+            "Rs.575 spent on HDFC Bank Card x9084 at ..MANI S DUM BIRYA_ on 2026-11-13:13:29:01.Not U? To Block & Reissue Call 18002586161/SMS BLOCK CC 9084 to 7308080808",
+            dec13Ms, 1, false);
+        var nov13DateOnly = new Ledger.Message("HDFCBK",
+            "INR 250.00 debited from A/c XX1234 on 13-Nov-26 to TEA SHOP",
+            dec13Ms, 1, false);
+        assert Trip.effectiveInstant(nov13Delayed, ist).atZone(ist).toLocalDate().equals(java.time.LocalDate.of(2026, 11, 13))
+            : "SMS with 2026-11-13:13:29:01 body timestamp must resolve to Nov 13 even when received on Dec 13";
+        assert Trip.effectiveInstant(nov13DateOnly, ist).atZone(ist).toLocalDate().equals(java.time.LocalDate.of(2026, 11, 13))
+            : "SMS with date-only on 13-Nov-26 must resolve to Nov 13 even when received on Dec 13";
+        var novYm = YearMonth.of(2026, 11);
+        var delayedLedger = SpendingLedger.build(List.of(nov13Delayed, nov13DateOnly), daily, FinanceAdjustments.EMPTY, java.util.Collections.emptyMap(), null, null, true, ist, now1);
+        assert delayedLedger.categoryTotals(novYm, ist).values().stream().reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add)
+            .compareTo(new java.math.BigDecimal("825")) == 0
+            : "Delayed Nov 13 SMS spend must roll into Nov categoryTotals";
+        assert delayedLedger.categoryTotals(dec, ist).isEmpty()
+            : "Delayed Nov 13 SMS spend must not leak into Dec categoryTotals";
+        assert delayedLedger.spendDays(ist).equals(Set.of(java.time.LocalDate.of(2026, 11, 13)))
+            : "Delayed Nov 13 SMS spendDays must resolve to Nov 13";
+        assert java.time.Instant.ofEpochMilli(ParsedSmsIndex.parse(nov13Delayed, daily, FinanceAdjustments.EMPTY, ist, ParsedSmsIndex.PARSER_VERSION, 1).date())
+            .atZone(ist).toLocalDate().equals(java.time.LocalDate.of(2026, 11, 13))
+            : "ParsedSmsIndex must store effective Nov 13 transaction timestamp";
+
         var parsedByLabel = new java.util.HashMap<String, List<Ledger.Message>>();
         for (var m : java.util.List.copyOf(msgs).stream()
                 .sorted(java.util.Comparator.comparingLong((Ledger.Message m) -> m.date).reversed())

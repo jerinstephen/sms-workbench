@@ -44,16 +44,29 @@ final class CardProgrammeWidget {
             v.setTextViewText(R.id.card_widget_title,"Credit Card");v.setTextViewText(R.id.card_widget_value,"\u20b9 \u2022\u2022\u2022\u2022");
             v.setTextViewText(R.id.card_widget_status,locked?"Locked":"Hidden");v.setTextViewText(R.id.card_widget_subtitle,locked?"Tap To Unlock":"Open Workbench To Review");
             v.setTextViewText(R.id.card_widget_outstanding,"");v.setTextViewText(R.id.card_widget_bill,"");v.setTextViewText(R.id.card_widget_left,"");
-            v.setViewVisibility(R.id.card_widget_check,View.GONE);v.setImageViewBitmap(R.id.card_widget_bar,PaydayWidgetGraphics.lockedRing(c,theme.muted()));return v;
+            v.setViewVisibility(R.id.card_widget_check,View.GONE);
+            v.setViewVisibility(R.id.card_widget_bar,"compact".equals(size)?View.GONE:View.VISIBLE);
+            v.setImageViewBitmap(R.id.card_widget_bar,"ring".equals(size)?PaydayWidgetGraphics.lockedRing(c,theme.muted())
+                :PaydayWidgetGraphics.progressBar(c,0f,theme.muted(),WidgetTheme.trackColor(theme)));
+            return v;
         }
         if(state==WidgetState.Kind.NOT_SET_UP){
-            v.setTextViewText(R.id.card_widget_title,"Credit Card");v.setTextViewText(R.id.card_widget_status,"Set Up");v.setTextViewText(R.id.card_widget_value,"Set Up");
-            v.setTextViewText(R.id.card_widget_subtitle,"Tap To Set Up");v.setTextViewText(R.id.card_widget_outstanding,"");v.setTextViewText(R.id.card_widget_bill,"");v.setTextViewText(R.id.card_widget_left,"");
-            v.setViewVisibility(R.id.card_widget_check,View.GONE);v.setImageViewBitmap(R.id.card_widget_bar,PaydayWidgetGraphics.setupRing(c,theme.muted()));return v;
+            boolean unavailable=privacy==R.string.widget_unavailable;
+            v.setTextViewText(R.id.card_widget_title,"Credit Card");
+            v.setTextViewText(R.id.card_widget_status,unavailable?"Refreshing":"Set Up");
+            v.setTextViewText(R.id.card_widget_value,unavailable?"\u2014":"Set Up");
+            v.setTextViewText(R.id.card_widget_subtitle,unavailable?"Open App To Refresh":"Tap To Set Up");
+            v.setTextViewText(R.id.card_widget_outstanding,"");v.setTextViewText(R.id.card_widget_bill,"");v.setTextViewText(R.id.card_widget_left,"");
+            v.setViewVisibility(R.id.card_widget_check,View.GONE);
+            v.setViewVisibility(R.id.card_widget_bar,"compact".equals(size)?View.GONE:View.VISIBLE);
+            v.setImageViewBitmap(R.id.card_widget_bar,"ring".equals(size)?PaydayWidgetGraphics.setupRing(c,theme.muted())
+                :PaydayWidgetGraphics.progressBar(c,0f,theme.muted(),WidgetTheme.trackColor(theme)));
+            return v;
         }
         boolean due=data.dueSoon();v.setTextViewText(R.id.card_widget_title,data.title());
         v.setTextViewText(R.id.card_widget_status,due?"Due In "+data.dueDays()+" Days":over?"Over Today":"On Track");
         v.setTextColor(R.id.card_widget_status,due||over?amber:theme.income());
+        v.setViewVisibility(R.id.card_widget_bar,"compact".equals(size)?View.GONE:View.VISIBLE);
         if(due){
             v.setTextViewText(R.id.card_widget_value,"ring".equals(size)?Long.toString(data.dueDays()):money(data.bill()));
             v.setTextViewText(R.id.card_widget_subtitle,"ring".equals(size)?"Days Until Due":data.aggregate()?"Estimated Bills Remaining":"Still To Pay");
@@ -61,8 +74,11 @@ final class CardProgrammeWidget {
             v.setViewVisibility(R.id.card_widget_plan,"wide".equals(size)?View.VISIBLE:View.GONE);
             v.setViewVisibility(R.id.card_widget_check,View.GONE);
         }else{
-            v.setTextViewText(R.id.card_widget_value,money(data.leftToday()!=null?data.leftToday():data.bill()));
-            v.setTextViewText(R.id.card_widget_subtitle,data.leftToday()!=null?"Left Today Of "+money(data.dayBudget()):"Estimated Bills Remaining");
+            v.setViewVisibility(R.id.card_widget_check,"ring".equals(size)?View.GONE:View.VISIBLE);
+            BigDecimal hero=data.leftToday()!=null?data.leftToday():data.bill()!=null?data.bill():data.cycleSpend();
+            String heroLabel=data.leftToday()!=null?"Left Today Of "+money(data.dayBudget()):data.bill()!=null?"Estimated Bills Remaining":"Cycle Spend";
+            v.setTextViewText(R.id.card_widget_value,money(hero));
+            v.setTextViewText(R.id.card_widget_subtitle,heroLabel);
             v.setTextViewText(R.id.card_widget_left,data.leftCycle()!=null?"Left In Cycle "+money(data.leftCycle()):"Cycle Spend "+money(data.cycleSpend()));
         }
         v.setTextViewText(R.id.card_widget_outstanding,("ring".equals(size)?"Outstanding ":"Total Outstanding ")+money(data.outstanding()));

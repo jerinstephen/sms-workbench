@@ -48,7 +48,7 @@ final class SpendingReport {
         if (spending != null) {
             for (var r : spending.allRows()) {
                 var message = r.message();
-                if (YearMonth.from(Instant.ofEpochMilli(message.date).atZone(zone)).equals(month) && r.countsAsSpend(nowMs)) {
+                if (YearMonth.from(Trip.effectiveInstant(message, zone).atZone(zone)).equals(month) && r.countsAsSpend(nowMs)) {
                     var allocations = r.categoryPaise();
                     if (allocations.isEmpty()) continue;
                     splitWithPeople |= message.hasPeople();

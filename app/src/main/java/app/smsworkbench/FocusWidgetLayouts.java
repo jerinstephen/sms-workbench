@@ -66,12 +66,16 @@ final class FocusWidgetLayouts {
             views.setViewVisibility(R.id.daily_streak_slot, View.GONE);
         }
         if (showMethods) {
-            float density = context.getResources().getDisplayMetrics().density;
-            int horizontal = Math.round(14 * density);
-            int vertical = Math.round(8 * density);
-            views.setViewPadding(R.id.widget_root, horizontal, vertical, horizontal, vertical);
+            if (Build.VERSION.SDK_INT >= 31) {
+                float density = context.getResources().getDisplayMetrics().density;
+                int horizontal = Math.round(14 * density);
+                int vertical = Math.round(8 * density);
+                views.setViewPadding(R.id.widget_root, horizontal, vertical, horizontal, vertical);
+            }
         } else {
-            views.setViewPadding(R.id.widget_root, 0, 0, 0, 0);
+            if (Build.VERSION.SDK_INT >= 31) {
+                views.setViewPadding(R.id.widget_root, 0, 0, 0, 0);
+            }
         }
         views.setViewVisibility(R.id.daily_reference, showReference ? View.VISIBLE : View.GONE);
         views.setViewVisibility(R.id.daily_methods, showMethods ? View.VISIBLE : View.GONE);
@@ -172,7 +176,9 @@ final class FocusWidgetLayouts {
         if (!showReference) views.setViewVisibility(R.id.daily_reference, View.GONE);
         if (!showMethods) {
             views.setViewVisibility(R.id.daily_methods, View.GONE);
-            views.setViewPadding(R.id.widget_root, 0, 0, 0, 0);
+            if (Build.VERSION.SDK_INT >= 31) {
+                views.setViewPadding(R.id.widget_root, 0, 0, 0, 0);
+            }
         }
         if (active) {
             String dueLabel = cards.remaining() == null ? "Payment due unavailable"

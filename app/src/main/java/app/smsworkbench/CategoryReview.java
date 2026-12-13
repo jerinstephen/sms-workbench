@@ -44,7 +44,7 @@ final class CategoryReview {
     static List<Candidate> forMonth(Iterable<Ledger.Message> messages, YearMonth month, ZoneId zone) {
         var result = new ArrayList<Candidate>();
         for (var message : messages) {
-            if (!eligible(message) || !month.equals(YearMonth.from(Instant.ofEpochMilli(message.date).atZone(zone)))) continue;
+            if (!eligible(message) || !month.equals(YearMonth.from(Trip.effectiveInstant(message, zone).atZone(zone)))) continue;
             String cue = hint(message.body);
             if (!cue.isEmpty()) result.add(new Candidate(message, cue));
         }

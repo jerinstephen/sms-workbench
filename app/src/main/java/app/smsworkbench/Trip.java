@@ -311,6 +311,32 @@ record Trip(String id, String name, LocalDate from, LocalDate through, ZoneId zo
         return new ParsedTime(Instant.ofEpochMilli(item.date), true);
     }
 
+    /** Resolves transaction timestamp from SMS body date/time when present (not bills), else falls back to SMS receipt date. */
+    static Instant effectiveInstant(Ledger.Message item, ZoneId zone) {
+        if (item == null) return Instant.EPOCH;
+        var tx = item.transaction();
+        if (tx != null && tx.kind == FinanceSms.Kind.BILL) return Instant.ofEpochMilli(item.date);
+        var parsed = time(item, zone);
+        if (!parsed.received()) {
+            long parsedMs = parsed.instant().toEpochMilli();
+            if (parsedMs <= item.date + 86_400_000L) return parsed.instant();
+        }
+        if (tx != null) {
+            LocalDate bodyDate = BankBalances.paymentDate(item.body);
+            if (bodyDate != null) {
+                var received = Instant.ofEpochMilli(item.date).atZone(zone);
+                if (!bodyDate.isAfter(received.toLocalDate())) {
+                    return bodyDate.atTime(received.toLocalTime()).atZone(zone).toInstant();
+                }
+            }
+        }
+        return Instant.ofEpochMilli(item.date);
+    }
+
+    static long effectiveMs(Ledger.Message item, ZoneId zone) {
+        return effectiveInstant(item, zone).toEpochMilli();
+    }
+
     Map<String, Long> shares(Entry item, Choice choice) {
         List<String> use = choice.participants().isEmpty() ? travelers : choice.participants();
         var result = new LinkedHashMap<String, Long>();

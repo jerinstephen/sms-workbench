@@ -121,7 +121,7 @@ final class OriginalExpenses {
         screen.month(monthBar, month, this::select);
         var expenses = new ArrayList<Expense>();
         for (var item : messages) {
-            var received = Instant.ofEpochMilli(item.date).atZone(zone);
+            var received = Trip.effectiveInstant(item, zone).atZone(zone);
             if (!YearMonth.from(received).equals(month)) continue;
             var parts = data.allocations(reconciled, item);
             if (parts.isEmpty()) continue;
@@ -130,7 +130,7 @@ final class OriginalExpenses {
             expenses.add(new Expense(item, received.toLocalDate(), title, detail, Ledger.total(parts),
                 (title + " " + item.sender).toLowerCase(Locale.ROOT)));
         }
-        expenses.sort(Comparator.comparingLong((Expense expense) -> expense.message().date).reversed());
+        expenses.sort(Comparator.comparingLong((Expense expense) -> Trip.effectiveMs(expense.message(), zone)).reversed());
         monthRows = expenses;
         filter();
     }

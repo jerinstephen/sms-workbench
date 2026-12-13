@@ -12,8 +12,9 @@ record CardWidgetPresentation(String id,String title,BigDecimal leftToday,BigDec
     }
     static CardWidgetPresentation from(CardWidgetSummary c,LocalDate today) {
         if(c==null||c.cards()==0)return null;
+        boolean ready = c.scheduledCards() > 0 || c.bills() > 0 || c.totalOutstanding() != null || c.cycleSpend().signum() > 0;
         return new CardWidgetPresentation("","Credit Cards",null,null,c.todaySpend(),c.cycleSpend(),null,c.remaining(),null,null,
-            c.totalOutstanding(),c.paymentDue()==null?null:Math.max(0,c.paymentDue().toEpochDay()-today.toEpochDay()),c.paymentDue(),c.scheduledCards()==c.cards(),true);
+            c.totalOutstanding(),c.paymentDue()==null?null:Math.max(0,c.paymentDue().toEpochDay()-today.toEpochDay()),c.paymentDue(),ready,true);
     }
     boolean dueSoon(){return dueDays!=null&&dueDays<=3&&bill!=null&&bill.signum()>0;}
 }

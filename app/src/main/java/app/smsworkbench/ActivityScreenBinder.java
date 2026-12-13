@@ -257,7 +257,7 @@ final class ActivityScreenBinder {
     }
 
     private static LocalDate dayOf(Ledger.Message message, ZoneId zone) {
-        return Instant.ofEpochMilli(message.date).atZone(zone).toLocalDate();
+        return Trip.effectiveInstant(message, zone).atZone(zone).toLocalDate();
     }
 
     static View inflateAndBind(
@@ -476,7 +476,7 @@ final class ActivityScreenBinder {
                 var combined = new ArrayList<SpendingLedger.ResolvedRow>(daySpends.size() + dayOthers.size());
                 combined.addAll(daySpends);
                 combined.addAll(dayOthers);
-                combined.sort((a, b) -> Long.compare(b.message().date, a.message().date));
+                combined.sort((a, b) -> Long.compare(Trip.effectiveMs(b.message(), zone), Trip.effectiveMs(a.message(), zone)));
                 for (var row : combined) {
                     if (rowsShown == rowLimit) {
                         hasMore = true;
@@ -590,7 +590,7 @@ final class ActivityScreenBinder {
         BigDecimal amt = hold.debit().transaction() == null ? BigDecimal.ZERO : hold.debit().transaction().amount;
         var dParty = TransactionParties.from(hold.debit(), false);
         String dName = dParty.to().isEmpty() ? dParty.toLabel() : dParty.to();
-        String dTime = TIME_HM.format(Instant.ofEpochMilli(hold.debit().date).atZone(zone));
+        String dTime = TIME_HM.format(Trip.effectiveInstant(hold.debit(), zone).atZone(zone));
         addTransferSubRow(activity, card, dName.isEmpty() ? "D" : dName.substring(0, 1).toUpperCase(Locale.ROOT),
             dName, activity.paymentMethod(hold.debit()) + " · " + dTime + " · sent", "−" + MoneyFormat.whole(amt), theme.ink(), theme);
 
@@ -704,7 +704,7 @@ final class ActivityScreenBinder {
             case EXCLUDED -> "Excluded · Not spending";
             case NOT_ME -> "Flagged as Not Me";
             case INCOME -> "Money in · " + activity.paymentMethod(msg);
-            case SPEND -> catLabel + " · " + TIME_HM.format(Instant.ofEpochMilli(msg.date).atZone(zone));
+            case SPEND -> catLabel + " · " + TIME_HM.format(Trip.effectiveInstant(msg, zone).atZone(zone));
         };
 
         var badge = new TextView(activity);

@@ -66,6 +66,8 @@ class MainThreadSafetyCheck(unittest.TestCase):
         self.assertIn("record Prepared(", activity_binder)
         self.assertIn("static Prepared prepare(", activity_binder)
         self.assertIn("ParsedSmsIndex.filterFinancial(", activity_binder)
+        self.assertIn("Trip.effectiveInstant(", activity_binder)
+        self.assertIn("Trip.effectiveMs(", activity_binder)
         activity_bind = activity_binder.split("static View inflateAndBind(", 2)[-1]
         for heavy in heavy_ui_calls:
             self.assertNotIn(heavy, activity_bind)
@@ -147,6 +149,9 @@ class MainThreadSafetyCheck(unittest.TestCase):
 
         self.assertIn("tab_switch ", main)
         self.assertIn("Choreographer.getInstance().postFrameCallback", main)
+        self.assertIn("private YearMonth activityMonth =", main)
+        self.assertIn("cachedActivityPrepared(activityMonth)", main)
+        self.assertNotIn("item.allowanceValueText(), item.allowanceDetailText()", read("app/src/main/java/app/smsworkbench/AccountsScreenBinder.java"))
 
         store = read("app/src/main/java/app/smsworkbench/WorkbenchStore.java")
         self.assertIn("dirtyDeltaSince(", store)

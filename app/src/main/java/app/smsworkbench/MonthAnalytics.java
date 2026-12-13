@@ -56,7 +56,7 @@ final class MonthAnalytics {
         long nowMs = System.currentTimeMillis();
         var holds = TransferDetector.activeHolds(messages, daily, adjustments, nowMs);
         for (var item : messages) {
-            var date = Instant.ofEpochMilli(item.date).atZone(zone);
+            var date = Trip.effectiveInstant(item, zone).atZone(zone);
             FlowType flow = daily == null ? FlowType.inferDefault(item.transaction(), item.categoryOverride, item.body)
                 : daily.flowType(item, payeeRules);
             boolean held = flow == FlowType.SPEND && holds.containsKey(item.fingerprint());

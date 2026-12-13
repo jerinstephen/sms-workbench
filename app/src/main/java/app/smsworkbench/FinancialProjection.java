@@ -43,7 +43,7 @@ final class FinancialProjection {
         this.totals = new TreeMap<>();
         if (canQueryStore && store.hasTransactionIndex()) {
             var months = new LinkedHashSet<YearMonth>();
-            for (var m : financialItems) months.add(YearMonth.from(Instant.ofEpochMilli(m.date).atZone(zone)));
+            for (var m : financialItems) months.add(YearMonth.from(Trip.effectiveInstant(m, zone).atZone(zone)));
             for (var ym : months) {
                 var catMap = store.spendCategoryTotals(ym, zone);
                 if (!catMap.isEmpty()) totals.put(ym, catMap);
@@ -51,7 +51,7 @@ final class FinancialProjection {
         } else {
             for (var r : spending.allRows()) {
                 if (!r.countsAsSpend(nowMs)) continue;
-                var period = YearMonth.from(Instant.ofEpochMilli(r.message().date).atZone(zone));
+                var period = YearMonth.from(Trip.effectiveInstant(r.message(), zone).atZone(zone));
                 var buckets = totals.computeIfAbsent(period, k -> new HashMap<>());
                 r.categoryPaise().forEach((k, p) -> buckets.merge(k, CategorySplit.rupees(p), BigDecimal::add));
             }

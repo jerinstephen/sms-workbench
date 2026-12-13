@@ -256,13 +256,14 @@ final class CategoryExpensesPanel {
             BigDecimal sum = BigDecimal.ZERO;
             for (var r : spending.allRows()) {
                 var m = r.message();
-                if (m.date < startMs || m.date >= endMs || !r.countsAsSpend(nowMs)) continue;
+                long effectiveMs = Trip.effectiveMs(m, zone);
+                if (effectiveMs < startMs || effectiveMs >= endMs || !r.countsAsSpend(nowMs)) continue;
                 Long paise = r.categoryPaise().get(category);
                 if (paise == null || paise <= 0L) continue;
                 BigDecimal amt = CategorySplit.rupees(paise);
                 String merchant = CategoryReview.merchant(m);
                 String payee = !merchant.isEmpty() ? merchant : SenderHeader.bankLabel(m.sender);
-                String dateStr = SHORT_DATE.format(Instant.ofEpochMilli(m.date).atZone(zone));
+                String dateStr = SHORT_DATE.format(Instant.ofEpochMilli(effectiveMs).atZone(zone));
                 entries.add(new Entry(m, payee, DailyLedger.key(payee), dateStr, amt));
                 sum = sum.add(amt);
                 validSet.add(m);

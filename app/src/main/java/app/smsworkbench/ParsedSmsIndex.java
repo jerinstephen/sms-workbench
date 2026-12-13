@@ -4,7 +4,7 @@ import java.time.ZoneId;
 import java.util.*;
 
 final class ParsedSmsIndex {
-    static final int PARSER_VERSION = 8;
+    static final int PARSER_VERSION = 9;
 
     record Row(String fingerprint, long date, int type, boolean financial, int parserVersion, int rulesVersion,
                int kind, long amountPaise, String method, String bank, String cardLast4, boolean creditCard,
@@ -219,7 +219,8 @@ final class ParsedSmsIndex {
         }
         String rawAccountLabel = BankBalances.accountLabel(m, daily);
         String accountLabel = rawAccountLabel == null || rawAccountLabel.isEmpty() ? null : rawAccountLabel;
-        return new Row(fp, m.date, m.type, true, parserVersion, rulesVersion,
+        long effectiveMs = financial ? Trip.effectiveMs(m, zone) : m.date;
+        return new Row(fp, effectiveMs, m.type, true, parserVersion, rulesVersion,
             kind, amountPaise, methodName, bank, cardLast4, creditCard, category, merchant, balancePaise, balanceDaily,
             catSource, confidence, merchantDisplay,
             flowType, flowSource, pairedId, effectiveSpendPaise, heldUntil, note, tripTag, accountLabel);

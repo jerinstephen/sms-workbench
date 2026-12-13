@@ -344,7 +344,7 @@ final class BankBalances {
         return null;
     }
 
-    private static LocalDate paymentDate(String body) {
+    static LocalDate paymentDate(String body) {
         var match = PAYMENT_DATE.matcher(body);
         if (!match.find()) return null;
         String date = match.group(1);

@@ -137,7 +137,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         for (var m : messages) {
             if (m == null) continue;
             any = true;
-            months.add(java.time.YearMonth.from(java.time.Instant.ofEpochMilli(m.date).atZone(zone)));
+            months.add(java.time.YearMonth.from(Trip.effectiveInstant(m, zone).atZone(zone)));
             if (BankBalances.bankFor(m) != null || FinanceSms.cardPayment(m.body)) {
                 touchesBalances = true;
                 String acctKey = BankBalances.accountKey(m, daily);
@@ -1863,7 +1863,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
             var changedRows = new ArrayList<Ledger.Message>(changed);
             changedRows.addAll(prior.values());
             for (var row : changedRows) changedMonths.add(java.time.YearMonth.from(
-                java.time.Instant.ofEpochMilli(row.date).atZone(java.time.ZoneId.systemDefault())));
+                Trip.effectiveInstant(row, java.time.ZoneId.systemDefault()).atZone(java.time.ZoneId.systemDefault())));
             db.put("summary/months", String.join(",", changedMonths.stream().map(Object::toString).collect(java.util.stream.Collectors.toList()))
                 .getBytes(java.nio.charset.StandardCharsets.UTF_8));
         }

@@ -126,7 +126,9 @@ public final class MainActivity extends GateActivity {
     private String homePageName() { return "Today"; }
     String filter = "All";
     String query = "";
-    private YearMonth month = YearMonth.now();
+    private YearMonth month = YearMonth.now(zone);
+    private YearMonth activityMonth = YearMonth.now(zone);
+    private YearMonth currentCalendarMonth = YearMonth.now(zone);
     static final int RECENT_MESSAGES = 5;
     static final int OLDER_PAGE = 35;
     private static final int PAGE_SIZE = 40;
@@ -206,6 +208,7 @@ public final class MainActivity extends GateActivity {
             page = state.getString("screen", page);
             showBalance = state.getBoolean("showBalance", true);
             month = YearMonth.parse(state.getString("month", month.toString()));
+            activityMonth = YearMonth.parse(state.getString("activityMonth", activityMonth.toString()));
         }
         rules = new InboxRules(this);
         applyScreenshotPreference();
@@ -587,7 +590,7 @@ public final class MainActivity extends GateActivity {
                 case "activity_upi" -> {
                     page = "Activity";
                     expandedSpendingDay = LocalDate.now(zone);
-                    month = YearMonth.from(expandedSpendingDay);
+                    activityMonth = YearMonth.from(expandedSpendingDay);
                     dailySearch = "";
                     dailyMethod = "UPI";
                     oldestFirst = false;
@@ -636,7 +639,7 @@ public final class MainActivity extends GateActivity {
         if (UpiPaydayWidget.OPEN.equals(intent.getAction())) {
             page = "Activity";
             expandedSpendingDay = LocalDate.now(zone);
-            month = YearMonth.from(expandedSpendingDay);
+            activityMonth = YearMonth.from(expandedSpendingDay);
             dailySearch = "";
             dailyMethod = "UPI";
             oldestFirst = false;
@@ -650,7 +653,7 @@ public final class MainActivity extends GateActivity {
         if (DailySpendingWidget.OPEN.equals(intent.getAction())) {
             page = "Activity";
             expandedSpendingDay = LocalDate.now(zone);
-            month = YearMonth.from(expandedSpendingDay);
+            activityMonth = YearMonth.from(expandedSpendingDay);
             dailySearch = "";
             dailyMethod = "All methods";
             oldestFirst = false;
@@ -762,7 +765,8 @@ public final class MainActivity extends GateActivity {
             buildShell();
         }
         String destination = page + ":" + (messagePage() ? Objects.toString(threadSender, "")
-            : ("Spending".equals(page) || "Insights".equals(page) || "Daily".equals(page) || "Activity".equals(page)) ? month.toString() : "");
+            : ("Daily".equals(page) || "Activity".equals(page)) ? activityMonth.toString()
+            : ("Spending".equals(page) || "Insights".equals(page)) ? month.toString() : "");
         if (root != null && "Today".equals(page) && destination.equals(renderedDestination) && content != null && currentScroll != null) {
             int previousY = currentScroll.getScrollY();
             content.removeAllViews();
@@ -1545,7 +1549,7 @@ public final class MainActivity extends GateActivity {
         dropStaleDateOrZoneEntries(today, zone);
         long revision = WorkbenchStore.revision();
         boolean full = archiveReady || demo;
-        YearMonth targetMonth = month;
+        YearMonth targetMonth = activityMonth;
         YearMonth cacheMonth = full ? null : targetMonth;
         long scope = scopeEpoch(CACHE_ACTIVITY, cacheMonth);
         if (preparingActivity || (!archiveReady && !summaryReady && !demo) || now - activityPrepareFailedAt < 10_000) return;
@@ -2460,7 +2464,7 @@ public final class MainActivity extends GateActivity {
 
     private void activityScreen() {
         prepareActivityInBackground();
-        var activityPrepared = cachedActivityPrepared(month);
+        var activityPrepared = cachedActivityPrepared(activityMonth);
         boolean readyActivity = activityPrepared != null;
         var rules = store != null && !demo ? store.payeeRulesForUi(daily) : PayeeRule.fromDaily(daily);
         ActivityScreenBinder.Prepared prepared;
@@ -2478,13 +2482,13 @@ public final class MainActivity extends GateActivity {
         renderedShowingPlaceholder = (prepared == null);
         renderedContentSignature = signatureOf(prepared);
         View view = ActivityScreenBinder.inflateAndBind(
-            this, content, theme, month, zone, effectiveArchiveReady, messages, daily, adjustments, rules,
+            this, content, theme, activityMonth, zone, effectiveArchiveReady, messages, daily, adjustments, rules,
             dailySearch, dailyMethod, dailyFlowFilter, oldestFirst, dailySelecting, dailySelected, prepared,
-            activityDate != null && YearMonth.from(activityDate).equals(month) ? activityDate : null, dailyRows,
+            activityDate != null && YearMonth.from(activityDate).equals(activityMonth) ? activityDate : null, dailyRows,
             new ActivityScreenBinder.Callbacks() {
                 @Override public void onMonthSelected(YearMonth selected) {
                     activityDate = null;
-                    month = selected;
+                    activityMonth = selected;
                     dailyRows = 25;
                     renderedDestination = null;
                     showPage(page);
@@ -2492,7 +2496,7 @@ public final class MainActivity extends GateActivity {
                 @Override public void onDateSelected(LocalDate selected) {
                     activityDate = selected;
                     dailyRows = 25;
-                    if (selected != null) month = YearMonth.from(selected);
+                    if (selected != null) activityMonth = YearMonth.from(selected);
                     renderedDestination = null;
                     showPage(page);
                 }
@@ -3840,6 +3844,7 @@ public final class MainActivity extends GateActivity {
         state.putString("screen", page);
         state.putBoolean("showBalance", showBalance);
         state.putString("month", month.toString());
+        state.putString("activityMonth", activityMonth.toString());
         super.onSaveInstanceState(state);
     }
 
@@ -4050,6 +4055,14 @@ public final class MainActivity extends GateActivity {
 
     @Override protected void onStart() {
         super.onStart();
+        YearMonth nowMonth = YearMonth.now(zone);
+        if (!nowMonth.equals(currentCalendarMonth)) {
+            currentCalendarMonth = nowMonth;
+            month = nowMonth;
+            activityMonth = nowMonth;
+            preparedCache.clear();
+            renderedDestination = null;
+        }
         SmartAlerts.refreshIfDue(this);
         if (reloadAfterTrips && !busy && !demo) {
             reloadAfterTrips = false;
@@ -4151,13 +4164,14 @@ public final class MainActivity extends GateActivity {
         dropStaleDateOrZoneEntries(today, zone);
         long revision = WorkbenchStore.revision();
         YearMonth targetMonth = month;
+        YearMonth activityTargetMonth = activityMonth;
         boolean full = archiveReady;
         boolean preview = demo;
         ZoneId z = zone;
         long insightsScope = scopeEpoch(CACHE_INSIGHTS, targetMonth);
         long accountsScope = scopeEpoch(CACHE_ACCOUNTS, null);
         long balanceHistoryScope = scopeEpoch(CACHE_BALANCE_HISTORY, targetMonth);
-        YearMonth activityCacheMonth = full ? null : targetMonth;
+        YearMonth activityCacheMonth = full ? null : activityTargetMonth;
         long activityScope = scopeEpoch(CACHE_ACTIVITY, activityCacheMonth);
 
         var insHit = cachedEntry(CACHE_INSIGHTS, targetMonth, InsightsScreenBinder.Prepared.class);
@@ -4194,6 +4208,7 @@ public final class MainActivity extends GateActivity {
         var knownMonths = new HashSet<YearMonth>(spendingByMonth.keySet());
         knownMonths.addAll(analytics.keySet());
         knownMonths.add(targetMonth);
+        knownMonths.add(activityTargetMonth);
         var activeStore = store;
 
         warmWorker.execute(() -> {
@@ -4253,7 +4268,7 @@ public final class MainActivity extends GateActivity {
                 if (needActivity && !isDestroyed() && !preparingActivity) {
                     try {
                         var actOut = computeActivityPrepared(
-                            targetMonth, knownMonths, rows, journal, adjusted, cachedLedger, activeStore, full, preview, z);
+                            activityTargetMonth, knownMonths, rows, journal, adjusted, cachedLedger, activeStore, full, preview, z);
                         if (actOut != null) {
                             runOnUiThread(() -> {
                                 if (!isDestroyed()) commitPreparedResult(
@@ -4878,6 +4893,7 @@ public final class MainActivity extends GateActivity {
         query = "";
         page = "Inbox";
         month = YearMonth.now(zone);
+        activityMonth = month;
         render();
     }
 

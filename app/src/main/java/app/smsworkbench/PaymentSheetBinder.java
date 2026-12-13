@@ -126,7 +126,7 @@ final class PaymentSheetBinder {
         heroAmount.setTextColor(heroAmtColor);
 
         String acct = BankBalances.accountLabel(message, daily);
-        String whenStr = WHEN.format(Trip.time(message, zone).instant().atZone(zone));
+        String whenStr = WHEN.format(Trip.effectiveInstant(message, zone).atZone(zone));
         String meta = activity.paymentMethod(message) + " · " + whenStr + (acct.isEmpty() ? "" : " · " + acct);
         heroMeta.setText(meta);
 

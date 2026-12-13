@@ -84,6 +84,9 @@ public final class CardProgrammeCheck {
             var model=CardWidgetPresentation.from(newWidget);
             assert model.leftToday().equals(oldWidget.left())&&model.bill().equals(legacy.remaining());
         }
+        assert CardWidgetPresentation.from(new CardWidgetSummary(BigDecimal.ZERO,BigDecimal.ZERO,null,null,null,0,0,0,false,false,null),today)==null;
+        var partialSummary=new CardWidgetSummary(new BigDecimal("1200"),BigDecimal.ZERO,new BigDecimal("5000"),null,today.plusDays(5),2,1,1,false,false,new BigDecimal("6200"));
+        assert CardWidgetPresentation.from(partialSummary,today).configured() : "Partial card configuration with spend/bill data must stay active";
     }
     private static void reminderPrivacyAndBackup(ZoneId zone,LocalDate today) {
         var journal=CardJournalData.reminders(DailyLedger.EMPTY,"card1","HDFC",today.plusDays(13),new BigDecimal("42380"),Set.of(0,1,3,7));

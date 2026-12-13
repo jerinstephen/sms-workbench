@@ -43,17 +43,20 @@ final class SpendingLedger {
     private final List<ResolvedRow> allRows;
     private final Map<String, ResolvedRow> byFingerprint;
     private final Map<String, TransferDetector.Suggestion> suggestions;
+    private final ZoneId zone;
     private final long nowMs;
 
     private SpendingLedger(
             List<ResolvedRow> allRows,
             Map<String, ResolvedRow> byFingerprint,
             Map<String, TransferDetector.Suggestion> suggestions,
+            ZoneId zone,
             long nowMs
     ) {
         this.allRows = Collections.unmodifiableList(allRows);
         this.byFingerprint = Collections.unmodifiableMap(byFingerprint);
         this.suggestions = Collections.unmodifiableMap(suggestions);
+        this.zone = zone == null ? ZoneId.systemDefault() : zone;
         this.nowMs = nowMs;
     }
 
@@ -79,7 +82,7 @@ final class SpendingLedger {
         var byFp = new HashMap<String, ResolvedRow>();
 
         if (messages == null) {
-            return new SpendingLedger(rows, byFp, detectedSuggestions, nowMs);
+            return new SpendingLedger(rows, byFp, detectedSuggestions, zone, nowMs);
         }
 
         var creditCards = new HashSet<CardAccounts.Id>();
@@ -95,7 +98,7 @@ final class SpendingLedger {
             byFp.put(resolved.message().fingerprint(), resolved);
         }
 
-        return new SpendingLedger(rows, byFp, detectedSuggestions, nowMs);
+        return new SpendingLedger(rows, byFp, detectedSuggestions, zone, nowMs);
     }
 
     static Map<String, String> buildPairedCreditToDebit(
@@ -322,7 +325,7 @@ final class SpendingLedger {
                 nextRows.add(existing);
             }
         }
-        return new SpendingLedger(nextRows, nextByFp, suggestions, updatedNowMs);
+        return new SpendingLedger(nextRows, nextByFp, suggestions, zone, updatedNowMs);
     }
 
     List<TransferDetector.Suggestion> activeSuggestions() {
@@ -339,7 +342,7 @@ final class SpendingLedger {
     long spendBetween(long startMs, long endMs) {
         long sum = 0L;
         for (var r : allRows) {
-            long ts = r.message().date;
+            long ts = Trip.effectiveMs(r.message(), zone);
             if (ts >= startMs && ts < endMs && r.countsAsSpend(nowMs)) {
                 sum += r.effectiveSpendPaise();
             }
@@ -362,7 +365,7 @@ final class SpendingLedger {
     Map<String, BigDecimal> categoryTotalsBetween(long startMs, long endMs) {
         var totals = new TreeMap<String, BigDecimal>();
         for (var r : allRows) {
-            long ts = r.message().date;
+            long ts = Trip.effectiveMs(r.message(), zone);
             if (ts < startMs || ts >= endMs || !r.countsAsSpend(nowMs)) continue;
             r.categoryPaise().forEach((cat, paise) -> totals.merge(cat, CategorySplit.rupees(paise), BigDecimal::add));
         }
@@ -373,7 +376,7 @@ final class SpendingLedger {
         var days = new HashSet<LocalDate>();
         for (var r : allRows) {
             if (r.countsAsSpend(nowMs)) {
-                days.add(Instant.ofEpochMilli(r.message().date).atZone(zone).toLocalDate());
+                days.add(Trip.effectiveInstant(r.message(), zone).atZone(zone).toLocalDate());
             }
         }
         return days;

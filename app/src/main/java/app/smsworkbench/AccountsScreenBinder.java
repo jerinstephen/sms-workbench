@@ -383,8 +383,20 @@ final class AccountsScreenBinder {
         cardSpendView.setFontFeatureSettings("tnum");
         balanceUpdaters.add(show -> cardSpendView.setText(show ? item.detectedSpendText() : "₹ ••••••"));
         if (item.hasAllowance()) {
-            var allowance = activity.financeRow(account, "Daily Cycle Allowance",
-                item.allowanceValueText(), item.allowanceDetailText());
+            var allowance = new LinearLayout(activity);
+            allowance.setOrientation(LinearLayout.VERTICAL);
+            allowance.setPadding(activity.dp(8), activity.dp(8), activity.dp(8), activity.dp(8));
+            allowance.setBackground(activity.touchShape(surfaceColor, 10));
+            account.addView(allowance);
+            var topRow = new LinearLayout(activity);
+            topRow.setGravity(Gravity.CENTER_VERTICAL);
+            allowance.addView(topRow);
+            var labelView = activity.text(topRow, "Daily Cycle Allowance", 15, inkColor, true);
+            labelView.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+            var valView = activity.text(topRow, item.allowanceValueText(), 15, inkColor, true);
+            valView.setPadding(activity.dp(8), 0, 0, 0);
+            var detailView = activity.text(allowance, item.allowanceDetailText(), 12, mutedColor, false);
+            detailView.setPadding(0, activity.dp(3), 0, 0);
             allowance.setVisibility(showState[0] ? View.VISIBLE : View.GONE);
             balanceUpdaters.add(show -> allowance.setVisibility(show ? View.VISIBLE : View.GONE));
         }

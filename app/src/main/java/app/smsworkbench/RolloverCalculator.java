@@ -222,11 +222,11 @@ final class RolloverCalculator {
         for (var entry : byMerchant.entrySet()) {
             var list = entry.getValue();
             if (list.size() < 2) continue;
-            list.sort(Comparator.comparingLong(r -> r.message().date));
+            list.sort(Comparator.comparingLong(r -> Trip.effectiveMs(r.message(), zone)));
 
             var byMonth = new TreeMap<YearMonth, List<SpendingLedger.ResolvedRow>>();
             for (var r : list) {
-                YearMonth ym = YearMonth.from(Instant.ofEpochMilli(r.message().date).atZone(zone));
+                YearMonth ym = YearMonth.from(Trip.effectiveInstant(r.message(), zone).atZone(zone));
                 byMonth.computeIfAbsent(ym, k -> new ArrayList<>()).add(r);
             }
             if (byMonth.size() < 2) continue;
@@ -250,7 +250,7 @@ final class RolloverCalculator {
                 long paise = CategorySplit.paise(row.message().transaction().amount);
                 if (paise <= 0L) continue;
                 amounts.add(paise);
-                days.add(Instant.ofEpochMilli(row.message().date).atZone(zone).getDayOfMonth());
+                days.add(Trip.effectiveInstant(row.message(), zone).atZone(zone).getDayOfMonth());
                 sampleDisplay = !row.merchantDisplay().isEmpty() ? row.merchantDisplay() : DailyLedger.vendor(row.message());
                 if (sampleHint.isEmpty()) sampleHint = BankBalances.accountLabel(row.message(), daily);
                 if (cat == null) cat = classifyTransactionCategory(row);
