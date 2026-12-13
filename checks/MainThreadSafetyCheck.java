@@ -314,6 +314,23 @@ public final class MainThreadSafetyCheck {
         );
         assert sliced.contentSignature() == a1.contentSignature() : "Slice rebuild with empty dirty sets must preserve signature and values";
 
+        long t3 = dec.atDay(12).atTime(12, 0).atZone(ist).toInstant().toEpochMilli();
+        var ccActivityMsgs = List.of(
+            new Ledger.Message("HDFCBK", "Your HDFC Credit Card XX9876 statement has been generated. Total Amount Due INR 12,400.00 Avl Limit INR 87,600.00", t0 + 3_600_000L, 1, false),
+            new Ledger.Message("HDFCBK", "INR 1,250.00 spent on HDFC Credit Card XX9876 at AMAZON on 05-Dec-26. Avl Limit INR 86,350.00", t1, 1, false),
+            new Ledger.Message("HDFCBK", "Payment of INR 4,000.00 received towards HDFC Credit Card XX9876 on 10-Dec-26", t2, 1, false),
+            new Ledger.Message("HDFCBK", "Refund of INR 250.00 credited to HDFC Credit Card XX9876 on 12-Dec-26", t3, 1, false)
+        );
+        var ccOnlyCards = CardAccounts.index(ccActivityMsgs, ist, FinanceAdjustments.EMPTY);
+        var ccOnlyPrepared = AccountsModel.prepareAccounts(java.util.Collections.emptyList(), ccOnlyCards, ccActivityMsgs, daily, FinanceAdjustments.EMPTY, prefs, a -> null, true, ist, today, now1);
+        var ccItem = ccOnlyPrepared.visibleCards().get(0);
+        assert ccItem.repaymentsPreview().size() == 1 && ccItem.repaymentsPreview().get(0).title().equals("Payment Received")
+            : "Repayment history must contain only card repayments";
+        assert ccItem.cardActivity().size() == 2
+            : "Card activity must contain only purchases and refunds without duplicating repayments";
+        assert ccItem.cardActivity().stream().noneMatch(e -> "Payment Received".equals(e.title()))
+            : "Card activity must never include card repayments";
+
         var parsedByLabel = new java.util.HashMap<String, List<Ledger.Message>>();
         for (var m : java.util.List.copyOf(msgs).stream()
                 .sorted(java.util.Comparator.comparingLong((Ledger.Message m) -> m.date).reversed())

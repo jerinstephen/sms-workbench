@@ -481,7 +481,13 @@ final class AccountsScreenBinder {
                 if (open && repayBox.getChildCount() == 0) {
                     for (var payment : item.repaymentsPreview()) {
                         var row = activity.financeRow(repayBox, payment.title(), payment.whenText(), payment.amountText());
-                        row.setOnClickListener(v -> cb.onOpenMessage(payment.message()));
+                        ((TextView) row.getChildAt(1)).setTextColor(theme.income());
+                        var msg = payment.message();
+                        var tx = msg.transaction();
+                        row.setOnClickListener(v -> {
+                            if (tx != null) cb.onOpenMessageWithAmount(msg, tx.amount);
+                            else cb.onOpenMessage(msg);
+                        });
                     }
                 }
                 repayBox.setVisibility(open ? View.VISIBLE : View.GONE);
@@ -493,7 +499,7 @@ final class AccountsScreenBinder {
             syncRepay.run();
         }
         if (item.cardActivity().isEmpty() && item.statement() == null) return;
-        String key = "card:" + item.title();
+        String key = "card:" + id;
         var actBtn = activity.button(detailsBox,
             expandedAccounts.contains(key) ? "Hide Card Activity" : "Card Activity", () -> {});
         var actBox = new LinearLayout(activity);
@@ -510,7 +516,12 @@ final class AccountsScreenBinder {
                     var row = activity.financeRow(actBox, entry.title(), entry.whenText(), entry.amountText());
                     boolean isIncome = entry.amountText().startsWith("+");
                     ((TextView) row.getChildAt(1)).setTextColor(isIncome ? theme.income() : theme.expense());
-                    row.setOnClickListener(view -> cb.onOpenMessageWithAmount(entry.message(), entry.message().transaction().amount));
+                    var msg = entry.message();
+                    var tx = msg.transaction();
+                    row.setOnClickListener(view -> {
+                        if (tx != null) cb.onOpenMessageWithAmount(msg, tx.amount);
+                        else cb.onOpenMessage(msg);
+                    });
                 }
                 var closingRow = activity.financeRow(actBox, "Closing Balance", "Opening − Repayments + New Spending", item.closingText());
                 ((TextView) closingRow.getChildAt(1)).setTextColor(item.closingPositive() ? theme.expense() : theme.income());

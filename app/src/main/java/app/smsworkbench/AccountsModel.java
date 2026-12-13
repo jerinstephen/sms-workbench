@@ -499,12 +499,15 @@ final class AccountsModel {
         int activityCount = 0;
         for (var ev : cardAccount.events()) {
             if (activityCount >= 15) break;
+            var tx = ev.message().transaction();
+            if (tx != null && tx.kind == FinanceSms.Kind.TRANSFER && FinanceSms.cardPayment(ev.message().body)) {
+                continue;
+            }
             boolean isPositive = ev.amount().signum() > 0;
             String prefix = isPositive ? "+" : "−";
             String txTitle = DailyLedger.vendor(ev.message());
             if (isPositive) {
-                var kind = ev.message().transaction().kind;
-                txTitle = kind == FinanceSms.Kind.REFUND ? "Refund Received" : "Payment Received";
+                txTitle = (tx != null && tx.kind == FinanceSms.Kind.REFUND) ? "Refund Received" : DailyLedger.vendor(ev.message());
             }
             activityList.add(new CardEntry(ev.message(), txTitle, transactionWhen(ev.message(), zone), prefix + MoneyFormat.compact(ev.amount().abs())));
             activityCount++;
