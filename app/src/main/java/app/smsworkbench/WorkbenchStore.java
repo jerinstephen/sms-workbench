@@ -825,6 +825,27 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         return map;
     }
 
+    record CategoryExpense(Ledger.Message message, long paise) {}
+
+    List<CategoryExpense> categoryExpenses(String category, long start, long end, long now, java.time.ZoneId zone)
+            throws Exception {
+        // Trip accepts a payment time up to a day ahead of receipt. Delayed alerts
+        // can arrive arbitrarily late, so apply the upper bound after decoding.
+        var candidates = db.spending().categoryCandidates(category, start - 86_400_000L, now);
+        var amounts = new java.util.LinkedHashMap<String, Long>();
+        for (var row : candidates) amounts.put(row.fingerprint, row.amountPaise);
+        var decoded = decodeMessagesForFingerprints(new ArrayList<>(amounts.keySet()));
+        if (decoded.size() != amounts.size()) return null;
+        var result = new ArrayList<CategoryExpense>();
+        for (var message : decoded) {
+            long time = Trip.effectiveMs(message, zone);
+            Long paise = amounts.get(message.fingerprint());
+            if (paise == null) return null;
+            if (time >= start && time < end) result.add(new CategoryExpense(message, paise));
+        }
+        return result;
+    }
+
     void warmMonthMerchants(List<Ledger.Message> messages, long startMs, long endMs) {
         var map = monthMerchantDisplayMap(startMs, endMs);
         if (map.isEmpty()) return;

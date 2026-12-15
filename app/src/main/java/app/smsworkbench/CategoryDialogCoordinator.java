@@ -130,9 +130,10 @@ final class CategoryDialogCoordinator {
                     return;
                 }
                 String category = options.get(position), vendor = DailyLedger.key(hint);
-                var snapshotMessages = host.messages;
+
                 var snapshotDaily = host.daily;
                 host.run("Finding Similar Transactions...", () -> {
+                    var snapshotMessages = host.ensureMessagesLoadedForPanel();
                     if (host.store != null && !host.demo) host.store.warmAllMerchants(snapshotMessages);
                     var matches = new ArrayList<Ledger.Message>();
                     for (var m : snapshotMessages) {
@@ -224,6 +225,14 @@ final class CategoryDialogCoordinator {
     }
 
     static void editCategorySplit(MainActivity host, Ledger.Message message, Runnable returnToList) {
+        if (host.demo) {
+            editCategorySplitLoaded(host, message, returnToList);
+            return;
+        }
+        host.resolvePanelMessage(message, resolved -> editCategorySplitLoaded(host, resolved, returnToList));
+    }
+
+    private static void editCategorySplitLoaded(MainActivity host, Ledger.Message message, Runnable returnToList) {
         long total;
         try {
             total = CategorySplit.paise(Ledger.expense(message));
@@ -428,6 +437,14 @@ final class CategoryDialogCoordinator {
     }
 
     static void openPeopleExpense(MainActivity host, Ledger.Message item, Runnable back) {
+        if (host.demo) {
+            openPeopleExpenseLoaded(host, item, back);
+            return;
+        }
+        host.resolvePanelMessage(item, resolved -> openPeopleExpenseLoaded(host, resolved, back));
+    }
+
+    private static void openPeopleExpenseLoaded(MainActivity host, Ledger.Message item, Runnable back) {
         if (!item.hasPeople()) {
             editPeople(host, item, back);
             return;

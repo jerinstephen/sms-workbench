@@ -250,6 +250,11 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
         @Query("SELECT category, SUM(amount_paise) AS totalPaise, COUNT(DISTINCT fingerprint) AS txCount FROM transaction_allocations WHERE flow_type = 'SPEND' AND timestamp >= :startMs AND timestamp < :endMs AND (held_until IS NULL OR held_until <= :nowMs) GROUP BY category ORDER BY totalPaise DESC")
         List<CategorySum> categorySumsBetween(long startMs, long endMs, long nowMs);
 
+        @Query("SELECT * FROM transaction_allocations WHERE flow_type = 'SPEND' AND category = :category "
+            + "AND timestamp >= :since AND amount_paise > 0 AND (held_until IS NULL OR held_until <= :nowMs) "
+            + "ORDER BY timestamp DESC")
+        List<TransactionAllocationRow> categoryCandidates(String category, long since, long nowMs);
+
         @Query("SELECT merchant, COUNT(*) AS txCount, SUM(effective_spend_paise) AS totalPaise FROM spend_transactions WHERE timestamp >= :startMs AND timestamp < :endMs AND (held_until IS NULL OR held_until <= :nowMs) AND merchant IS NOT NULL AND merchant != '' GROUP BY merchant ORDER BY totalPaise DESC LIMIT :limit")
         List<MerchantSum> topMerchantsBetween(long startMs, long endMs, long nowMs, int limit);
 

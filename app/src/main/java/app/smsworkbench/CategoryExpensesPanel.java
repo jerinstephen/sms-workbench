@@ -244,26 +244,21 @@ final class CategoryExpensesPanel {
 
     private void reloadAndDrawAsync() {
         final int seq = ++loadSeq;
-        final DailyLedger data = host.daily;
-        final FinanceAdjustments adj = host.adjustments;
         final long startMs = month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
         final long endMs = month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
         host.runOffMain(() -> {
             long t0 = System.nanoTime();
-            List<Ledger.Message> msgs = host.ensureMessagesLoadedForPanel();
-            host.warmMonthMerchantsOffMain(msgs, startMs, endMs);
-            long nowMs = System.currentTimeMillis();
-            var spending = SpendingLedger.build(msgs, data, adj, null, null, null, true, zone, nowMs);
+            var expenses = host.categoryExpenses(category, startMs, endMs, System.currentTimeMillis());
+            var messages = new ArrayList<Ledger.Message>(expenses.size());
+            for (var expense : expenses) messages.add(expense.message());
+            host.warmMonthMerchantsOffMain(messages, startMs, endMs);
             var entries = new ArrayList<Entry>();
             var validSet = Collections.newSetFromMap(new IdentityHashMap<Ledger.Message, Boolean>());
             BigDecimal sum = BigDecimal.ZERO;
-            for (var r : spending.allRows()) {
-                var m = r.message();
+            for (var expense : expenses) {
+                var m = expense.message();
                 long effectiveMs = Trip.effectiveMs(m, zone);
-                if (effectiveMs < startMs || effectiveMs >= endMs || !r.countsAsSpend(nowMs)) continue;
-                Long paise = r.categoryPaise().get(category);
-                if (paise == null || paise <= 0L) continue;
-                BigDecimal amt = CategorySplit.rupees(paise);
+                BigDecimal amt = CategorySplit.rupees(expense.paise());
                 String merchant = CategoryReview.merchant(m);
                 String payee = !merchant.isEmpty() ? merchant : SenderHeader.bankLabel(m.sender);
                 String dateStr = SHORT_DATE.format(Instant.ofEpochMilli(effectiveMs).atZone(zone));

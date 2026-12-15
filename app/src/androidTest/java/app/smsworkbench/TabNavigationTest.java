@@ -430,8 +430,19 @@ public final class TabNavigationTest {
             assertEquals(fullLedger.categoryTotals(dec, zone), decSummary.totals());
             assertEquals(fullLedger.categoryTotals(nov, zone), novSummary.totals());
 
+            long start = dec.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
+            long end = dec.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
+            for (var category : decSummary.totals().entrySet()) {
+                var expenses = store.categoryExpenses(category.getKey(), start, end, nowMs, zone);
+                assertEquals(category.getValue(), CategorySplit.rupees(
+                    expenses.stream().mapToLong(WorkbenchStore.CategoryExpense::paise).sum()));
+            }
             long revBefore = WorkbenchStore.revision();
             store.putDailyOnly(d -> d.with("category:" + mDec.fingerprint(), "Shopping"));
+            var moved = store.categoryExpenses("Shopping", start, end, nowMs, zone);
+            assertEquals(1, moved.size());
+            assertEquals(mDec.fingerprint(), moved.get(0).message().fingerprint());
+            assertEquals(92500L, moved.get(0).paise());
             var delta = WorkbenchStore.dirtyDeltaSince(revBefore);
             assertFalse("Single-month category edit should not force globalReset", delta.globalReset());
             assertTrue("Delta should mark Dec dirty", delta.months().contains(dec));

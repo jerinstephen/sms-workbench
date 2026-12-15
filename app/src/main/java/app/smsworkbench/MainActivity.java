@@ -4623,10 +4623,11 @@ public final class MainActivity extends GateActivity {
             try {
                 if (demo) return null;
                 if (message.categoryOverride != null || Ledger.EXCLUDED.equals(chosen)) {
-                    var changed = new ArrayList<>(messages);
-                    int index = changed.indexOf(message);
-                    if (index < 0) return null;
-                    changed.set(index, message.withCategory(chosen.isEmpty() ? null : chosen));
+                    var changed = new ArrayList<>(ensureMessagesLoadedForPanel());
+                    int index = 0;
+                    while (index < changed.size() && !changed.get(index).fingerprint().equals(key)) index++;
+                    if (index == changed.size()) return null;
+                    changed.set(index, changed.get(index).withCategory(chosen.isEmpty() ? null : chosen));
                     var data = new InboxData(changed);
                     save(changed);
                     return new DailySaveResult(data, null, data.finance, null);
@@ -4764,6 +4765,39 @@ public final class MainActivity extends GateActivity {
             }
         });
         return inboxData.items;
+    }
+
+    // Indexed panel rows are decoded copies. Archive edits need the original object.
+    void resolvePanelMessage(Ledger.Message item, java.util.function.Consumer<Ledger.Message> done) {
+        runOffMain(() -> ensureMessagesLoadedForPanel().stream()
+            .filter(m -> m.fingerprint().equals(item.fingerprint())).findFirst().orElse(null), resolved -> {
+                if (resolved == null) toast("This message changed. Reopen it to edit.");
+                else done.accept(resolved);
+            });
+    }
+
+    List<WorkbenchStore.CategoryExpense> categoryExpenses(String category, long start, long end, long now)
+            throws Exception {
+        var ledger = cachedSpendingLedger;
+        if (!archiveReady && !demo && store != null && store.hasFreshTransactionIndex(daily, adjustments)) {
+            var indexed = store.categoryExpenses(category, start, end, now, zone);
+            if (indexed != null) return indexed;
+        }
+        if (!archiveReady && !demo || ledger == null || ledger.allRows().isEmpty()) {
+            var rows = ensureMessagesLoadedForPanel();
+            ledger = cachedSpendingLedger;
+            if (ledger == null || ledger.allRows().isEmpty()) {
+                ledger = SpendingLedger.build(rows, daily, adjustments, null, null, null, true, zone, now);
+            }
+        }
+        var result = new ArrayList<WorkbenchStore.CategoryExpense>();
+        for (var row : ledger.allRows()) {
+            Long amount = row.categoryPaise().get(category);
+            if (amount == null || amount <= 0 || !row.countsAsSpend(now)) continue;
+            long time = Trip.effectiveMs(row.message(), zone);
+            if (time >= start && time < end) result.add(new WorkbenchStore.CategoryExpense(row.message(), amount));
+        }
+        return result;
     }
 
     void warmMonthMerchantsOffMain(List<Ledger.Message> msgs, long startMs, long endMs) {
