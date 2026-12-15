@@ -190,7 +190,7 @@ final class ActivityScreenBinder {
     ) {
         var financial = ParsedSmsIndex.filterFinancial(messages);
         var effectiveRules = rules != null ? rules : PayeeRule.fromDaily(daily);
-        var spending = prebuiltSpending != null
+        var spending = prebuiltSpending != null && (!prebuiltSpending.allRows().isEmpty() || financial.isEmpty())
             ? prebuiltSpending
             : SpendingLedger.build(financial, daily, adjustments, effectiveRules, null, null, true, zone, nowMs);
         var reviewRows = targetMonth == null ? financial : new ArrayList<Ledger.Message>();
@@ -436,7 +436,7 @@ final class ActivityScreenBinder {
 
             boolean hasContent = !daySpends.isEmpty() || !dayOthers.isEmpty() || !dayHolds.isEmpty();
             boolean showQuietDay = !hasContent && dailySearch.isEmpty() && "All methods".equals(dailyMethod)
-                && "All".equals(dailyFlowFilter) && (monthRows.paymentCount() > 0 || day.equals(today));
+                && "All".equals(dailyFlowFilter) && monthRows.paymentCount() > 0;
             if (!hasContent && !showQuietDay) continue;
             if (hasContent && rowsShown == rowLimit) {
                 hasMore = true;
@@ -499,16 +499,17 @@ final class ActivityScreenBinder {
         }
 
         if (!anyShown) {
+            boolean connected = activity.hasActivityInbox() || !active.months().isEmpty();
             var empty = new WorkbenchCardView(activity);
             empty.setVariant(WorkbenchCardView.VARIANT_SURFACE, theme);
             var t = new TextView(activity);
-            if (selectedDay != null && !messages.isEmpty()) t.setText(R.string.activity_no_payments_on_date);
-            else t.setText(messages.isEmpty() ? "No Bank SMS Connected Yet" : "No Matching Payments This Month");
+            if (selectedDay != null && connected) t.setText(R.string.activity_no_payments_on_date);
+            else t.setText(!connected ? "No Bank SMS Connected Yet" : "No Matching Payments This Month");
             t.setTextSize(16);
             t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
             t.setTextColor(theme.ink());
             empty.addView(t);
-            if (messages.isEmpty()) {
+            if (!connected) {
                 var btn = new WorkbenchPrimaryButton(activity);
                 btn.setText("Connect SMS");
                 btn.setOnClickListener(v -> cb.openConnectSms());

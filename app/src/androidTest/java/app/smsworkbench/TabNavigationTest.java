@@ -442,6 +442,12 @@ public final class TabNavigationTest {
             var rangeMsgs = store.readFinancialMessagesInRange(padStart, padEnd);
             var fullActivity = ActivityScreenBinder.prepare(
                 data.inbox().messages(), data.daily(), data.adjustments(), store.allPayeeRules(), zone, nowMs);
+            var emptyLedger = SpendingLedger.build(java.util.Collections.emptyList(), data.daily(),
+                data.adjustments(), store.allPayeeRules(), null, null, true, zone, nowMs);
+            var recovered = ActivityScreenBinder.prepare(data.inbox().messages(), data.daily(),
+                data.adjustments(), store.allPayeeRules(), emptyLedger, zone, nowMs);
+            assertTrue("December fixture must actually show payments", fullActivity.monthPaymentCount(dec) > 0);
+            assertEquals(fullActivity.monthSignature(dec), recovered.monthSignature(dec));
             var monthActivity = ActivityScreenBinder.prepareForMonth(
                 rangeMsgs, dec, Set.of(nov, dec), data.daily(), data.adjustments(), store.allPayeeRules(), zone, nowMs);
             assertEquals(fullActivity.monthSpent(dec), monthActivity.monthSpent(dec));

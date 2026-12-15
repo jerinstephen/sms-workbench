@@ -1543,7 +1543,22 @@ public final class MainActivity extends GateActivity {
         } else if (activeStore != null) {
             long padStart = targetMonth.atDay(1).minusDays(4).atStartOfDay(z).toInstant().toEpochMilli();
             long padEnd = targetMonth.plusMonths(1).atDay(1).plusDays(4).atStartOfDay(z).toInstant().toEpochMilli();
+            // A saved Home summary can become available before the transaction index.
+            // Validate it on the worker before caching the month's result, including warmups.
+            if (!activeStore.hasFreshTransactionIndex(journal, adjusted)) {
+                activeStore.readFinanceState();
+            }
             var rangeMsgs = activeStore.readFinancialMessagesInRange(padStart, padEnd);
+            boolean hasMonthRows = rangeMsgs.stream().anyMatch(m ->
+                YearMonth.from(Trip.effectiveInstant(m, z).atZone(z)).equals(targetMonth));
+            if (!hasMonthRows && knownMonths.contains(targetMonth)) {
+                // An index can have the right row count but missing financial flags or
+                // timestamps outside the padded range. Recover from the saved messages.
+                rangeMsgs = activeStore.read().inbox().messages().stream().filter(m -> {
+                    long time = Trip.effectiveMs(m, z);
+                    return time >= padStart && time < padEnd;
+                }).collect(java.util.stream.Collectors.toList());
+            }
             var rules = activeStore.allPayeeRules();
             return ActivityScreenBinder.prepareForMonth(
                 rangeMsgs, targetMonth, knownMonths, journal, adjusted, rules, z, System.currentTimeMillis());
@@ -1570,7 +1585,6 @@ public final class MainActivity extends GateActivity {
         }
         var knownMonths = new HashSet<YearMonth>(spendingByMonth.keySet());
         knownMonths.addAll(analytics.keySet());
-        knownMonths.add(targetMonth);
         var rows = financialInput(messages);
         var journal = daily;
         var adjusted = adjustments;
@@ -2469,6 +2483,10 @@ public final class MainActivity extends GateActivity {
                 dailyRows = 25;
                 render();
             }).show();
+    }
+
+    boolean hasActivityInbox() {
+        return !messages.isEmpty() || (!demo && summaryReady && summaryMessageCount > 0);
     }
 
     private void activityScreen() {
@@ -4217,8 +4235,6 @@ public final class MainActivity extends GateActivity {
         var contacts = contactNames;
         var knownMonths = new HashSet<YearMonth>(spendingByMonth.keySet());
         knownMonths.addAll(analytics.keySet());
-        knownMonths.add(targetMonth);
-        knownMonths.add(activityTargetMonth);
         var activeStore = store;
 
         warmWorker.execute(() -> {
