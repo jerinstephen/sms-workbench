@@ -8,13 +8,12 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.concurrent.Executors;
 
 public class SpendingWidget extends AppWidgetProvider {
@@ -22,11 +21,8 @@ public class SpendingWidget extends AppWidgetProvider {
     private static final String PREFS = "spending_widget";
     private static final String SHOW_AMOUNTS = "show_amounts";
     private static final String SHOW_CARD_AMOUNTS = "show_card_amounts";
-    private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final java.util.concurrent.Executor WORKER = Executors.newSingleThreadExecutor();
     private static volatile long refreshId;
-    private static Context pendingContext;
-    private static final Runnable COALESCED_REFRESH = () -> refreshOnMain(pendingContext, () -> {});
 
     static boolean showAmounts(Context context, boolean cards) {
         return !WidgetPrivacy.hideAmountsSetting(context);
@@ -60,8 +56,21 @@ public class SpendingWidget extends AppWidgetProvider {
 
     static void refreshLegacyOnMain(Context context) {
         var app = context.getApplicationContext();
-        MAIN.removeCallbacks(COALESCED_REFRESH);
-        refreshOnMain(app, () -> {});
+        long request = ++refreshId;
+        WORKER.execute(() -> {
+            if (request != refreshId) return;
+            refreshLegacyWithRequest(app, request, null, null, null);
+        });
+    }
+
+    static void refreshLegacyBlocking(
+            Context context,
+            WorkbenchStore preloadedStore,
+            WorkbenchData preloadedData,
+            List<BankBalances.History> preloadedHistories
+    ) {
+        long request = ++refreshId;
+        refreshLegacyWithRequest(context.getApplicationContext(), request, preloadedStore, preloadedData, preloadedHistories);
     }
 
     private record Hosts(AppWidgetManager manager, int[] monthly, int[] daily, int[] card, int[] categories,
@@ -91,50 +100,61 @@ public class SpendingWidget extends AppWidgetProvider {
 
     private static void refreshOnMain(Context context, Runnable finished) {
         long request = ++refreshId;
+        WORKER.execute(() -> {
+            try {
+                if (request == refreshId) refreshLegacyWithRequest(context, request, null, null, null);
+            } finally {
+                finished.run();
+            }
+        });
+    }
+
+    private static void refreshLegacyWithRequest(
+            Context context,
+            long request,
+            WorkbenchStore preloadedStore,
+            WorkbenchData preloadedData,
+            List<BankBalances.History> preloadedHistories
+    ) {
         var hosts = Hosts.of(context);
+        if (hosts.daily().length == 0 && hosts.card().length == 0
+                && hosts.upiPayday().length == 0 && hosts.cardPayday().length == 0) {
+            return;
+        }
         int spendingPrivacy = hiddenMessage(context, false);
         int cardPrivacy = hiddenMessage(context, true);
         if (spendingPrivacy != 0 || cardPrivacy != 0) {
-            try {
-                publish(context, hosts, null, spendingPrivacy, cardPrivacy);
-            } catch (RuntimeException error) {
-                finished.run();
-                throw error;
-            }
+            publish(context, hosts, null, spendingPrivacy, cardPrivacy);
         }
         boolean readDaily = spendingPrivacy == 0 && hosts.daily().length > 0;
         boolean readCards = cardPrivacy == 0 && hosts.card().length > 0;
         boolean readOutlook = (spendingPrivacy == 0 && hosts.upiPayday().length > 0)
             || (cardPrivacy == 0 && hosts.cardPayday().length > 0);
         if (hosts.anyPayday()) PaydayMidnightReceiver.scheduleNext(context);
-        if (!readDaily && !readCards && !readOutlook) {
-            finished.run();
-            return;
+        if (!readDaily && !readCards && !readOutlook) return;
+        if (request != refreshId) return;
+        Snapshot result = readSnapshot(context, preloadedStore, preloadedData, preloadedHistories,
+            false, readDaily, readCards, readOutlook);
+        if (request == refreshId) {
+            publish(context, hosts, result, hiddenMessage(context, false), hiddenMessage(context, true));
         }
-        WORKER.execute(() -> {
-            if (request != refreshId) {
-                finished.run();
-                return;
-            }
-            Snapshot result = readSnapshot(context, false, readDaily, readCards, readOutlook);
-            MAIN.post(() -> {
-                try {
-                    if (request == refreshId) {
-                        publish(context, hosts, result, hiddenMessage(context, false), hiddenMessage(context, true));
-                    }
-                } finally {
-                    finished.run();
-                }
-            });
-        });
     }
 
-    private static Snapshot readSnapshot(Context context, boolean monthly, boolean daily, boolean cards, boolean outlook) {
+    private static Snapshot readSnapshot(
+            Context context,
+            WorkbenchStore preloadedStore,
+            WorkbenchData preloadedData,
+            List<BankBalances.History> preloadedHistories,
+            boolean monthly,
+            boolean daily,
+            boolean cards,
+            boolean outlook
+    ) {
         try {
             var zone = ZoneId.systemDefault();
             var day = LocalDate.now(zone);
-            var store = new WorkbenchStore(context);
-            var data = store.readFinanceState().data();
+            var store = preloadedStore != null ? preloadedStore : new WorkbenchStore(context);
+            var data = preloadedData != null ? preloadedData : store.readFinanceState().data();
             var adjustments = data.adjustments();
             var messages = data.inbox().messages();
             var accounts = cards || outlook ? CardAccounts.index(messages, zone, adjustments, data.daily()) : java.util.Collections.<CardAccounts.Account>emptyList();
@@ -203,8 +223,11 @@ public class SpendingWidget extends AppWidgetProvider {
                     }
                     break;
                 }
+                var resolvedHistories = preloadedHistories != null
+                    ? preloadedHistories
+                    : BankBalances.history(messages, zone, data.daily());
                 paydaySplit = PaydayPlan.split(data.daily(), messages, adjustments, day, zone,
-                    BankBalances.history(messages, zone, data.daily()), cardAccounts, primaryCard, primarySummary, userCardBudget);
+                    resolvedHistories, cardAccounts, primaryCard, primarySummary, userCardBudget);
                 if (primaryCard != null && primarySummary != null) paydaySplit = paydaySplit.withCardFigures(
                     CardAccounts.totalOutstanding(primaryCard,primarySummary.limit(),settings.contains("close:"+primaryCard.id())?settings.getInt("close:"+primaryCard.id(),19):0,zone,day),
                     primarySummary.paid(),primaryCard.statement()==null?null:primaryCard.statement().amount(),primarySummary.paymentDue());

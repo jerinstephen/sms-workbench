@@ -377,53 +377,100 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         }
     }
 
+    private record ParsedIndexPayload(
+        DailyLedger daily,
+        int rulesVer,
+        int messageCount,
+        List<WorkbenchDatabase.TransactionRow> entities,
+        List<WorkbenchDatabase.TransactionAllocationRow> allocations
+    ) {}
+
+    private ParsedIndexPayload buildParsedIndexPayload(
+            List<Ledger.Message> messages,
+            DailyLedger daily,
+            FinanceAdjustments adjusted,
+            java.time.ZoneId zone,
+            int rulesVer,
+            Map<String, String> dictionary,
+            boolean autoEnabled,
+            Map<String, WorkbenchDatabase.TransactionRow> userRows,
+            Map<String, SpendingLedger.WorkbenchStoreFlowOverride> userFlows,
+            Map<String, PayeeRule> dbRules
+    ) {
+        long nowMs = System.currentTimeMillis();
+        var ledger = SpendingLedger.build(messages, daily, adjusted, dbRules, userFlows, dictionary, autoEnabled, zone, nowMs);
+        var batch = new ArrayList<WorkbenchDatabase.TransactionRow>(messages.size());
+        var allocBatch = new ArrayList<WorkbenchDatabase.TransactionAllocationRow>(messages.size());
+        for (var m : messages) {
+            var resolved = ledger.rowFor(m.fingerprint());
+            var entity = toEntity(ParsedSmsIndex.parse(m, daily, adjusted, zone,
+                ParsedSmsIndex.PARSER_VERSION, rulesVer, dictionary, autoEnabled, resolved));
+            var preserved = userRows.get(entity.fingerprint);
+            if (preserved != null && preserved.category != null && !preserved.category.isEmpty()
+                    && (daily == null || daily.category(m).isEmpty())) {
+                entity.category = preserved.category;
+                entity.categorySource = AutoCategorizer.SOURCE_USER;
+                entity.confidence = AutoCategorizer.CONF_HIGH;
+            }
+            batch.add(entity);
+            if (resolved != null && resolved.flowType() == FlowType.SPEND && resolved.effectiveSpendPaise() > 0L) {
+                addAllocationRows(allocBatch, resolved);
+            }
+        }
+        return new ParsedIndexPayload(daily, rulesVer, messages.size(), batch, allocBatch);
+    }
+
+    private void commitParsedIndexLocked(ParsedIndexPayload payload, Map<String, PayeeRule> dbRules) {
+        db.runInTransaction(() -> {
+            syncPayeeRulesToRoomLocked(payload.daily(), dbRules);
+            db.parts().clearTransactions();
+            db.spending().clearAllocations();
+            for (int i = 0; i < payload.entities().size(); i += 250) {
+                db.parts().saveTransactions(
+                    payload.entities().subList(i, Math.min(payload.entities().size(), i + 250)));
+            }
+            for (int i = 0; i < payload.allocations().size(); i += 250) {
+                db.spending().saveAllocations(
+                    payload.allocations().subList(i, Math.min(payload.allocations().size(), i + 250)));
+            }
+            DailyJournalRepository.saveIndexMetaLocked(
+                db, ParsedSmsIndex.PARSER_VERSION, payload.rulesVer(), payload.messageCount());
+            return null;
+        });
+    }
+
     int rebuildParsedIndex(List<Ledger.Message> messages, DailyLedger daily, FinanceAdjustments adjusted, java.time.ZoneId zone) {
         boolean autoEnabled = autoCategorizeEnabled();
         int rulesVer = ParsedSmsIndex.rulesVersion(daily, adjusted, autoEnabled);
         var dictionary = dictionary();
-        long nowMs = System.currentTimeMillis();
+        if (Thread.holdsLock(LOCK)) {
+            var userRows = new HashMap<String, WorkbenchDatabase.TransactionRow>();
+            for (var u : db.parts().userCategorizedRows()) userRows.put(u.fingerprint, u);
+            var userFlows = loadPersistedUserFlowsLocked();
+            var dbRules = loadPayeeRulesLocked();
+            var payload = buildParsedIndexPayload(
+                messages, daily, adjusted, zone, rulesVer, dictionary, autoEnabled, userRows, userFlows, dbRules);
+            commitParsedIndexLocked(payload, dbRules);
+            clearPageCache();
+            return messages.size();
+        }
+        Map<String, WorkbenchDatabase.TransactionRow> userRows;
+        Map<String, SpendingLedger.WorkbenchStoreFlowOverride> userFlows;
+        Map<String, PayeeRule> dbRules;
+        long capturedRev;
         synchronized (LOCK) {
-            db.runInTransaction(() -> {
-                var userRows = new HashMap<String, WorkbenchDatabase.TransactionRow>();
-                for (var u : db.parts().userCategorizedRows()) userRows.put(u.fingerprint, u);
-                var userFlows = loadPersistedUserFlowsLocked();
-                var dbRules = loadPayeeRulesLocked();
-                var ledger = SpendingLedger.build(messages, daily, adjusted, dbRules, userFlows, dictionary, autoEnabled, zone, nowMs);
-                syncPayeeRulesToRoomLocked(daily, dbRules);
-
-                db.parts().clearTransactions();
-                db.spending().clearAllocations();
-                var batch = new ArrayList<WorkbenchDatabase.TransactionRow>(250);
-                var allocBatch = new ArrayList<WorkbenchDatabase.TransactionAllocationRow>(250);
-                for (var m : messages) {
-                    var resolved = ledger.rowFor(m.fingerprint());
-                    var entity = toEntity(ParsedSmsIndex.parse(m, daily, adjusted, zone,
-                        ParsedSmsIndex.PARSER_VERSION, rulesVer, dictionary, autoEnabled, resolved));
-                    var preserved = userRows.get(entity.fingerprint);
-                    if (preserved != null && preserved.category != null && !preserved.category.isEmpty()
-                            && (daily == null || daily.category(m).isEmpty())) {
-                        entity.category = preserved.category;
-                        entity.categorySource = AutoCategorizer.SOURCE_USER;
-                        entity.confidence = AutoCategorizer.CONF_HIGH;
-                    }
-                    batch.add(entity);
-                    if (resolved != null && resolved.flowType() == FlowType.SPEND && resolved.effectiveSpendPaise() > 0L) {
-                        addAllocationRows(allocBatch, resolved);
-                    }
-                    if (batch.size() >= 250) {
-                        db.parts().saveTransactions(batch);
-                        batch.clear();
-                    }
-                    if (allocBatch.size() >= 250) {
-                        db.spending().saveAllocations(allocBatch);
-                        allocBatch.clear();
-                    }
-                }
-                if (!batch.isEmpty()) db.parts().saveTransactions(batch);
-                if (!allocBatch.isEmpty()) db.spending().saveAllocations(allocBatch);
-                DailyJournalRepository.saveIndexMetaLocked(db, ParsedSmsIndex.PARSER_VERSION, rulesVer, messages.size());
-                return null;
-            });
+            capturedRev = revision();
+            userRows = new HashMap<>();
+            for (var u : db.parts().userCategorizedRows()) userRows.put(u.fingerprint, u);
+            userFlows = loadPersistedUserFlowsLocked();
+            dbRules = loadPayeeRulesLocked();
+        }
+        // Build index payload off LOCK so UI queries and foreground syncs stay unblocked during 30k CPU parsing.
+        var payload = buildParsedIndexPayload(
+            messages, daily, adjusted, zone, rulesVer, dictionary, autoEnabled, userRows, userFlows, dbRules);
+        synchronized (LOCK) {
+            if (revision() != capturedRev) return 0;
+            commitParsedIndexLocked(payload, dbRules);
             clearPageCache();
         }
         return messages.size();

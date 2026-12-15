@@ -362,13 +362,16 @@ public final class MainActivity extends GateActivity {
             TodayScreenBinder.Prepared todayPrep = ("Today".equals(activePage) || "Home".equals(activePage))
                 ? TodayScreenBinder.prepare(inboxData.financial, inboxData.finance, inboxData.adjusted, rules, inboxData.spending, inboxData.balances, z, now)
                 : null;
-            PlanScreenBinder.Prepared planPrep = PlanScreenBinder.prepare(
-                inboxData.financial, inboxData.finance, inboxData.adjusted, rules, inboxData.balances, inboxData.spending, activeMonth, z, now);
-            ActivityScreenBinder.Prepared actPrep = ActivityScreenBinder.prepare(
-                inboxData.financial, inboxData.finance, inboxData.adjusted, rules, inboxData.spending, z, now);
-            InsightsScreenBinder.Prepared insPrep = InsightsScreenBinder.prepare(
-                activeMonth, inboxData.totals, inboxData.spending, inboxData.financial, inboxData.derived,
-                inboxData.finance, inboxData.adjusted, rules, WaitListStore.skippedTotalPaise(this), z, now);
+            PlanScreenBinder.Prepared planPrep = "Plan".equals(activePage)
+                ? PlanScreenBinder.prepare(inboxData.financial, inboxData.finance, inboxData.adjusted, rules, inboxData.balances, inboxData.spending, activeMonth, z, now)
+                : null;
+            ActivityScreenBinder.Prepared actPrep = ("Activity".equals(activePage) || "Daily".equals(activePage) || "Transactions".equals(activePage))
+                ? ActivityScreenBinder.prepare(inboxData.financial, inboxData.finance, inboxData.adjusted, rules, inboxData.spending, z, now)
+                : null;
+            InsightsScreenBinder.Prepared insPrep = ("Insights".equals(activePage) || "Analytics".equals(activePage) || "Spending".equals(activePage))
+                ? InsightsScreenBinder.prepare(activeMonth, inboxData.totals, inboxData.spending, inboxData.financial, inboxData.derived,
+                    inboxData.finance, inboxData.adjusted, rules, WaitListStore.skippedTotalPaise(this), z, now)
+                : null;
             long t2 = System.nanoTime();
             android.util.Log.i("SmsWorkbenchPerf", String.format(Locale.ENGLISH,
                 "startup_read=%.1fms inbox_data=%.1fms messages=%d",
@@ -2181,7 +2184,7 @@ public final class MainActivity extends GateActivity {
         boolean canConnect = !demo && (!BuildConfig.FINANCE_ONLY || canReadSms());
         var tools=card(content,SURFACE);
         text(tools,"Mindful Spending",18,INK,true);
-        text(tools,"Review Small Purchases, Autopays And Savings Goals",14,MUTED,false);
+        text(tools,"Review Small Purchases, Autopays and Savings Goals",14,MUTED,false);
         button(tools,"Open Spending Tools",()->startActivity(MindfulProgrammeActivity.intent(this)));
         if(BuildConfig.PHONE_SMS)button(tools,"Parsing Coverage",()->startActivity(ParsingCoverageActivity.intent(this)));
         View view = InsightsScreenBinder.inflateAndBind(
@@ -3071,6 +3074,7 @@ public final class MainActivity extends GateActivity {
         text(labels, title, 15, INK, true);
         text(labels, detail, 12, MUTED, false);
         var value = text(row, amount, 15, INK, true);
+        value.setFontFeatureSettings("tnum");
         value.setPadding(dp(8), 0, 0, 0);
         return row;
     }

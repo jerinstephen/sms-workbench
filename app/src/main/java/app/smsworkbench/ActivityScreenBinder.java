@@ -241,14 +241,19 @@ final class ActivityScreenBinder {
             var days = new HashMap<LocalDate, DayRows>();
             BigDecimal total = BigDecimal.ZERO;
             int count = 0;
+            Comparator<SpendingLedger.ResolvedRow> byEffectiveDesc =
+                (a, b) -> Long.compare(Trip.effectiveMs(b.message(), zone), Trip.effectiveMs(a.message(), zone));
             for (var day : entry.getValue()) {
-                var daySpends = List.copyOf(spends.getOrDefault(day, List.of()));
-                BigDecimal spent = daySpends.stream()
+                var daySpendsList = new ArrayList<>(spends.getOrDefault(day, List.of()));
+                daySpendsList.sort(byEffectiveDesc);
+                var dayOthersList = new ArrayList<>(others.getOrDefault(day, List.of()));
+                dayOthersList.sort(byEffectiveDesc);
+                BigDecimal spent = daySpendsList.stream()
                     .map(row -> CategorySplit.rupees(row.effectiveSpendPaise())).reduce(BigDecimal.ZERO, BigDecimal::add);
-                days.put(day, new DayRows(daySpends, List.copyOf(others.getOrDefault(day, List.of())),
+                days.put(day, new DayRows(List.copyOf(daySpendsList), List.copyOf(dayOthersList),
                     List.copyOf(holds.getOrDefault(day, List.of())), spent));
                 total = total.add(spent);
-                count += daySpends.size();
+                count += daySpendsList.size();
             }
             months.put(entry.getKey(), new MonthRows(Map.copyOf(days), total, count));
         }
@@ -359,8 +364,8 @@ final class ActivityScreenBinder {
             : selectedDay.format(DateTimeFormatter.ofPattern("d MMM yyyy")));
         dateButton.setChipState(selectedDay == null ? WorkbenchChipView.State.NORMAL : WorkbenchChipView.State.ACTIVE, theme);
         dateButton.setOnClickListener(v -> showDatePicker(activity, month, zone, selectedDay, cb));
-        monthSummary.setText(MoneyFormat.whole(monthRows.spent()) + " out · " + monthRows.paymentCount()
-            + (monthRows.paymentCount() == 1 ? " payment" : " payments"));
+        monthSummary.setText(MoneyFormat.whole(monthRows.spent()) + " Out · " + monthRows.paymentCount()
+            + (monthRows.paymentCount() == 1 ? " Payment" : " Payments"));
 
         // Filter chips: All | Spending | Money In | Transfers
         int chipGap = ThemeAttrs.dp(activity, 8);
@@ -380,7 +385,7 @@ final class ActivityScreenBinder {
             if (!batch.pending.isEmpty()) {
                 int groupCount = batch.pending.size();
                 batchCard.setVisibility(View.VISIBLE);
-                batchText.setText("Label in batches · " + groupCount + (groupCount == 1 ? " group" : " groups") + ", biggest first");
+                batchText.setText("Label in Batches · " + groupCount + (groupCount == 1 ? " Group" : " Groups") + ", Biggest First");
                 batchCard.setOnClickListener(v -> cb.openBatchLabeling());
             }
         }
@@ -391,8 +396,8 @@ final class ActivityScreenBinder {
             var sb = new StringJoiner(" · ");
             if (!dailySearch.isEmpty()) sb.add("\"" + dailySearch + "\"");
             if (!"All methods".equals(dailyMethod)) sb.add(dailyMethod);
-            if (oldestFirst) sb.add("Oldest first");
-            activeFilterView.setText("Filtered: " + sb + " (Tap to clear)");
+            if (oldestFirst) sb.add("Oldest First");
+            activeFilterView.setText("Filtered: " + sb + " (Tap to Clear)");
             activeFilterView.setVisibility(View.VISIBLE);
             activeFilterView.setOnClickListener(v -> cb.clearSearchAndMethod());
         }
@@ -451,11 +456,11 @@ final class ActivityScreenBinder {
             BigDecimal spentForDay = dayRows.spent();
             var dayRight = new MoneyTextView(activity);
             if (spentForDay.signum() == 0) {
-                dayRight.setText("✓ No spending");
+                dayRight.setText("✓ No Spending");
                 dayRight.setTextColor(theme.income());
                 dayRight.setTextSize(13);
             } else {
-                dayRight.setText(MoneyFormat.whole(spentForDay) + " spent");
+                dayRight.setText(MoneyFormat.whole(spentForDay) + " Spent");
                 dayRight.setTextColor(theme.muted());
                 dayRight.setTextSize(13);
                 dayRight.setTypeface(Typeface.DEFAULT, Typeface.NORMAL);
@@ -473,16 +478,13 @@ final class ActivityScreenBinder {
             }
 
             if (!hasMore) {
-                var combined = new ArrayList<SpendingLedger.ResolvedRow>(daySpends.size() + dayOthers.size());
-                combined.addAll(daySpends);
-                combined.addAll(dayOthers);
-                combined.sort((a, b) -> Long.compare(Trip.effectiveMs(b.message(), zone), Trip.effectiveMs(a.message(), zone)));
+                var combined = mergeSortedDesc(daySpends, dayOthers, zone);
                 for (var row : combined) {
                     if (rowsShown == rowLimit) {
                         hasMore = true;
                         break;
                     }
-                    addTransactionRow(activity, daysContainer, row, zone, theme, selecting, selectedFingerprints, cb);
+                    addTransactionRow(activity, daysContainer, row, zone, nowMs, theme, selecting, selectedFingerprints, cb);
                     rowsShown++;
                 }
             }
@@ -530,6 +532,32 @@ final class ActivityScreenBinder {
         originalSmsChip.setOnClickListener(v -> cb.openOriginalMessages());
 
         return root;
+    }
+
+    private static List<SpendingLedger.ResolvedRow> mergeSortedDesc(
+            List<SpendingLedger.ResolvedRow> first,
+            List<SpendingLedger.ResolvedRow> second,
+            ZoneId zone
+    ) {
+        if (first.isEmpty()) return second;
+        if (second.isEmpty()) return first;
+        var out = new ArrayList<SpendingLedger.ResolvedRow>(first.size() + second.size());
+        int i = 0;
+        int j = 0;
+        while (i < first.size() && j < second.size()) {
+            var a = first.get(i);
+            var b = second.get(j);
+            if (Trip.effectiveMs(a.message(), zone) >= Trip.effectiveMs(b.message(), zone)) {
+                out.add(a);
+                i++;
+            } else {
+                out.add(b);
+                j++;
+            }
+        }
+        while (i < first.size()) out.add(first.get(i++));
+        while (j < second.size()) out.add(second.get(j++));
+        return out;
     }
 
     private static List<SpendingLedger.ResolvedRow> filterRows(
@@ -592,7 +620,7 @@ final class ActivityScreenBinder {
         String dName = dParty.to().isEmpty() ? dParty.toLabel() : dParty.to();
         String dTime = TIME_HM.format(Trip.effectiveInstant(hold.debit(), zone).atZone(zone));
         addTransferSubRow(activity, card, dName.isEmpty() ? "D" : dName.substring(0, 1).toUpperCase(Locale.ROOT),
-            dName, activity.paymentMethod(hold.debit()) + " · " + dTime + " · sent", "−" + MoneyFormat.whole(amt), theme.ink(), theme);
+            dName, activity.paymentMethod(hold.debit()) + " · " + dTime + " · Sent", "−" + MoneyFormat.whole(amt), theme.ink(), theme);
 
         if (hold.credit() != null) {
             var cParty = TransactionParties.from(hold.credit(), true);
@@ -674,6 +702,7 @@ final class ActivityScreenBinder {
             LinearLayout parent,
             SpendingLedger.ResolvedRow r,
             ZoneId zone,
+            long nowMs,
             ThemeTokens theme,
             boolean selecting,
             Set<String> selectedFps,
@@ -700,10 +729,10 @@ final class ActivityScreenBinder {
             : (credit ? parties.fromLabel() : parties.toLabel());
         String catLabel = r.category() == null || r.category().isEmpty() ? Ledger.category(msg) : r.category();
         String subtitle = switch (r.flowType()) {
-            case TRANSFER -> "Transfer · Not spending";
-            case EXCLUDED -> "Excluded · Not spending";
+            case TRANSFER -> "Transfer · Not Spending";
+            case EXCLUDED -> "Excluded · Not Spending";
             case NOT_ME -> "Flagged as Not Me";
-            case INCOME -> "Money in · " + activity.paymentMethod(msg);
+            case INCOME -> "Money In · " + activity.paymentMethod(msg);
             case SPEND -> catLabel + " · " + TIME_HM.format(Trip.effectiveInstant(msg, zone).atZone(zone));
         };
 
@@ -738,7 +767,7 @@ final class ActivityScreenBinder {
         mid.addView(tvSub);
         row.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
 
-        BigDecimal shownAmt = r.countsAsSpend(System.currentTimeMillis())
+        BigDecimal shownAmt = r.countsAsSpend(nowMs)
             ? CategorySplit.rupees(r.effectiveSpendPaise())
             : tx.amount;
         var val = new MoneyTextView(activity);

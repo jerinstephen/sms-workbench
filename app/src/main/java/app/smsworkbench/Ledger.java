@@ -33,6 +33,12 @@ final class Ledger {
     };
 
     static final class Message {
+        static final class EffectiveTime {
+            final String zoneId;
+            final long millis;
+            EffectiveTime(String zoneId, long millis) { this.zoneId = zoneId; this.millis = millis; }
+        }
+
         final String sender;
         final String body;
         final long date;
@@ -43,6 +49,10 @@ final class Ledger {
         private volatile String category;
         private volatile String cachedMerchant;
         private volatile VendorExtractor.Payee cachedPayee;
+        private volatile EffectiveTime cachedEffectiveTime;
+
+        EffectiveTime effectiveTimeCache() { return cachedEffectiveTime; }
+        void cacheEffectiveTime(String zoneId, long millis) { cachedEffectiveTime = new EffectiveTime(zoneId, millis); }
 
         String fingerprint() {
             if (fingerprint == null) fingerprint = CategoryReview.computeFingerprint(this);

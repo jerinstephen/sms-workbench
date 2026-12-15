@@ -314,27 +314,38 @@ record Trip(String id, String name, LocalDate from, LocalDate through, ZoneId zo
     /** Resolves transaction timestamp from SMS body date/time when present (not bills), else falls back to SMS receipt date. */
     static Instant effectiveInstant(Ledger.Message item, ZoneId zone) {
         if (item == null) return Instant.EPOCH;
+        return Instant.ofEpochMilli(effectiveMs(item, zone));
+    }
+
+    static long effectiveMs(Ledger.Message item, ZoneId zone) {
+        if (item == null) return 0L;
+        ZoneId safeZone = zone == null ? ZoneId.systemDefault() : zone;
+        String zId = safeZone.getId();
+        Ledger.Message.EffectiveTime cached = item.effectiveTimeCache();
+        if (cached != null && zId.equals(cached.zoneId)) return cached.millis;
+        long computed = computeEffectiveMs(item, safeZone);
+        item.cacheEffectiveTime(zId, computed);
+        return computed;
+    }
+
+    private static long computeEffectiveMs(Ledger.Message item, ZoneId zone) {
         var tx = item.transaction();
-        if (tx != null && tx.kind == FinanceSms.Kind.BILL) return Instant.ofEpochMilli(item.date);
+        if (tx != null && tx.kind == FinanceSms.Kind.BILL) return item.date;
         var parsed = time(item, zone);
         if (!parsed.received()) {
             long parsedMs = parsed.instant().toEpochMilli();
-            if (parsedMs <= item.date + 86_400_000L) return parsed.instant();
+            if (parsedMs <= item.date + 86_400_000L) return parsedMs;
         }
         if (tx != null) {
             LocalDate bodyDate = BankBalances.paymentDate(item.body);
             if (bodyDate != null) {
                 var received = Instant.ofEpochMilli(item.date).atZone(zone);
                 if (!bodyDate.isAfter(received.toLocalDate())) {
-                    return bodyDate.atTime(received.toLocalTime()).atZone(zone).toInstant();
+                    return bodyDate.atTime(received.toLocalTime()).atZone(zone).toInstant().toEpochMilli();
                 }
             }
         }
-        return Instant.ofEpochMilli(item.date);
-    }
-
-    static long effectiveMs(Ledger.Message item, ZoneId zone) {
-        return effectiveInstant(item, zone).toEpochMilli();
+        return item.date;
     }
 
     Map<String, Long> shares(Entry item, Choice choice) {

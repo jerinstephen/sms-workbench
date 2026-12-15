@@ -13,8 +13,14 @@ import java.util.*;
 final class WidgetStateLoader {
     record LoadedData(
         WidgetStateRepository.WidgetInput input,
-        WidgetStateRepository.AllWidgetStates states
-    ) {}
+        WidgetStateRepository.AllWidgetStates states,
+        WorkbenchStore store,
+        WorkbenchData data
+    ) {
+        LoadedData(WidgetStateRepository.WidgetInput input, WidgetStateRepository.AllWidgetStates states) {
+            this(input, states, null, null);
+        }
+    }
 
     private WidgetStateLoader() {}
 
@@ -36,12 +42,16 @@ final class WidgetStateLoader {
         Map<String, BigDecimal> monthCatTotals = null;
         CommitmentModels.CommitmentsSnapshot commitmentsSnap = null;
         boolean commitmentsFailed = false;
+        WorkbenchStore loadedStore = null;
+        WorkbenchData loadedFinanceData = null;
 
         try {
-            var store = new WorkbenchStore(context);
+            loadedStore = new WorkbenchStore(context);
+            var store = loadedStore;
             var state = store.readFinanceState();
             if (state != null && state.data() != null) {
-                var data = state.data();
+                loadedFinanceData = state.data();
+                var data = loadedFinanceData;
                 messages = data.inbox() != null ? data.inbox().messages() : Collections.emptyList();
                 daily = data.daily() != null ? data.daily() : DailyLedger.EMPTY;
                 adjustments = data.adjustments() != null ? data.adjustments() : FinanceAdjustments.EMPTY;
@@ -100,7 +110,7 @@ final class WidgetStateLoader {
             commitmentsSnap, commitmentsFailed
         );
         var states = WidgetStateRepository.buildAll(input);
-        return new LoadedData(input, states);
+        return new LoadedData(input, states, loadedStore, loadedFinanceData);
     }
 
     /** Fast dedicated loader for Balance After Commitments widget refreshes without computing all 15 widgets. */

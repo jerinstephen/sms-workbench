@@ -164,7 +164,7 @@ final class WidgetUpdater {
         InsightsWidgetRenderer.updateInsightsFamily(app, manager, loaded, filter);
         WeekStreakWidgetRenderer.updateWeekStreak(app, manager, loaded.states(), filter);
         LogCashWidgetRenderer.updateLogCash(app, manager, loaded.states(), filter);
-        MAIN.post(() -> SpendingWidget.refreshLegacyOnMain(app));
+        SpendingWidget.refreshLegacyBlocking(app, loaded.store(), loaded.data(), loaded.input().histories());
     }
 
     static int[] widgetIds(AppWidgetManager manager, Context context, Class<?> provider) {

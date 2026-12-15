@@ -319,7 +319,7 @@ final class AccountsScreenBinder {
         var row = new LinearLayout(activity);
         row.setGravity(Gravity.CENTER_VERTICAL);
         int hPad = activity.dp(8);
-        int vPad = activity.dp(6);
+        int vPad = activity.dp(8);
         row.setPadding(hPad, vPad, hPad, vPad);
         row.setMinimumHeight(activity.dp(52));
         if (backgroundResId != 0) row.setBackgroundResource(backgroundResId);
@@ -327,9 +327,9 @@ final class AccountsScreenBinder {
         var labels = new LinearLayout(activity);
         labels.setOrientation(LinearLayout.VERTICAL);
         row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
-        addPlainText(activity, labels, title, 15, inkColor, true, 0);
-        addPlainText(activity, labels, detail, 12, mutedColor, false, 0);
-        addPlainText(activity, row, amount, 15, inkColor, true, hPad);
+        addPlainText(activity, labels, title, 15, inkColor, true, 0, false);
+        addPlainText(activity, labels, detail, 12, mutedColor, false, 0, false);
+        addPlainText(activity, row, amount, 15, inkColor, true, hPad, true);
         return row;
     }
 
@@ -340,14 +340,16 @@ final class AccountsScreenBinder {
             int sizeSp,
             int color,
             boolean bold,
-            int paddingStartPx
+            int paddingStartPx,
+            boolean tnum
     ) {
         var view = new TextView(activity);
         view.setText(value);
         view.setTextSize(sizeSp);
         view.setTextColor(color);
         if (bold) view.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        int vPad = activity.dp(5);
+        if (tnum) view.setFontFeatureSettings("tnum");
+        int vPad = activity.dp(1);
         view.setPadding(paddingStartPx, vPad, 0, vPad);
         host.addView(view);
     }
@@ -424,11 +426,11 @@ final class AccountsScreenBinder {
         account.addView(actionRow);
         var detailBtn = activity.control(actionRow, "Card Detail", false, "chip", () -> cb.onOpenCardDetail(id));
         var detailLp = new LinearLayout.LayoutParams(0, -2, 1);
-        detailLp.setMargins(0, 0, activity.dp(4), 0);
+        detailLp.setMargins(0, activity.dp(4), activity.dp(4), 0);
         detailBtn.setLayoutParams(detailLp);
         var cycleBtn = activity.control(actionRow, "Billing Cycle", false, "chip", () -> cb.onOpenBillingCycle(id));
         var cycleLp = new LinearLayout.LayoutParams(0, -2, 1);
-        cycleLp.setMargins(activity.dp(4), 0, 0, 0);
+        cycleLp.setMargins(activity.dp(4), activity.dp(4), 0, 0);
         cycleBtn.setLayoutParams(cycleLp);
         activity.button(account, "Hide Card", () -> PrivacyDialog.builder(activity)
             .setTitle(R.string.ui_title_hide_card_from_accounts_c15cc9)

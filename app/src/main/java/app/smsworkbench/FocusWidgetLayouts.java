@@ -61,7 +61,7 @@ final class FocusWidgetLayouts {
         if (active && streakDays >= 0) {
             views.setViewVisibility(R.id.daily_streak_slot, View.VISIBLE);
             views.setTextColor(R.id.daily_streak_slot, tokens.income());
-            views.setTextViewText(R.id.daily_streak_slot, "No-spend streak: " + streakDays + (streakDays == 1 ? " day" : " days"));
+            views.setTextViewText(R.id.daily_streak_slot, "No-Spend Streak: " + streakDays + (streakDays == 1 ? " Day" : " Days"));
         } else {
             views.setViewVisibility(R.id.daily_streak_slot, View.GONE);
         }
@@ -88,9 +88,9 @@ final class FocusWidgetLayouts {
                 " · Credit card ", spent(context, methods.card()), other.signum() > 0 ? " · Other " + spent(context, other) : ""));
             var comparison = SpendingComparison.from(insights.today(), insights.yesterday());
             var percent = comparison.percent();
-            String change = comparison.change().signum() == 0 ? "Same so far" : percent == null
+            String change = comparison.change().signum() == 0 ? "Same So Far" : percent == null
                 ? "Yesterday ₹0" : percent.abs().stripTrailingZeros().toPlainString()
-                    + (comparison.change().signum() < 0 ? "% lower so far" : "% higher so far");
+                    + (comparison.change().signum() < 0 ? "% Lower So Far" : "% Higher So Far");
             views.setTextViewText(R.id.daily_change, change);
             views.setTextColor(R.id.daily_change, comparison.change().signum() < 0 ? 0xff8ce0c6 : comparison.change().signum() > 0 ? SPENT_RED : 0xffc4c8ca);
             if (showExpanded) {
@@ -141,7 +141,7 @@ final class FocusWidgetLayouts {
             String identity = cards.cards() > 1 ? cards.cards() + " cards" :
                 suffix != null && suffix.matches("[0-9]{4}") ? "•••• " + suffix : "";
             expanded.setTextViewText(R.id.cc_identity, identity);
-            String label = cards.remaining() == null ? "Payment due unavailable" : cards.quoted() ? "Estimated due · EMI offer" : cards.rawBill() ? "Latest bill amount" : "Statement due";
+            String label = cards.remaining() == null ? "Payment Due Unavailable" : cards.quoted() ? "Estimated Due · EMI Offer" : cards.rawBill() ? "Latest Bill Amount" : "Statement Due";
             if (cards.bills() < cards.cards()) label += " · " + cards.bills() + "/" + cards.cards() + " bills";
             expanded.setTextViewText(R.id.cc_due_label, label);
             expanded.setTextViewText(R.id.focus_amount, money(context, cards.remaining()));
@@ -181,17 +181,17 @@ final class FocusWidgetLayouts {
             }
         }
         if (active) {
-            String dueLabel = cards.remaining() == null ? "Payment due unavailable"
-                : cards.rawBill() && !cards.quoted() ? "Latest bill amount" : "Estimated payment due";
+            String dueLabel = cards.remaining() == null ? "Payment Due Unavailable"
+                : cards.rawBill() && !cards.quoted() ? "Latest Bill Amount" : "Estimated Payment Due";
             views.setTextViewText(R.id.cc_due_label, dueLabel);
             views.setTextViewText(R.id.focus_amount, money(context, cards.remaining()));
-            views.setTextViewText(R.id.daily_methods, cards.paymentDue() == null ? "Due date unavailable"
+            views.setTextViewText(R.id.daily_methods, cards.paymentDue() == null ? "Due Date Unavailable"
                 : "Due · " + countdown(today, cards.paymentDue()));
             var spending = forecast.postStatement();
             views.setTextViewText(R.id.cc_cycle_label, spending.label(cards.cards()));
             views.setTextViewText(R.id.daily_yesterday, spent(context, spending.amount()));
-            String statement = cards.cards() > 1 ? "Earliest statement" : "Next statement";
-            views.setTextViewText(R.id.daily_change, cards.nextBill() == null ? "Statement date unavailable"
+            String statement = cards.cards() > 1 ? "Earliest Statement" : "Next Statement";
+            views.setTextViewText(R.id.daily_change, cards.nextBill() == null ? "Statement Date Unavailable"
                 : statement + " · " + countdown(today, cards.nextBill()));
         }
         return views;
@@ -208,8 +208,8 @@ final class FocusWidgetLayouts {
 
     private static String countdown(LocalDate today, LocalDate date) {
         long days = ChronoUnit.DAYS.between(today, date);
-        String unit = Math.abs(days) == 1 ? " day" : " days";
-        if (days < 0) return Math.abs(days) + unit + " overdue";
+        String unit = Math.abs(days) == 1 ? " Day" : " Days";
+        if (days < 0) return Math.abs(days) + unit + " Overdue";
         return days == 0 ? "Today" : "In " + days + unit;
     }
 

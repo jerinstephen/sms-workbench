@@ -36,9 +36,10 @@ final class CardProgrammeWidget {
         v.setTextColor(R.id.card_widget_plan,ThemeTokens.accessible(theme.ink(),0xFF262B35,4.5));
         v.setInt(R.id.card_widget_check,"setColorFilter",theme.accent());
         String card=data==null?"":data.id();
-        v.setOnClickPendingIntent(R.id.widget_root,tap(c,card,"detail",880));
-        v.setOnClickPendingIntent(R.id.card_widget_check,tap(c,card,"buy",881));
-        v.setOnClickPendingIntent(R.id.card_widget_plan,tap(c,card,"payment",882));
+        int reqBase=(card.hashCode()&0x0FFF)*4;
+        v.setOnClickPendingIntent(R.id.widget_root,tap(c,card,"detail",880+reqBase));
+        v.setOnClickPendingIntent(R.id.card_widget_check,tap(c,card,"buy",881+reqBase));
+        v.setOnClickPendingIntent(R.id.card_widget_plan,tap(c,card,"payment",882+reqBase));
         v.setViewVisibility(R.id.card_widget_plan,View.GONE);
         if(state==WidgetState.Kind.LOCKED||state==WidgetState.Kind.HIDDEN){
             v.setTextViewText(R.id.card_widget_title,"Credit Card");v.setTextViewText(R.id.card_widget_value,"\u20b9 \u2022\u2022\u2022\u2022");
