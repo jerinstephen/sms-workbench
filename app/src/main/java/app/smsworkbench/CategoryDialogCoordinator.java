@@ -90,7 +90,9 @@ final class CategoryDialogCoordinator {
                 15, host.MUTED, false);
         }
         host.button(view, "View spend location on map", () -> ExpenseLocation.openMap(host, message));
-        String currentCategory = Ledger.category(message);
+        String explicit = host.displayedCategory(message);
+        String selectedOverride = explicit.isEmpty() ? message.categoryOverride : explicit;
+        String currentCategory = selectedOverride == null ? Ledger.category(message) : selectedOverride;
         host.text(view, "Current category  ·  " + host.daily.displayName(currentCategory), 14, host.MINT_INK, true);
         var sms = host.text(view, message.body, 14, host.MUTED, false);
         sms.setTextIsSelectable(true);
@@ -114,7 +116,7 @@ final class CategoryDialogCoordinator {
             options.add(message.categoryOverride);
         }
         if (!message.hasPeople() && !options.contains(Ledger.EXCLUDED)) options.add(Ledger.EXCLUDED);
-        int current = options.indexOf(message.categoryOverride);
+        int current = options.indexOf(selectedOverride);
         String[] labels = options.stream()
             .map(id -> id == null ? "Automatic · " + host.daily.displayName(Ledger.category(original)) : host.daily.displayName(id))
             .toArray(String[]::new);
@@ -208,29 +210,16 @@ final class CategoryDialogCoordinator {
             if (selected == current || selected < 0) return;
             String chosen = options.get(selected);
             dialog.dismiss();
-            if (!host.demo && message.categoryOverride == null && chosen != null && !Ledger.EXCLUDED.equals(chosen)) {
-                host.saveDailyInternal(d -> d.with("category:" + message.fingerprint(), chosen), () -> {
-                    host.toast("Spending category saved.");
-                    if (onPanelEdited != null) onPanelEdited.accept(false);
-                    else if (returnToList != null) returnToList.run();
-                }, onPanelEdited != null, message);
+            if (!host.demo) {
+                host.saveTransactionCategory(message, chosen == null ? "" : chosen, returnToList, onPanelEdited);
                 return;
             }
             int index = host.messages.indexOf(message);
             if (index < 0) { host.toast("This message changed. Reopen it to edit the category."); return; }
             var changed = new ArrayList<>(host.messages);
             changed.set(index, message.withCategory(chosen));
-            if (host.demo) {
-                finishCategoryEdit(host, host.new InboxData(changed),
-                    onPanelEdited != null ? () -> onPanelEdited.accept(true) : returnToList, onPanelEdited != null);
-            } else {
-                host.run(() -> {
-                    var data = host.new InboxData(changed);
-                    host.save(changed);
-                    return data;
-                }, data -> finishCategoryEdit(host, data,
-                    onPanelEdited != null ? () -> onPanelEdited.accept(true) : returnToList, onPanelEdited != null));
-            }
+            finishCategoryEdit(host, host.new InboxData(changed),
+                onPanelEdited != null ? () -> onPanelEdited.accept(true) : returnToList, onPanelEdited != null);
         });
     }
 

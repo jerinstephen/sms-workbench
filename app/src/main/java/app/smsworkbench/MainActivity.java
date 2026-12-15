@@ -563,6 +563,12 @@ public final class MainActivity extends GateActivity {
             if (!daily.categories().contains(selected[0])) { toast("Choose a category"); return; }
             String category=selected[0], vendor=DailyLedger.key(merchant);
             boolean always=remember.isChecked();
+            if (!always && message.categoryOverride == null) {
+                dialog.dismiss();
+                saveTransactionCategory(message, category,
+                    () -> worker.execute(() -> NotificationFactory.updateCategory(this, message, category)), null);
+                return;
+            }
             saveDaily(d -> {
                 var next=d.with("category:"+message.fingerprint(),category);
                 if (always) next=next.with("merchant:"+vendor,category)
@@ -4576,6 +4582,64 @@ public final class MainActivity extends GateActivity {
     }
 
     DailyScreen dailyScreen() { return new DailyScreen(this, zone, month, messages, adjustments, daily); }
+
+    // UI-only preview. Never feed uncommitted edits into balance or widget calculations.
+    private final Map<String, String> pendingCategories = new HashMap<>();
+
+    String displayedCategory(Ledger.Message message) {
+        return pendingCategories.getOrDefault(message.fingerprint(), daily.category(message));
+    }
+
+    void saveTransactionCategory(Ledger.Message message, String chosen, Runnable returnToList,
+                                 java.util.function.Consumer<Boolean> panel) {
+        String key = message.fingerprint();
+        if (busy || taskQueue.hasPendingUserTask() || demo || (!archiveReady && !summaryReady)
+                || pendingCategories.containsKey(key)) {
+            toast("Please wait for the current save to finish.");
+            return;
+        }
+        pendingCategories.put(key, chosen);
+        if (panel != null) panel.accept(false);
+        else toast("Saving category...");
+        // Serialize with inbox mutations. Read the latest journal when this edit reaches
+        // the head of the queue so consecutive edits build on the preceding projection.
+        runBackground(() -> {
+            try {
+                if (demo) return null;
+                if (message.categoryOverride != null || Ledger.EXCLUDED.equals(chosen)) {
+                    var changed = new ArrayList<>(messages);
+                    int index = changed.indexOf(message);
+                    if (index < 0) return null;
+                    changed.set(index, message.withCategory(chosen.isEmpty() ? null : chosen));
+                    var data = new InboxData(changed);
+                    save(changed);
+                    return new DailySaveResult(data, null, data.finance, null);
+                }
+                var next = store.putDailyOnly(d -> d.with("category:" + key, chosen));
+                if (archiveReady) return new DailySaveResult(new InboxData(next), null, next, null);
+                return new DailySaveResult(null, new HomeSummaryController().refresh(store, zone), next, null);
+            } catch (Exception failure) {
+                return null;
+            }
+        }, result -> {
+            pendingCategories.remove(key);
+            if (demo) return;
+            if (result == null) {
+                toast("Could not confirm the category change. Refresh and try again.");
+                if (panel != null) panel.accept(true);
+                return;
+            }
+            if (result.inbox() != null) setInbox(result.inbox());
+            else applyHomeSummary(result.summary());
+            if (returnToList != null && panel == null) returnToList.run();
+            if (panel != null) {
+                pendingUnderlyingRefresh = true;
+                panel.accept(true);
+            }
+            else render();
+            toast("Spending category saved.");
+        });
+    }
 
     void saveDaily(java.util.function.UnaryOperator<DailyLedger> update, Runnable done) {
         saveDailyInternal(update, done, false, null);

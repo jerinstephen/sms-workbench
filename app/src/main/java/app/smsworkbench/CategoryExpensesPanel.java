@@ -185,7 +185,10 @@ final class CategoryExpensesPanel {
                 toggleEntry(entry, h != null ? h.check : null);
             } else {
                 host.editCategoryInPanel(entry.message(), bulkChanged -> {
-                    if (closed) return;
+                    if (closed) {
+                        host.flushPendingRefresh();
+                        return;
+                    }
                     if (bulkChanged) reloadAndDrawAsync();
                     else onSingleEntryEdited(entry);
                 });
@@ -285,26 +288,14 @@ final class CategoryExpensesPanel {
     }
 
     private void onSingleEntryEdited(Entry edited) {
-        var alloc = host.daily.allocations(host.adjustments, edited.message());
-        boolean held = TransferDetector.activeHolds(host.messages, host.daily, host.adjustments, System.currentTimeMillis())
-            .containsKey(edited.message().fingerprint());
-        BigDecimal nextAmt = held ? null : alloc.get(category);
-        if (nextAmt == null) {
-            allEntries.remove(edited);
-            visibleEntries.remove(edited);
-            totalAll = totalAll.subtract(edited.amount());
-            if (selected.remove(edited.message())) recomputeSelectedTotal();
-        } else {
-            BigDecimal diff = nextAmt.subtract(edited.amount());
-            if (diff.signum() != 0) {
-                totalAll = totalAll.add(diff);
-                var updated = new Entry(edited.message(), edited.payee(), edited.payeeKey(), edited.dateStr(), nextAmt);
-                int allIdx = allEntries.indexOf(edited);
-                if (allIdx >= 0) allEntries.set(allIdx, updated);
-                int visIdx = visibleEntries.indexOf(edited);
-                if (visIdx >= 0) visibleEntries.set(visIdx, updated);
-            }
-        }
+        // An explicit category replaces the entire allocation. Automatic assignments
+        // need the committed ledger, so refresh those through the worker after saving.
+        String target = host.displayedCategory(edited.message());
+        if (target.isEmpty() || category.equals(target)) return;
+        if (!allEntries.remove(edited)) return;
+        visibleEntries.remove(edited);
+        totalAll = totalAll.subtract(edited.amount());
+        if (selected.remove(edited.message())) recomputeSelectedTotal();
         updateHeaderCounts();
         searchView.setVisibility(!selecting && !allEntries.isEmpty() ? View.VISIBLE : View.GONE);
         footerHint.setVisibility(!selecting && !allEntries.isEmpty() ? View.VISIBLE : View.GONE);
