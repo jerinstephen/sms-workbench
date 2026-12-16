@@ -45,6 +45,9 @@ final class SpendingLedger {
     private final Map<String, TransferDetector.Suggestion> suggestions;
     private final ZoneId zone;
     private final long nowMs;
+    private boolean defaultRules;
+
+    boolean usesDefaultRules() { return defaultRules; }
 
     private SpendingLedger(
             List<ResolvedRow> allRows,
@@ -98,7 +101,10 @@ final class SpendingLedger {
             byFp.put(resolved.message().fingerprint(), resolved);
         }
 
-        return new SpendingLedger(rows, byFp, detectedSuggestions, zone, nowMs);
+        var ledger = new SpendingLedger(rows, byFp, detectedSuggestions, zone, nowMs);
+        ledger.defaultRules = mergedRules.equals(dailyPayeeRules) && persistedUserFlows == null
+            && dictionary == null && autoCategorize;
+        return ledger;
     }
 
     static Map<String, String> buildPairedCreditToDebit(
@@ -307,11 +313,33 @@ final class SpendingLedger {
 
     record WorkbenchStoreFlowOverride(FlowType flowType, FlowTypeSource flowTypeSource, String pairedTransactionId) {}
 
+    // The index holds messages, not allocations. Reuse it across journal-only
+    // updates, and resolve amounts and expiring holds against the current ledger.
+    private volatile Map<YearMonth, List<Ledger.Message>> monthIndex;
+
+    List<Ledger.Message> messagesInMonth(YearMonth month, ZoneId requestedZone) {
+        var index = zone.equals(requestedZone) ? monthIndex : null;
+        if (index == null) {
+            index = new HashMap<>();
+            for (var row : allRows) {
+                var key = YearMonth.from(Trip.effectiveInstant(row.message(), requestedZone).atZone(requestedZone));
+                index.computeIfAbsent(key, ignored -> new ArrayList<>()).add(row.message());
+            }
+            index.replaceAll((key, values) -> Collections.unmodifiableList(values));
+            if (zone.equals(requestedZone)) monthIndex = index;
+        }
+        return index.getOrDefault(month, Collections.emptyList());
+    }
+
     List<ResolvedRow> allRows() { return allRows; }
     ResolvedRow rowFor(String fingerprint) { return byFingerprint.get(fingerprint); }
     Map<String, TransferDetector.Suggestion> suggestions() { return suggestions; }
 
     SpendingLedger withUpdatedRows(Map<String, ResolvedRow> updates, long updatedNowMs) {
+        return withUpdatedRows(updates, updatedNowMs, false);
+    }
+
+    SpendingLedger withUpdatedRows(Map<String, ResolvedRow> updates, long updatedNowMs, boolean categoryOnly) {
         if (updates == null || updates.isEmpty()) return this;
         var nextRows = new ArrayList<ResolvedRow>(allRows.size());
         var nextByFp = new HashMap<String, ResolvedRow>(byFingerprint);
@@ -325,7 +353,10 @@ final class SpendingLedger {
                 nextRows.add(existing);
             }
         }
-        return new SpendingLedger(nextRows, nextByFp, suggestions, zone, updatedNowMs);
+        var next = new SpendingLedger(nextRows, nextByFp, suggestions, zone, updatedNowMs);
+        next.monthIndex = monthIndex;
+        next.defaultRules = defaultRules && categoryOnly;
+        return next;
     }
 
     List<TransferDetector.Suggestion> activeSuggestions() {

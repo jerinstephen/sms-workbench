@@ -216,6 +216,10 @@ final class WidgetStateRepository {
     private WidgetStateRepository() {}
 
     static AllWidgetStates buildAll(WidgetInput input) {
+        return buildAll(input, null);
+    }
+
+    static AllWidgetStates buildAll(WidgetInput input, SpendingLedger prepared) {
         Objects.requireNonNull(input, "input");
         DailyLedger daily = input.daily() == null ? DailyLedger.EMPTY : input.daily();
         FinanceAdjustments adjustments = input.adjustments() == null ? FinanceAdjustments.EMPTY : input.adjustments();
@@ -228,7 +232,7 @@ final class WidgetStateRepository {
         long nowMs = input.nowMs();
         boolean hidden = input.hideAmounts();
 
-        var spending = SpendingLedger.build(messages, daily, adjustments, rules, null, null, true, zone, nowMs);
+        var spending = prepared != null ? prepared : SpendingLedger.build(messages, daily, adjustments, rules, null, null, true, zone, nowMs);
         List<BankBalances.History> histories = input.histories() != null
             ? input.histories()
             : BankBalances.history(messages, zone, daily);

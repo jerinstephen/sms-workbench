@@ -673,38 +673,63 @@ final class CategoryDialogCoordinator {
 
     static void showOwed(MainActivity host) {
         if (!host.archiveReady && !host.demo) { host.toast("Loading Inbox… Please Try Again."); return; }
-        var people = new TreeMap<String, List<OwedLine>>();
-        for (var item : host.financialInput(host.messages)) {
-            if (!item.hasPeople()) continue;
-            for (var share : item.people.shares().subList(1, item.people.shares().size())) {
-                people.computeIfAbsent(PeopleSplit.key(share.name()), key -> new ArrayList<>()).add(new OwedLine(item, share));
+        var messages = host.financialInput(host.messages);
+        record Owed(TreeMap<String, List<OwedLine>> people, TreeMap<String, BigDecimal> balances, BigDecimal total) {}
+        host.runOffMain(() -> {
+            var people = new TreeMap<String, List<OwedLine>>();
+            for (var item : messages) {
+                if (!item.hasPeople()) continue;
+                for (var share : item.people.shares().subList(1, item.people.shares().size())) {
+                    people.computeIfAbsent(PeopleSplit.key(share.name()), key -> new ArrayList<>()).add(new OwedLine(item, share));
+                }
             }
-        }
-        var panel = host.column();
-        panel.setPadding(host.dp(20), 0, host.dp(20), host.dp(12));
-        var scroll = new ScrollView(host);
-        scroll.addView(panel);
-        var dialog = PrivacyDialog.builder(host).setTitle(R.string.ui_title_owed_to_me_6af3b6)
-            .setView(scroll).setPositiveButton(R.string.ui_button_close_7d9eb7, null).create();
-        if (people.isEmpty()) {
-            host.text(panel, "Open an expense and tap Split with people to track what others owe.", 15, host.MUTED, false);
-        } else {
-            var outstanding = BigDecimal.ZERO;
-            for (var lines : people.values()) {
-                for (var line : lines) outstanding = outstanding.add(CategorySplit.rupees(line.expense().people.due(line.share())));
+            var balances = new TreeMap<String, BigDecimal>();
+            var total = BigDecimal.ZERO;
+            for (var entry : people.entrySet()) {
+                var amount = BigDecimal.ZERO;
+                for (var line : entry.getValue()) amount = amount.add(CategorySplit.rupees(line.expense().people.due(line.share())));
+                balances.put(entry.getKey(), amount);
+                total = total.add(amount);
             }
-            host.text(panel, "Total outstanding  " + host.money(outstanding), 17, host.INK, true);
-        }
-        people.values().forEach(lines -> {
-            var balance = BigDecimal.ZERO;
-            for (var line : lines) balance = balance.add(CategorySplit.rupees(line.expense().people.due(line.share())));
-            String name = lines.get(0).share().name();
-            host.button(panel, name + "  ·  " + (balance.signum() == 0 ? "Settled" : host.money(balance)), () -> {
-                dialog.dismiss();
-                showPersonDebits(host, name, lines);
-            });
+            return new Owed(people, balances, total);
+        }, result -> {
+            var panel = host.column();
+            panel.setPadding(host.dp(20), 0, host.dp(20), host.dp(12));
+            var scroll = new ScrollView(host);
+            scroll.addView(panel);
+            var dialog = PrivacyDialog.builder(host).setTitle(R.string.ui_title_owed_to_me_6af3b6)
+                .setView(scroll).setPositiveButton(R.string.ui_button_close_7d9eb7, null).create();
+            if (result.people().isEmpty()) {
+                host.text(panel, "Open an expense and tap Split with people to track what others owe.", 15, host.MUTED, false);
+            } else {
+                host.text(panel, "Total outstanding  " + host.money(result.total()), 17, host.INK, true);
+            }
+            var groups = result.people().entrySet().iterator();
+            Runnable more = new Runnable() {
+                @Override public void run() {
+                    for (int i = 0; i < 25 && groups.hasNext(); i++) {
+                        var entry = groups.next();
+                        var key = entry.getKey();
+                        var lines = entry.getValue();
+                        var balance = result.balances().get(key);
+                        String name = lines.get(0).share().name();
+                        host.button(panel, name + "  ·  " + (balance.signum() == 0 ? "Settled" : host.money(balance)), () -> {
+                            dialog.dismiss();
+                            showPersonDebits(host, name, lines);
+                        });
+                    }
+                    if (groups.hasNext()) {
+                        var next = host.button(panel, "Show more", () -> {});
+                        next.setOnClickListener(v -> {
+                            panel.removeView(next);
+                            run();
+                        });
+                    }
+                }
+            };
+            more.run();
+            dialog.show();
         });
-        dialog.show();
     }
 
     private static void showPersonDebits(MainActivity host, String person, List<OwedLine> lines) {

@@ -66,7 +66,17 @@ final class JournalMutationCoordinator {
             boolean cardAffected = false;
             boolean balanceAffected = cardPayLinksChanged(prevDaily, nextDaily);
 
-            for (var m : financialItems) {
+            // Direct overrides already identify the affected ledger rows.
+            Iterable<Ledger.Message> candidates = financialItems;
+            if (diff.merchantSince().isEmpty() && diff.payeeRuleKeys().isEmpty()) {
+                var direct = new ArrayList<Ledger.Message>(affectedFps.size());
+                for (String id : affectedFps) {
+                    var row = prevSpending.rowFor(id);
+                    if (row != null) direct.add(row.message());
+                }
+                candidates = direct;
+            }
+            for (var m : candidates) {
                 String fp = m.fingerprint();
                 boolean matched = affectedFps.contains(fp);
                 if (!matched && !diff.merchantSince().isEmpty()) {
@@ -126,7 +136,11 @@ final class JournalMutationCoordinator {
                 updates.put(m.fingerprint(), resolved);
             }
 
-            SpendingLedger nextSpending = prevSpending.withUpdatedRows(updates, nowMs);
+            // A category-only edit leaves transfer suggestions and card identities intact.
+            // The payday calculation uses journal rules only, never additional Room overrides.
+            boolean categoryOnly = prevSpending.usesDefaultRules() && mergedRules.equals(dailyPayeeRules)
+                && !updates.isEmpty() && onlyCategoryKeysChanged(prevDaily, nextDaily);
+            SpendingLedger nextSpending = prevSpending.withUpdatedRows(updates, nowMs, categoryOnly);
             var nextTotals = new TreeMap<>(prevTotals);
             for (var ym : touchedMonths) {
                 var catMap = store.spendCategoryTotals(ym, zone);
@@ -134,9 +148,11 @@ final class JournalMutationCoordinator {
                 else nextTotals.put(ym, catMap);
             }
             var monthMsgs = new ArrayList<Ledger.Message>();
-            for (var m : financialItems) {
-                if (touchedMonths.contains(YearMonth.from(Trip.effectiveInstant(m, zone).atZone(zone)))) {
-                    monthMsgs.add(m);
+            if (touchedMonths.size() == 1) {
+                monthMsgs.addAll(prevSpending.messagesInMonth(touchedMonths.iterator().next(), zone));
+            } else {
+                for (var m : financialItems) {
+                    if (touchedMonths.contains(YearMonth.from(Trip.effectiveInstant(m, zone).atZone(zone)))) monthMsgs.add(m);
                 }
             }
             var nextAnalytics = new TreeMap<>(prevAnalytics);
@@ -144,7 +160,8 @@ final class JournalMutationCoordinator {
             nextAnalytics.putAll(MonthAnalytics.index(monthMsgs, zone, adjusted, nextDaily));
             var balances = balanceAffected ? BankBalances.history(financialItems, zone, nextDaily) : prevBalances;
             var cards = cardAffected ? CardAccounts.index(financialItems, zone, adjusted, nextDaily) : prevCards;
-            var plan = PaydayPlan.today(nextDaily, financialItems, adjusted, LocalDate.now(zone), zone, balances);
+            var plan = PaydayPlan.today(nextDaily, financialItems, adjusted, LocalDate.now(zone), zone, balances,
+                categoryOnly ? nextSpending : null);
             return new IncrementalProjection(nextDaily, nextTotals, nextAnalytics, balances, cards, plan, nextSpending);
         }
 
@@ -161,7 +178,8 @@ final class JournalMutationCoordinator {
         var balances = cardPayLinksChanged(prevDaily, nextDaily)
             ? BankBalances.history(financialItems, zone, nextDaily)
             : prevBalances;
-        var plan = PaydayPlan.today(nextDaily, financialItems, adjusted, LocalDate.now(zone), zone, balances);
+        var plan = PaydayPlan.today(nextDaily, financialItems, adjusted, LocalDate.now(zone), zone, balances,
+            spending.usesDefaultRules() ? spending : null);
         return new IncrementalProjection(nextDaily, totals, analytics, balances, prevCards, plan, spending);
     }
 
@@ -192,5 +210,13 @@ final class JournalMutationCoordinator {
             }
         }
         return false;
+    }
+
+    private static boolean onlyCategoryKeysChanged(DailyLedger before, DailyLedger after) {
+        for (String key : before.keys())
+            if (!key.startsWith("category:") && !before.get(key).equals(after.get(key))) return false;
+        for (String key : after.keys())
+            if (!key.startsWith("category:") && !before.get(key).equals(after.get(key))) return false;
+        return true;
     }
 }

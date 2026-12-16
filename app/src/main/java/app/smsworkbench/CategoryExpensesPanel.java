@@ -69,8 +69,10 @@ final class CategoryExpensesPanel {
     private final Set<Ledger.Message> selected = Collections.newSetFromMap(new IdentityHashMap<>());
     private BigDecimal selectedTotal = BigDecimal.ZERO;
     private DailyLedger lastBackup;
-    private int loadSeq;
-    private boolean closed;
+    private volatile int loadSeq;
+    private long requestedAt;
+    private volatile int filterSeq;
+    private volatile boolean closed;
 
     private record LoadResult(List<Entry> entries, BigDecimal total, Set<Ledger.Message> validSet, long elapsedMs) {}
 
@@ -244,18 +246,18 @@ final class CategoryExpensesPanel {
 
     private void reloadAndDrawAsync() {
         final int seq = ++loadSeq;
-        final long startMs = month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
-        final long endMs = month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
-        host.runOffMain(() -> {
+        long revision = WorkbenchStore.revision();
+        requestedAt = System.nanoTime();
+        var reader = host.categoryReaderFor(category, month);
+        host.readCategory(() -> {
+            if (closed || seq != loadSeq) return null;
             long t0 = System.nanoTime();
-            var expenses = host.categoryExpenses(category, startMs, endMs, System.currentTimeMillis());
-            var messages = new ArrayList<Ledger.Message>(expenses.size());
-            for (var expense : expenses) messages.add(expense.message());
-            host.warmMonthMerchantsOffMain(messages, startMs, endMs);
+            var expenses = reader.run();
             var entries = new ArrayList<Entry>();
             var validSet = Collections.newSetFromMap(new IdentityHashMap<Ledger.Message, Boolean>());
             BigDecimal sum = BigDecimal.ZERO;
             for (var expense : expenses) {
+                if (closed || seq != loadSeq) return null;
                 var m = expense.message();
                 long effectiveMs = Trip.effectiveMs(m, zone);
                 BigDecimal amt = CategorySplit.rupees(expense.paise());
@@ -272,12 +274,21 @@ final class CategoryExpensesPanel {
             return new LoadResult(entries, sum, validSet, elapsedMs);
         }, res -> {
             if (closed || seq != loadSeq) return;
+            if (revision != WorkbenchStore.revision()) {
+                reloadAndDrawAsync();
+                return;
+            }
+            if (res == null) {
+                subtitleView.setText("Could not load expenses. Reopen this category to retry.");
+                return;
+            }
             allEntries.clear();
             allEntries.addAll(res.entries());
             totalAll = res.total();
             selected.retainAll(res.validSet());
             recomputeSelectedTotal();
             refreshChrome();
+            sortedMode = null;
             applyFilterAndSort();
         });
     }
@@ -288,6 +299,9 @@ final class CategoryExpensesPanel {
         String target = host.displayedCategory(edited.message());
         if (target.isEmpty() || category.equals(target)) return;
         if (!allEntries.remove(edited)) return;
+        sortedMode = null;
+        filterSeq++;
+        loadSeq++;
         visibleEntries.remove(edited);
         totalAll = totalAll.subtract(edited.amount());
         if (selected.remove(edited.message())) recomputeSelectedTotal();
@@ -434,20 +448,54 @@ final class CategoryExpensesPanel {
         chip.setLayoutParams(lp);
     }
 
+    private SortMode sortedMode;
+    private List<Entry> sortedEntries = List.of();
+
     private void applyFilterAndSort() {
-        visibleEntries.clear();
+        int request = ++filterSeq;
+        var mode = sortMode;
         String filter = DailyLedger.key(searchQuery);
-        for (var e : allEntries) {
-            if (filter.isEmpty() || e.payeeKey().contains(filter)) visibleEntries.add(e);
-        }
-        visibleEntries.sort((a, b) -> switch (sortMode) {
-            case BIGGEST -> b.amount().compareTo(a.amount());
-            case NEWEST -> Long.compare(b.message().date, a.message().date);
-            case BY_PAYEE -> {
-                int c = a.payee().compareToIgnoreCase(b.payee());
-                yield c != 0 ? c : b.amount().compareTo(a.amount());
+        var ready = mode == sortedMode ? sortedEntries : null;
+        var source = ready == null ? List.copyOf(allEntries) : ready;
+        host.readCategory(() -> {
+            if (closed || request != filterSeq) return null;
+            List<Entry> sorted = source;
+            if (ready == null) {
+                sorted = new ArrayList<>(source);
+                sorted.sort((a, b) -> switch (mode) {
+                    case BIGGEST -> b.amount().compareTo(a.amount());
+                    case NEWEST -> Long.compare(b.message().date, a.message().date);
+                    case BY_PAYEE -> {
+                        int c = a.payee().compareToIgnoreCase(b.payee());
+                        yield c != 0 ? c : b.amount().compareTo(a.amount());
+                    }
+                });
+            }
+            var matches = new ArrayList<Entry>();
+            for (var entry : sorted) {
+                if (filter.isEmpty() || entry.payeeKey().contains(filter)) matches.add(entry);
+            }
+            return List.of(sorted, matches);
+        }, result -> {
+            if (closed || request != filterSeq || result == null) return;
+            sortedMode = mode;
+            sortedEntries = result.get(0);
+            visibleEntries.clear();
+            visibleEntries.addAll(result.get(1));
+            showFilteredRows();
+            if (requestedAt != 0) {
+                long start = requestedAt;
+                requestedAt = 0;
+                int seq = loadSeq;
+                listView.postOnAnimation(() -> {
+                    if (!closed && seq == loadSeq) android.util.Log.i("SmsWorkbenchPerf",
+                        "category_request_to_frame_ms=" + (System.nanoTime() - start) / 1_000_000L);
+                });
             }
         });
+    }
+
+    private void showFilteredRows() {
         boolean empty = visibleEntries.isEmpty();
         listView.setVisibility(empty ? View.GONE : View.VISIBLE);
         emptyView.setVisibility(empty ? View.VISIBLE : View.GONE);

@@ -70,17 +70,31 @@ final class DailyScreen {
 
     private record PreparedResults(List<Ledger.Message> matched, String[] rows, int start, int end) {}
 
+    private DailyLedger.Query lastQuery;
+    private List<Ledger.Message> lastMatches;
+    private Map<String, String> searchDictionary;
+
     void results(DailyLedger.Query query, int page) {
         host.runOffMain(() -> {
-            var matched = new ArrayList<Ledger.Message>();
-            for (var item : messages) if (query.matches(data, reconciled, item, zone)) matched.add(item);
+            if (!query.equals(lastQuery)) {
+                var matches = new ArrayList<Ledger.Message>();
+                for (var item : messages) if (query.matches(data, reconciled, item, zone)) matches.add(item);
+                lastMatches = matches;
+                lastQuery = query;
+            }
+            var matched = lastMatches;
             if (matched.isEmpty()) return new PreparedResults(matched, new String[0], 0, 0);
             int start = page * 35;
             int end = Math.min(matched.size(), start + 35);
-            Map<String, String> loaded;
-            try { loaded = AutoCategorizer.loadDictionary(host.getAssets().open("merchants.json")); }
-            catch (Exception failure) { SafeLog.failure("DailyScreen-site-78", failure); loaded = AutoCategorizer.loadDictionary(null); }
-            final var autoMap = loaded;
+            if (searchDictionary == null) {
+                try (var input = host.getAssets().open("merchants.json")) {
+                    searchDictionary = AutoCategorizer.loadDictionary(input);
+                } catch (Exception failure) {
+                    SafeLog.failure("DailyScreen-search", failure);
+                    searchDictionary = AutoCategorizer.loadDictionary(null);
+                }
+            }
+            var autoMap = searchDictionary;
             String[] rows = matched.subList(start, end).stream().map(item -> {
                 var auto = AutoCategorizer.classify(item, data, autoMap, true);
                 String tag = auto.applied() && AutoCategorizer.CONF_MEDIUM.equals(auto.confidence()) ? " · [Auto: " + auto.category() + "]" : "";
@@ -710,29 +724,37 @@ final class DailyScreen {
     }
 
     private void matchPayment(DueReminder reminder, Runnable changed) {
-        var claimed = new HashSet<String>();
-        for (var message : messages) {
-            String link = data.get("billmatch:" + CategoryReview.fingerprint(message));
-            if (!link.isEmpty()) claimed.add(link);
-        }
-        var candidates = new ArrayList<Ledger.Message>();
-        for (var item : messages) {
-            if (item.date >= reminder.message().date && item.transaction() != null
-                    && (item.transaction().kind == FinanceSms.Kind.EXPENSE || item.transaction().kind == FinanceSms.Kind.TRANSFER)
-                    && item.transaction().amount.compareTo(CategorySplit.rupees(reminder.paise())) == 0
-                    && !reconciled.duplicates().contains(CategoryReview.fingerprint(item))
-                    && !claimed.contains(CategoryReview.fingerprint(item))) candidates.add(item);
-        }
-        if (candidates.isEmpty()) { notice("Match payment", "No unused same-amount payments were found."); return; }
-        PrivacyDialog.builder(host).setTitle("Possible payments")
-            .setItems(candidates.stream().map(item -> DailyLedger.vendor(item) + " · " + day(item)).toArray(String[]::new),
-                (dialog, index) -> {
-                    var selected = candidates.get(index);
-                    PrivacyDialog.builder(host).setTitle("Confirm payment").setMessage(selected.body)
-                        .setNegativeButton("Cancel", null).setPositiveButton("Confirm", (confirmation, which) ->
-                            host.saveDaily(state -> state.with("paid:" + reminder.id(), "1")
-                                .with("billmatch:" + reminder.id(), CategoryReview.fingerprint(selected)), changed)).show();
-                }).setNegativeButton("Cancel", null).show();
+        record Matches(List<Ledger.Message> items, String[] labels) {}
+        host.runOffMain(() -> {
+            var claimed = new HashSet<String>();
+            var candidates = new ArrayList<Ledger.Message>();
+            var amount = CategorySplit.rupees(reminder.paise());
+            for (var item : messages) {
+                String id = CategoryReview.fingerprint(item);
+                String link = data.get("billmatch:" + id);
+                if (!link.isEmpty()) claimed.add(link);
+                if (item.date < reminder.message().date || reconciled.duplicates().contains(id)) continue;
+                var transaction = item.transaction();
+                if (transaction != null && (transaction.kind == FinanceSms.Kind.EXPENSE
+                        || transaction.kind == FinanceSms.Kind.TRANSFER) && transaction.amount.compareTo(amount) == 0)
+                    candidates.add(item);
+            }
+            candidates.removeIf(item -> claimed.contains(CategoryReview.fingerprint(item)));
+            var labels = candidates.stream().map(item -> DailyLedger.vendor(item) + " \u00b7 " + day(item)).toArray(String[]::new);
+            return new Matches(candidates, labels);
+        }, result -> {
+            var candidates = result.items();
+            if (candidates.isEmpty()) { notice("Match payment", "No unused same-amount payments were found."); return; }
+            PrivacyDialog.builder(host).setTitle("Possible payments")
+                .setItems(result.labels(),
+                    (dialog, index) -> {
+                        var selected = candidates.get(index);
+                        PrivacyDialog.builder(host).setTitle("Confirm payment").setMessage(selected.body)
+                            .setNegativeButton("Cancel", null).setPositiveButton("Confirm", (confirmation, which) ->
+                                host.saveDaily(state -> state.with("paid:" + reminder.id(), "1")
+                                    .with("billmatch:" + reminder.id(), CategoryReview.fingerprint(selected)), changed)).show();
+                    }).setNegativeButton("Cancel", null).show();
+        });
     }
 
     private LinearLayout form() {

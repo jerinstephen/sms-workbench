@@ -250,10 +250,14 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
         @Query("SELECT category, SUM(amount_paise) AS totalPaise, COUNT(DISTINCT fingerprint) AS txCount FROM transaction_allocations WHERE flow_type = 'SPEND' AND timestamp >= :startMs AND timestamp < :endMs AND (held_until IS NULL OR held_until <= :nowMs) GROUP BY category ORDER BY totalPaise DESC")
         List<CategorySum> categorySumsBetween(long startMs, long endMs, long nowMs);
 
-        @Query("SELECT * FROM transaction_allocations WHERE flow_type = 'SPEND' AND category = :category "
-            + "AND timestamp >= :since AND amount_paise > 0 AND (held_until IS NULL OR held_until <= :nowMs) "
-            + "ORDER BY timestamp DESC")
-        List<TransactionAllocationRow> categoryCandidates(String category, long since, long nowMs);
+        // transactions.timestamp is the parsed payment time. Allocation timestamps
+        // are receipt times and can be months later for delayed alerts.
+        @Query("SELECT a.fingerprint, a.amount_paise AS paise, t.merchant_display AS merchant "
+            + "FROM transactions t CROSS JOIN transaction_allocations a ON a.fingerprint=t.fingerprint "
+            + "WHERE t.timestamp>=:start AND t.timestamp<:end AND a.category=:category "
+            + "AND a.flow_type='SPEND' AND a.amount_paise>0 AND (a.held_until IS NULL OR a.held_until<=:nowMs) "
+            + "ORDER BY a.timestamp DESC")
+        List<CategoryCandidate> categoryCandidates(String category, long start, long end, long nowMs);
 
         @Query("SELECT merchant, COUNT(*) AS txCount, SUM(effective_spend_paise) AS totalPaise FROM spend_transactions WHERE timestamp >= :startMs AND timestamp < :endMs AND (held_until IS NULL OR held_until <= :nowMs) AND merchant IS NOT NULL AND merchant != '' GROUP BY merchant ORDER BY totalPaise DESC LIMIT :limit")
         List<MerchantSum> topMerchantsBetween(long startMs, long endMs, long nowMs, int limit);
@@ -338,6 +342,12 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
 
         @Insert(onConflict = OnConflictStrategy.REPLACE)
         void upsertDailyPace(DailyPaceRow row);
+    }
+
+    public static class CategoryCandidate {
+        public String fingerprint;
+        public long paise;
+        public String merchant;
     }
 
     public static class CategorySum {

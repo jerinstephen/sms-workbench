@@ -71,6 +71,13 @@ public final class WidgetRedesignCheck {
             historicalPace, null, null, new int[]{50, 100, 200}, false, wednesday, zone, nowMs
         );
         var states = WidgetStateRepository.buildAll(input);
+        var preparedLedger = SpendingLedger.build(msgs, daily, FinanceAdjustments.EMPTY, Collections.emptyMap(),
+            null, null, true, zone, nowMs);
+        var shared = WidgetStateRepository.buildAll(input, preparedLedger);
+        assertEq(shared.pace(), states.pace(), "Reused pace ledger");
+        assertEq(shared.thisMonth(), states.thisMonth(), "Reused monthly ledger");
+        assertEq(shared.plan(), states.plan(), "Reused plan ledger");
+        assertEq(shared.commitments(), states.commitments(), "Reused balance after commitments");
 
         // Balance = 30,000 - 5,000 bills - 10,000 goal = 15,000 free / 15 days = ₹1,000/day, spent today = ₹400, left = ₹600
         assertEq(states.pace().status(), WidgetStateRepository.PaceStatus.NORMAL, "Normal pace status");

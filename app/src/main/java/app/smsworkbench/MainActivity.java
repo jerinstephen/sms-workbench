@@ -76,6 +76,7 @@ public final class MainActivity extends GateActivity {
     int EXPENSE_BAR;
     private final AppExecutors.Scope executors = AppExecutors.newScope();
     final AppExecutors.Lane worker = executors.serial();
+    private final AppExecutors.Lane categoryReader = executors.serial();
     private final AppExecutors.Lane tabWorker = executors.bounded(2);
     private final AppExecutors.Lane homeCardWorker = executors.serial();
     private final AppExecutors.Lane warmWorker = executors.serial();
@@ -412,6 +413,7 @@ public final class MainActivity extends GateActivity {
             openNoticeIfReady();
             runPendingWidgetAction();
             scheduleIdleMaintenance(true);
+            completeArchiveWaiters();
         };
         runBackground(task, done);
     }
@@ -446,6 +448,8 @@ public final class MainActivity extends GateActivity {
         shortcuts.setDynamicShortcuts(Collections.singletonList(checkBuy));
     }
 
+    private Map<String, Ledger.Message> messagesById = Collections.emptyMap();
+
     private void runPendingWidgetAction() {
         if (pendingWidgetAction == null) return;
         if (!archiveReady) { if (store != null) loadFullInboxAsync(android.os.SystemClock.elapsedRealtime(), summaryReady); return; }
@@ -464,12 +468,8 @@ public final class MainActivity extends GateActivity {
         } else if (WidgetType.ROUTE_LABEL_SPENDING.equals(action)) {
             whenUnlocked(this::bulkReview);
         } else if (WidgetType.ROUTE_NEEDS_YOU.equals(action) && fp != null && !fp.isEmpty()) {
-            for (var m : messages) {
-                if (fp.equals(m.fingerprint())) {
-                    whenUnlocked(() -> showMessage(m));
-                    break;
-                }
-            }
+            var message = messagesById.get(fp);
+            if (message != null) whenUnlocked(() -> showMessage(message));
         }
     }
 
@@ -491,7 +491,8 @@ public final class MainActivity extends GateActivity {
             return new InboxData(synced == null ? store.read() : synced);
         }, data -> {
             setInbox(data);
-            for(var message:messages) if(message.fingerprint().equals(path.get(1))){
+            var message = messagesById.get(path.get(1));
+            if (message != null) {
                 if ("paid".equals(path.get(0)) || "snooze".equals(path.get(0))) {
                     var bill = DueReminder.from(message,daily);
                     if (bill == null || bill.closed(daily)) return;
@@ -1227,6 +1228,8 @@ public final class MainActivity extends GateActivity {
     }
 
     @Override protected void onLockCleared() {
+        recoveredMonths.clear();
+        archiveWaiters.clear();
         renderedDestination = null;
         renderedThemeHash = Integer.MIN_VALUE;
         renderedContentSignature = 0L;
@@ -1525,6 +1528,29 @@ public final class MainActivity extends GateActivity {
         return cachedPreparedValue(CACHE_ACTIVITY, targetMonth, ActivityScreenBinder.Prepared.class);
     }
 
+    private record RecoveredMonth(long revision, YearMonth month, ZoneId zone, List<Ledger.Message> rows) {}
+    private final Object recoveryLock = new Object();
+    private final PreparedCache<YearMonth, RecoveredMonth> recoveredMonths = new PreparedCache<>(3);
+
+    private List<Ledger.Message> recoverActivityRange(WorkbenchStore source, YearMonth month,
+            ZoneId zone, long start, long end) throws Exception {
+        synchronized (recoveryLock) {
+            long revision = WorkbenchStore.revision();
+            long epoch = PreparedCache.clearEpoch();
+            var previous = recoveredMonths.get(month);
+            if (previous != null && previous.revision() == revision && previous.zone().equals(zone)) return previous.rows();
+            var rows = new ArrayList<Ledger.Message>();
+            for (var item : source.read().inbox().messages()) {
+                long time = Trip.effectiveMs(item, zone);
+                if (time >= start && time < end) rows.add(item);
+            }
+            var result = new RecoveredMonth(revision, month, zone, List.copyOf(rows));
+            if (epoch == PreparedCache.clearEpoch() && revision == WorkbenchStore.revision())
+                recoveredMonths.put(month, result);
+            return result.rows();
+        }
+    }
+
     private ActivityScreenBinder.Prepared computeActivityPrepared(
             YearMonth targetMonth,
             Set<YearMonth> knownMonths,
@@ -1554,10 +1580,7 @@ public final class MainActivity extends GateActivity {
             if (!hasMonthRows && knownMonths.contains(targetMonth)) {
                 // An index can have the right row count but missing financial flags or
                 // timestamps outside the padded range. Recover from the saved messages.
-                rangeMsgs = activeStore.read().inbox().messages().stream().filter(m -> {
-                    long time = Trip.effectiveMs(m, z);
-                    return time >= padStart && time < padEnd;
-                }).collect(java.util.stream.Collectors.toList());
+                rangeMsgs = recoverActivityRange(activeStore, targetMonth, z, padStart, padEnd);
             }
             var rules = activeStore.allPayeeRules();
             return ActivityScreenBinder.prepareForMonth(
@@ -4521,6 +4544,7 @@ public final class MainActivity extends GateActivity {
 
     final class InboxData {
         final List<Ledger.Message> items;
+        final Map<String, Ledger.Message> byId;
         final Set<String> deleted;
         final Map<YearMonth, Map<String, BigDecimal>> totals;
         final Map<YearMonth, MonthAnalytics> analytics;
@@ -4547,6 +4571,7 @@ public final class MainActivity extends GateActivity {
 
         InboxData(DailyLedger nextDaily) {
             this.items = messages;
+            this.byId = messagesById;
             this.deleted = deletedMessages;
             this.adjusted = adjustments;
             this.financial = !financialMessagesCache.isEmpty() || items.isEmpty()
@@ -4570,6 +4595,8 @@ public final class MainActivity extends GateActivity {
         InboxData(Archive.State state, FinanceAdjustments adjusted, DailyLedger finance) {
             var projection = new FinancialProjection(state, adjusted, finance, store, demo, zone);
             this.items = projection.items;
+            this.byId = new HashMap<>();
+            for (var item : items) byId.putIfAbsent(item.fingerprint(), item);
             this.deleted = projection.deleted;
             this.totals = projection.totals;
             this.analytics = projection.analytics;
@@ -4584,17 +4611,21 @@ public final class MainActivity extends GateActivity {
         }
     }
 
+    private final List<Runnable> archiveWaiters = new ArrayList<>();
+
+    private void completeArchiveWaiters() {
+        var actions = new ArrayList<>(archiveWaiters);
+        archiveWaiters.clear();
+        for (var action : actions) if (!isDestroyed() && !isFinishing()) action.run();
+    }
+
     void withFullArchive(Runnable action) {
         if (archiveReady || demo || store == null) {
             action.run();
             return;
         }
-        var activeStore = store;
-        runBackground(() -> new InboxData(activeStore.read()), data -> {
-            setInbox(data);
-            archiveReady = true;
-            action.run();
-        });
+        archiveWaiters.add(action);
+        if (!loadingArchive) loadFullInboxAsync(android.os.SystemClock.elapsedRealtime(), summaryReady);
     }
 
     DailyScreen dailyScreen() { return new DailyScreen(this, zone, month, messages, adjustments, daily); }
@@ -4776,32 +4807,58 @@ public final class MainActivity extends GateActivity {
             });
     }
 
-    List<WorkbenchStore.CategoryExpense> categoryExpenses(String category, long start, long end, long now)
-            throws Exception {
-        var ledger = cachedSpendingLedger;
-        if (!archiveReady && !demo && store != null && store.hasFreshTransactionIndex(daily, adjustments)) {
-            var indexed = store.categoryExpenses(category, start, end, now, zone);
-            if (indexed != null) return indexed;
-        }
-        if (!archiveReady && !demo || ledger == null || ledger.allRows().isEmpty()) {
-            var rows = ensureMessagesLoadedForPanel();
-            ledger = cachedSpendingLedger;
-            if (ledger == null || ledger.allRows().isEmpty()) {
-                ledger = SpendingLedger.build(rows, daily, adjustments, null, null, null, true, zone, now);
+    <T> void readCategory(Task<T> read, java.util.function.Consumer<T> done) {
+        long epoch = PreparedCache.clearEpoch();
+        categoryReader.execute(() -> {
+            T result;
+            try {
+                result = read.run();
+            } catch (Exception failure) {
+                SafeLog.failure("Category-read", failure);
+                result = null;
             }
-        }
-        var result = new ArrayList<WorkbenchStore.CategoryExpense>();
-        for (var row : ledger.allRows()) {
-            Long amount = row.categoryPaise().get(category);
-            if (amount == null || amount <= 0 || !row.countsAsSpend(now)) continue;
-            long time = Trip.effectiveMs(row.message(), zone);
-            if (time >= start && time < end) result.add(new WorkbenchStore.CategoryExpense(row.message(), amount));
-        }
-        return result;
+            T value = result;
+            runOnUiThread(() -> {
+                if (!isDestroyed() && !isFinishing() && epoch == PreparedCache.clearEpoch() && isUiUnlocked()) done.accept(value);
+            });
+        });
     }
 
-    void warmMonthMerchantsOffMain(List<Ledger.Message> msgs, long startMs, long endMs) {
-        if (store != null && !demo) store.warmMonthMerchants(msgs, startMs, endMs);
+    Task<List<WorkbenchStore.CategoryExpense>> categoryReaderFor(String category, YearMonth target) {
+        var snapshot = cachedSpendingLedger;
+        var source = demo ? null : store;
+        var journal = daily;
+        var adjusted = adjustments;
+        var rows = messages;
+        var z = zone;
+        boolean full = archiveReady || demo;
+        return () -> {
+            long now = System.currentTimeMillis();
+            long start = target.atDay(1).atStartOfDay(z).toInstant().toEpochMilli();
+            long end = target.plusMonths(1).atDay(1).atStartOfDay(z).toInstant().toEpochMilli();
+            var ledger = snapshot;
+            if (!full && source != null) {
+                if (source.hasFreshTransactionIndex(journal, adjusted)) {
+                    var indexed = source.categoryExpenses(category, start, end, now, z);
+                    if (indexed != null) return indexed;
+                }
+                // Use the prepared ledger directly, without posting a full InboxData to the UI.
+                var state = source.readFinanceState().data();
+                ledger = SpendingLedger.build(state.inbox().messages(), state.daily(), state.adjustments(),
+                    source.allPayeeRules(), null, null, true, z, now);
+            } else if (ledger == null || ledger.allRows().isEmpty()) {
+                ledger = SpendingLedger.build(rows, journal, adjusted, null, null, null, true, z, now);
+            }
+            var result = new ArrayList<WorkbenchStore.CategoryExpense>();
+            for (var item : ledger.messagesInMonth(target, z)) {
+                var row = ledger.rowFor(item.fingerprint());
+                Long amount = row.categoryPaise().get(category);
+                if (amount == null || amount <= 0 || !row.countsAsSpend(now)) continue;
+                if (row.merchantDisplay() != null && !row.merchantDisplay().isEmpty()) item.cacheMerchant(row.merchantDisplay());
+                result.add(new WorkbenchStore.CategoryExpense(item, amount));
+            }
+            return result;
+        };
     }
 
     Set<String> usedRepaymentSms() {
@@ -4831,18 +4888,18 @@ public final class MainActivity extends GateActivity {
 
     private void saveHomeSummaryAsync(InboxData data) {
         if (demo || store == null) return;
-        int autoCount = 0;
-        for (var r : data.derived) {
-            if (r.categorySource() != null && !AutoCategorizer.SOURCE_USER.equals(r.categorySource())
-                    && !AutoCategorizer.SOURCE_RULE.equals(r.categorySource())) {
-                autoCount++;
-            }
-        }
-        final int finalAuto = autoCount;
         final long capturedRevision = WorkbenchStore.revision();
         final long capturedInboxRevision = WorkbenchStore.inboxRevision();
         maintenanceWorker.execute(() -> {
             if (capturedRevision != WorkbenchStore.revision() || capturedInboxRevision != WorkbenchStore.inboxRevision()) return;
+            int autoCount = 0;
+            for (var r : data.derived) {
+                if (r.categorySource() != null && !AutoCategorizer.SOURCE_USER.equals(r.categorySource())
+                        && !AutoCategorizer.SOURCE_RULE.equals(r.categorySource())) {
+                    autoCount++;
+                }
+            }
+            final int finalAuto = autoCount;
             var summary = store.computeHomeSummary(
                 data.items.size(), finalAuto, data.finance, data.adjusted, zone,
                 data.totals, data.analytics, data.balances, data.cards, data.plan
@@ -4867,6 +4924,7 @@ public final class MainActivity extends GateActivity {
         }
         appliedInboxRevision = WorkbenchStore.inboxRevision();
         messages = data.items;
+        messagesById = data.byId;
         deletedMessages = data.deleted;
         spendingByMonth = data.totals;
         analytics = data.analytics;
@@ -4975,7 +5033,11 @@ public final class MainActivity extends GateActivity {
         int index = updated.indexOf(item);
         if (index < 0) return;
         updated.set(index, new Ledger.Message(item.sender, item.body, item.date, item.type, !item.starred, item.categoryOverride, item.split, item.people));
-        run(() -> { save(updated); return updated; }, result -> { messages = result; render(); });
+        run(() -> { save(updated); return updated; }, result -> {
+            messages = result;
+            messagesById.put(item.fingerprint(), result.get(index));
+            render();
+        });
     }
 
     void save(List<Ledger.Message> data) throws Exception {
@@ -5045,6 +5107,7 @@ public final class MainActivity extends GateActivity {
         }
         @Override public void onTaskFailed(boolean userInitiated, Exception error) {
             loadingArchive = false;
+            archiveWaiters.clear();
             freshnessState = "failed";
             updateBusyBar();
             render();

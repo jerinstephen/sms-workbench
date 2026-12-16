@@ -829,19 +829,20 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
 
     List<CategoryExpense> categoryExpenses(String category, long start, long end, long now, java.time.ZoneId zone)
             throws Exception {
-        // Trip accepts a payment time up to a day ahead of receipt. Delayed alerts
-        // can arrive arbitrarily late, so apply the upper bound after decoding.
-        var candidates = db.spending().categoryCandidates(category, start - 86_400_000L, now);
-        var amounts = new java.util.LinkedHashMap<String, Long>();
-        for (var row : candidates) amounts.put(row.fingerprint, row.amountPaise);
-        var decoded = decodeMessagesForFingerprints(new ArrayList<>(amounts.keySet()));
-        if (decoded.size() != amounts.size()) return null;
+        // Allow zone changes since indexing. Confirm exact boundaries after decode.
+        long pad = 2 * 86_400_000L;
+        var candidates = db.spending().categoryCandidates(category, start - pad, end + pad, now);
+        var byId = new java.util.LinkedHashMap<String, WorkbenchDatabase.CategoryCandidate>();
+        for (var row : candidates) byId.put(row.fingerprint, row);
+        var decoded = decodeMessagesForFingerprints(new ArrayList<>(byId.keySet()));
+        if (decoded.size() != byId.size()) return null;
         var result = new ArrayList<CategoryExpense>();
         for (var message : decoded) {
             long time = Trip.effectiveMs(message, zone);
-            Long paise = amounts.get(message.fingerprint());
-            if (paise == null) return null;
-            if (time >= start && time < end) result.add(new CategoryExpense(message, paise));
+            var row = byId.get(message.fingerprint());
+            if (row == null) return null;
+            if (row.merchant != null) message.cacheMerchant(row.merchant);
+            if (time >= start && time < end) result.add(new CategoryExpense(message, row.paise));
         }
         return result;
     }

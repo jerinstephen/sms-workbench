@@ -42,6 +42,7 @@ final class WidgetStateLoader {
         Map<String, BigDecimal> monthCatTotals = null;
         CommitmentModels.CommitmentsSnapshot commitmentsSnap = null;
         boolean commitmentsFailed = false;
+        SpendingLedger paceLedger = null;
         WorkbenchStore loadedStore = null;
         WorkbenchData loadedFinanceData = null;
 
@@ -86,8 +87,8 @@ final class WidgetStateLoader {
             if (!dailyPaceMap.containsKey(today.toString())) {
                 var mergedRules = new LinkedHashMap<>(PayeeRule.fromDaily(daily));
                 if (rules != null) mergedRules.putAll(rules);
-                var spending = SpendingLedger.build(messages, daily, adjustments, mergedRules, null, null, true, zone, nowMs);
-                long computedPace = WidgetStateRepository.computeDailyPacePaiseToRecord(daily, spending, histories, today, zone);
+                paceLedger = SpendingLedger.build(messages, daily, adjustments, mergedRules, null, null, true, zone, nowMs);
+                long computedPace = WidgetStateRepository.computeDailyPacePaiseToRecord(daily, paceLedger, histories, today, zone);
                 if (computedPace > 0L) {
                     var todayRow = new WorkbenchDatabase.DailyPaceRow();
                     todayRow.date = today.toString();
@@ -109,7 +110,7 @@ final class WidgetStateLoader {
             monthSpendPaise, monthCatTotals, chips, hidden, today, zone, nowMs,
             commitmentsSnap, commitmentsFailed
         );
-        var states = WidgetStateRepository.buildAll(input);
+        var states = WidgetStateRepository.buildAll(input, paceLedger);
         return new LoadedData(input, states, loadedStore, loadedFinanceData);
     }
 

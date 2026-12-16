@@ -176,6 +176,12 @@ final class PaydayPlan {
 
     static Today today(DailyLedger ledger, List<Ledger.Message> messages, FinanceAdjustments adjusted,
                        LocalDate today, ZoneId zone, List<BankBalances.History> histories) {
+        return today(ledger, messages, adjusted, today, zone, histories, null);
+    }
+
+    static Today today(DailyLedger ledger, List<Ledger.Message> messages, FinanceAdjustments adjusted,
+                       LocalDate today, ZoneId zone, List<BankBalances.History> histories,
+                       SpendingLedger prepared) {
         LocalDate payday;
         try { payday = LocalDate.parse(ledger.get("payday:date")); }
         catch (DateTimeException missing) { payday = autoPayday(messages,today,zone); }
@@ -184,7 +190,7 @@ final class PaydayPlan {
         BigDecimal balance = manual.isEmpty() ? balanceOf(histories) : amount(manual);
         BigDecimal room = balance.subtract(amount(ledger.get("payday:goal"))).subtract(amount(ledger.get("payday:bills")));
         long since = ledger.number(ledger.get("payday:since"));
-        var spending = SpendingLedger.build(messages, ledger, adjusted, null, null, null, true, zone, System.currentTimeMillis());
+        var spending = prepared != null ? prepared : SpendingLedger.build(messages, ledger, adjusted, null, null, null, true, zone, System.currentTimeMillis());
         long nowMs = System.currentTimeMillis();
         BigDecimal spent = BigDecimal.ZERO;
         for (var r : spending.allRows()) {

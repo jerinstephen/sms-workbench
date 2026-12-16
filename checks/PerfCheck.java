@@ -112,6 +112,24 @@ public final class PerfCheck {
         var optReview = new ReviewBatch(financial, daily, adjusted);
         long f7 = System.nanoTime();
 
+        var preparedLedger = SpendingLedger.build(financial, daily, adjusted, null, null, null, true, zone, midday);
+        assert preparedLedger.usesDefaultRules();
+        long reuseStart = System.nanoTime();
+        var reusedPlan = PaydayPlan.today(daily, financial, adjusted, today, zone, optBalances, preparedLedger);
+        long reuseEnd = System.nanoTime();
+        assert optPlan.equals(reusedPlan) : "Payday changed when reusing the financial ledger";
+        var groups = new TreeMap<YearMonth, List<Ledger.Message>>();
+        for (var m : financial) {
+            var key = YearMonth.from(Trip.effectiveInstant(m, zone).atZone(zone));
+            groups.computeIfAbsent(key, ignored -> new ArrayList<>()).add(m);
+        }
+        for (var group : groups.entrySet()) {
+            var indexed = preparedLedger.messagesInMonth(group.getKey(), zone);
+            assert indexed.equals(group.getValue()) : "Month membership or order changed";
+            assert indexed == preparedLedger.messagesInMonth(group.getKey(), zone) : "Repeated month lookup rebuilt rows";
+        }
+        System.out.printf(Locale.ENGLISH, "30k payday with existing ledger (ms): %.1f%n", (reuseEnd - reuseStart) / 1e6);
+
         // Correctness assertions: cached/filtered == fresh
         assert optTotals.equals(totals) : "Totals mismatch";
         assert optAnalytics.keySet().equals(analytics.keySet()) : "Analytics months mismatch";

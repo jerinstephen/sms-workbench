@@ -61,7 +61,8 @@ final class FinancialProjection {
         long t3 = System.nanoTime();
         this.balances = BankBalances.history(financialItems, zone, finance);
         long t4 = System.nanoTime();
-        this.plan = PaydayPlan.today(finance, financialItems, adjusted, LocalDate.now(zone), zone, balances);
+        this.plan = PaydayPlan.today(finance, financialItems, adjusted, LocalDate.now(zone), zone, balances,
+            spending.usesDefaultRules() ? spending : null);
         long t5 = System.nanoTime();
         this.cards = CardAccounts.index(financialItems, zone, adjusted, finance);
         this.derived = canQueryStore

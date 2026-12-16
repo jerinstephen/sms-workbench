@@ -116,23 +116,33 @@ final class OriginalExpenses {
         screen.show();
     }
 
+    private int generation;
     private void select(YearMonth month) {
         monthBar.removeAllViews();
         screen.month(monthBar, month, this::select);
-        var expenses = new ArrayList<Expense>();
-        for (var item : messages) {
-            var received = Trip.effectiveInstant(item, zone).atZone(zone);
-            if (!YearMonth.from(received).equals(month)) continue;
-            var parts = data.allocations(reconciled, item);
-            if (parts.isEmpty()) continue;
-            var title = DailyLedger.vendor(item);
-            var detail = TIME.format(received) + " · " + screen.host.paymentMethod(item);
-            expenses.add(new Expense(item, received.toLocalDate(), title, detail, Ledger.total(parts),
-                (title + " " + item.sender).toLowerCase(Locale.ROOT)));
-        }
-        expenses.sort(Comparator.comparingLong((Expense expense) -> Trip.effectiveMs(expense.message(), zone)).reversed());
-        monthRows = expenses;
+        int request = ++generation;
+        monthRows = Collections.emptyList();
         filter();
+        empty.setText("Loading expenses...");
+        screen.host.runOffMain(() -> {
+            var expenses = new ArrayList<Expense>();
+            for (var item : messages) {
+                var received = Trip.effectiveInstant(item, zone).atZone(zone);
+                if (!YearMonth.from(received).equals(month)) continue;
+                var parts = data.allocations(reconciled, item);
+                if (parts.isEmpty()) continue;
+                var title = DailyLedger.vendor(item);
+                var detail = TIME.format(received) + " · " + screen.host.paymentMethod(item);
+                expenses.add(new Expense(item, received.toLocalDate(), title, detail, Ledger.total(parts),
+                    (title + " " + item.sender).toLowerCase(Locale.ROOT)));
+            }
+            expenses.sort(Comparator.comparingLong((Expense expense) -> Trip.effectiveMs(expense.message(), zone)).reversed());
+            return expenses;
+        }, result -> {
+            if (generation != request) return;
+            monthRows = result;
+            filter();
+        });
     }
 
     private void filter() {

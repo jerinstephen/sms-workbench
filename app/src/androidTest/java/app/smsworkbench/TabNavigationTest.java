@@ -439,6 +439,19 @@ public final class TabNavigationTest {
             }
             long revBefore = WorkbenchStore.revision();
             store.putDailyOnly(d -> d.with("category:" + mDec.fingerprint(), "Shopping"));
+            var nextJournal = store.read().daily();
+            var balances = BankBalances.history(data.inbox().messages(), zone, data.daily());
+            var cards = CardAccounts.index(data.inbox().messages(), zone, data.adjustments(), data.daily());
+            var projection = JournalMutationCoordinator.projectDailyUpdate(store, false, zone, data.daily(),
+                nextJournal, data.adjustments(), data.inbox().messages(), fullLedger,
+                Map.of(nov, novSummary.totals(), dec, decSummary.totals()),
+                MonthAnalytics.index(data.inbox().messages(), zone, data.adjustments(), data.daily()), balances, cards);
+            assertSame(balances, projection.balances());
+            assertSame(cards, projection.cards());
+            assertEquals(PaydayPlan.today(nextJournal, data.inbox().messages(), data.adjustments(),
+                LocalDate.now(zone), zone, balances), projection.plan());
+            assertEquals(store.spendCategoryTotals(dec, zone), projection.totals().get(dec));
+            assertEquals(novSummary.totals(), projection.totals().get(nov));
             var moved = store.categoryExpenses("Shopping", start, end, nowMs, zone);
             assertEquals(1, moved.size());
             assertEquals(mDec.fingerprint(), moved.get(0).message().fingerprint());
