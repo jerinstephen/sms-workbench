@@ -62,8 +62,11 @@ final class TransferDetector {
             ZoneId zone
     ) {
         if (message == null || messages == null) return null;
+        return lookup(message, detect(messages, daily, adjustments, payeeRules, zone == null ? ZoneId.systemDefault() : zone));
+    }
+
+    static Suggestion lookup(Ledger.Message message, Map<String, Suggestion> all) {
         String fp = message.fingerprint();
-        var all = detect(messages, daily, adjustments, payeeRules, zone == null ? ZoneId.systemDefault() : zone);
         var direct = all.get(fp);
         if (direct != null) return direct;
         for (var s : all.values()) {

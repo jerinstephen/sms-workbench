@@ -215,12 +215,17 @@ final class CategoryDialogCoordinator {
                 host.saveTransactionCategory(message, chosen == null ? "" : chosen, returnToList, onPanelEdited);
                 return;
             }
-            int index = host.messages.indexOf(message);
-            if (index < 0) { host.toast("This message changed. Reopen it to edit the category."); return; }
-            var changed = new ArrayList<>(host.messages);
-            changed.set(index, message.withCategory(chosen));
-            finishCategoryEdit(host, host.new InboxData(changed),
-                onPanelEdited != null ? () -> onPanelEdited.accept(true) : returnToList, onPanelEdited != null);
+            host.run(() -> {
+                int index = host.messages.indexOf(message);
+                if (index < 0) return null;
+                var changed = new ArrayList<>(host.messages);
+                changed.set(index, message.withCategory(chosen));
+                return host.new InboxData(changed);
+            }, result -> {
+                if (result == null) { host.toast("This message changed. Reopen it to edit the category."); return; }
+                finishCategoryEdit(host, result,
+                    onPanelEdited != null ? () -> onPanelEdited.accept(true) : returnToList, onPanelEdited != null);
+            });
         });
     }
 
@@ -418,16 +423,17 @@ final class CategoryDialogCoordinator {
             String notice
     ) {
         if (host.busy) { host.toast("Another operation is in progress."); return; }
-        int index = host.messages.indexOf(item);
-        if (index < 0) { host.toast("This expense changed. Reopen it to edit."); return; }
-        var changed = new ArrayList<>(host.messages);
-        changed.set(index, replacement);
         boolean sample = host.demo;
         host.run(() -> {
+            int index = host.messages.indexOf(item);
+            if (index < 0) return null;
+            var changed = new ArrayList<>(host.messages);
+            changed.set(index, replacement);
             var data = host.new InboxData(changed);
             if (!sample) host.save(changed);
             return data;
         }, data -> {
+            if (data == null) { host.toast("This expense changed. Reopen it to edit."); return; }
             editor.dismiss();
             host.setInbox(data);
             host.render();

@@ -2166,6 +2166,27 @@ public final class MainActivity extends GateActivity {
             }
         );
         content.addView(view);
+        if (prepared != null) new BigSpendsTable(this, zone).attach(content, month);
+    }
+
+    Task<List<BigSpends>> largestPaymentsFor(YearMonth period) {
+        var ledger = cachedSpendingLedger;
+        var source = demo ? null : store;
+        var journal = daily;
+        var adjusted = adjustments;
+        var z = zone;
+        var rows = messages;
+        return () -> {
+            long now = System.currentTimeMillis();
+            if (source != null && source.hasFreshTransactionIndex(journal, adjusted))
+                return source.largestPayments(period, z, now);
+            if (ledger != null) return BigSpends.top(ledger, period, z, now);
+            if (source == null) return BigSpends.top(SpendingLedger.build(rows, journal, adjusted,
+                PayeeRule.fromDaily(journal), null, null, true, z, now), period, z, now);
+            var state = source.readFinanceState().data();
+            return BigSpends.top(SpendingLedger.build(state.inbox().messages(), state.daily(), state.adjustments(),
+                source.allPayeeRules(), null, null, true, z, now), period, z, now);
+        };
     }
 
     private void chooseInsightsMonth() {
@@ -3120,7 +3141,6 @@ public final class MainActivity extends GateActivity {
             }
         );
         body.addView(sheetView);
-        screen.show();
     }
 
     private record PauseSheetPrep(PaydayPlan.PaceSnapshot snap, List<WaitListStore.Item> waiting, PriceInTerms.Config terms) {}
@@ -3383,9 +3403,43 @@ public final class MainActivity extends GateActivity {
         var body = screen.body();
         screen.scroll().addView(body);
         var rules = store != null && !demo ? store.payeeRulesForUi(daily) : PayeeRule.fromDaily(daily);
+        // An explicit classification cannot be a transfer suggestion. Reopening after
+        // a save can bind immediately without scanning the inbox a second time.
+        if (TransferDetector.resolveExplicitFlow(message, daily, rules) != null
+                || "1".equals(daily.get("flowdismiss:" + message.fingerprint()))) {
+            bindPayment(screen, body, message, transaction, displayedAmount, rules, null);
+            screen.show();
+            return;
+        }
+        var rows = messages;
+        var journal = daily;
+        var adjusted = adjustments;
+        var ledger = cachedSpendingLedger;
+        var z = zone;
+        var loading = text(body, "Loading Payment...", 15, MUTED, false);
+        screen.show();
+        readCategory(() -> {
+            var suggestion = ledger == null
+                ? TransferDetector.findSuggestionFor(message, rows, journal, adjusted, rules, z)
+                : TransferDetector.lookup(message, ledger.suggestions());
+            return java.util.Optional.ofNullable(suggestion);
+        }, result -> {
+            if (!loading.isAttachedToWindow()) return;
+            if (result == null || daily != journal || messages != rows) {
+                loading.setText("Payment changed or unavailable. Close and reopen to refresh.");
+                return;
+            }
+            body.removeView(loading);
+            bindPayment(screen, body, message, transaction, displayedAmount, rules, result.orElse(null));
+        });
+    }
+
+    private void bindPayment(FinancePanel screen, LinearLayout body, Ledger.Message message,
+                             FinanceSms.Transaction transaction, BigDecimal displayedAmount,
+                             Map<String, PayeeRule> rules, TransferDetector.Suggestion suggestion) {
         BigDecimal amt = displayedAmount == null ? transaction.amount : displayedAmount;
         View sheetView = PaymentSheetBinder.inflateAndBind(
-            this, body, screen.theme, message, transaction, amt, messages, daily, adjustments, rules, zone,
+            this, body, screen.theme, message, transaction, amt, messages, daily, suggestion, rules, zone,
             activeUndoLabel,
             activeUndoAction == null ? null : () -> {
                 Runnable undo = activeUndoAction;
@@ -3517,7 +3571,6 @@ public final class MainActivity extends GateActivity {
             }
         );
         body.addView(sheetView);
-        screen.show();
     }
 
     private void recordNotMeAlert(Ledger.Message message, BigDecimal amount) {
@@ -4720,13 +4773,21 @@ public final class MainActivity extends GateActivity {
     }
 
     <T> void readCategory(Task<T> read, java.util.function.Consumer<T> done) {
+        readPanel(categoryReader, read, done);
+    }
+
+    <T> void readPayeeCount(Task<T> read, java.util.function.Consumer<T> done) {
+        readPanel(tabWorker, read, done);
+    }
+
+    private <T> void readPanel(java.util.concurrent.Executor lane, Task<T> read, java.util.function.Consumer<T> done) {
         long epoch = PreparedCache.clearEpoch();
-        categoryReader.execute(() -> {
+        lane.execute(() -> {
             T result;
             try {
                 result = read.run();
             } catch (Exception failure) {
-                SafeLog.failure("Category-read", failure);
+                SafeLog.failure("Panel-read", failure);
                 result = null;
             }
             T value = result;

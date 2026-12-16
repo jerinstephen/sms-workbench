@@ -429,6 +429,8 @@ public final class TabNavigationTest {
                 store.allPayeeRules(), null, null, true, zone, nowMs);
             assertEquals(fullLedger.categoryTotals(dec, zone), decSummary.totals());
             assertEquals(fullLedger.categoryTotals(nov, zone), novSummary.totals());
+            assertEquals(BigSpends.top(fullLedger, nov, zone, nowMs), store.largestPayments(nov, zone, nowMs));
+            assertEquals(BigSpends.top(fullLedger, dec, zone, nowMs), store.largestPayments(dec, zone, nowMs));
 
             long start = dec.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
             long end = dec.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();

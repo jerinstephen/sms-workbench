@@ -37,6 +37,25 @@ final class PaymentSheetBinder {
 
     private PaymentSheetBinder() {}
 
+    private static int countOtherPayments(List<Ledger.Message> allMessages, DailyLedger daily,
+                                          Ledger.Message message, String payeeKey) {
+        int otherCount = 0;
+        if (!payeeKey.isEmpty()) {
+            String myFp = message.fingerprint();
+            for (var m : allMessages) {
+                if (m.fingerprint().equals(myFp) || m.transaction() == null || m.transaction().kind == FinanceSms.Kind.BILL) continue;
+                if (daily.flowTypeSource(m) == FlowTypeSource.USER) continue;
+                String k = PayeeRule.normalizeKey(CategoryReview.merchant(m));
+                if (k.isEmpty()) {
+                    var mp = TransactionParties.from(m, m.transaction().kind == FinanceSms.Kind.CREDIT);
+                    k = PayeeRule.normalizeKey(m.transaction().kind == FinanceSms.Kind.CREDIT ? mp.from() : mp.to());
+                }
+                if (payeeKey.equals(k)) otherCount++;
+            }
+        }
+        return otherCount;
+    }
+
     static View inflateAndBind(
             MainActivity activity,
             LinearLayout container,
@@ -46,7 +65,7 @@ final class PaymentSheetBinder {
             BigDecimal displayedAmount,
             List<Ledger.Message> allMessages,
             DailyLedger daily,
-            FinanceAdjustments adjustments,
+            TransferDetector.Suggestion suggestion,
             Map<String, PayeeRule> rules,
             ZoneId zone,
             String activeUndoLabel,
@@ -105,7 +124,6 @@ final class PaymentSheetBinder {
 
         FlowType currentFlow = daily.flowType(message, rules);
         FlowTypeSource currentFlowSource = daily.flowTypeSource(message);
-        var suggestion = TransferDetector.findSuggestionFor(message, allMessages, daily, adjustments, rules, zone);
 
         // Hero card
         heroCard.setVariant(WorkbenchCardView.VARIANT_SURFACE, theme);
@@ -135,28 +153,18 @@ final class PaymentSheetBinder {
         if (rawPayee.isEmpty()) rawPayee = party.isEmpty() ? activity.sender(message) : party;
         String payeeKey = PayeeRule.normalizeKey(rawPayee);
         String payeeDisplay = rawPayee.isEmpty() ? "This Payee" : rawPayee;
-        int otherCount = 0;
-        if (!payeeKey.isEmpty()) {
-            String myFp = message.fingerprint();
-            for (var m : allMessages) {
-                if (m.fingerprint().equals(myFp) || m.transaction() == null || m.transaction().kind == FinanceSms.Kind.BILL) continue;
-                if (daily.flowTypeSource(m) == FlowTypeSource.USER) continue;
-                String k = PayeeRule.normalizeKey(CategoryReview.merchant(m));
-                if (k.isEmpty()) {
-                    var mp = TransactionParties.from(m, m.transaction().kind == FinanceSms.Kind.CREDIT);
-                    k = PayeeRule.normalizeKey(m.transaction().kind == FinanceSms.Kind.CREDIT ? mp.from() : mp.to());
-                }
-                if (payeeKey.equals(k)) otherCount++;
-            }
-        }
         boolean showRemember = tx.kind != FinanceSms.Kind.BILL && !payeeKey.isEmpty() && currentFlow != FlowType.NOT_ME;
         if (showRemember) {
             rememberCard.setVisibility(View.VISIBLE);
             rememberCard.setVariant(WorkbenchCardView.VARIANT_SURFACE, theme);
             rememberTitle.setText("Remember for " + payeeDisplay);
-            rememberSub.setText(otherCount > 0
-                ? "Applies to " + otherCount + (otherCount == 1 ? " other payment" : " other payments")
-                : "Applies to future payments");
+            rememberSub.setText("Applies to matching payments");
+            activity.readPayeeCount(() -> countOtherPayments(allMessages, daily, message, payeeKey), count -> {
+                if (count == null || !rememberSub.isAttachedToWindow()) return;
+                rememberSub.setText(count > 0
+                    ? "Applies to " + count + (count == 1 ? " other payment" : " other payments")
+                    : "Applies to future payments");
+            });
             rememberSwitch.setChecked(true);
         }
 

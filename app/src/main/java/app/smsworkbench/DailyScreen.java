@@ -128,7 +128,10 @@ final class DailyScreen {
         var dialog = dialog(DailyLedger.vendor(message), panel, "Save");
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             int index = category.getSelectedItemPosition();
-            host.saveDaily(state -> state.annotate(message, value(note), value(tags), index <= 0 ? "" : choices.get(index)), dialog::dismiss);
+            String noteText = value(note);
+            String tagText = value(tags);
+            String selected = index <= 0 ? "" : choices.get(index);
+            host.saveDaily(state -> state.annotate(message, noteText, tagText, selected), dialog::dismiss);
         });
     }
 

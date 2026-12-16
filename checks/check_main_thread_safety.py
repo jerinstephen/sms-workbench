@@ -11,6 +11,16 @@ def read(rel: str) -> str:
 
 
 class MainThreadSafetyCheck(unittest.TestCase):
+    def test_payment_binding_keeps_inbox_scans_off_main(self):
+        binder = read("app/src/main/java/app/smsworkbench/PaymentSheetBinder.java")
+        bind = binder.split("static View inflateAndBind(", 1)[1].split("private static void addFlowPill", 1)[0]
+        self.assertNotIn("TransferDetector.findSuggestionFor(", bind)
+        self.assertNotIn("for (var m : allMessages)", bind)
+        self.assertIn("readPayeeCount(() -> countOtherPayments(", bind)
+        main = read("app/src/main/java/app/smsworkbench/MainActivity.java")
+        payment = main.split("private void showRedesignedPayment(", 1)[1].split("private void bindPayment(", 1)[0]
+        self.assertIn("TransferDetector.findSuggestionFor(", payment.split("readCategory(() -> {", 1)[1])
+
     def test_workbench_store_keeps_ui_lock_free_and_isolates_revision_lock(self):
         store = read("app/src/main/java/app/smsworkbench/WorkbenchStore.java")
         self.assertIn("REVISION_LOCK", store)

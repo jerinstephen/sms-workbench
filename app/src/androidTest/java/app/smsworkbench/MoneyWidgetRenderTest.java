@@ -87,6 +87,23 @@ public class MoneyWidgetRenderTest {
                             bitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
                         } catch (java.io.IOException e) { throw new AssertionError(e); }
                         bitmap.recycle();
+                        if (!locked && golden.status() == MoneyWidgetState.Status.NO_LIMIT_SET) {
+                            width = Math.round(370*d);
+                            height = Math.round(340*d);
+                            root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+                            root.layout(0, 0, width, height);
+                            View hero = root.findViewById(R.id.money_today);
+                            var heroBounds = new android.graphics.Rect(0, 0, hero.getWidth(), hero.getHeight());
+                            ((android.view.ViewGroup) root).offsetDescendantRectToMyCoords(hero, heroBounds);
+                            assertTrue("Large gap before today's total", heroBounds.top < height * .22);
+                            var tall = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+                            root.draw(new Canvas(tall));
+                            try (var out = context.openFileOutput("money-" + mode + "-tall.png", 0)) {
+                                tall.compress(Bitmap.CompressFormat.PNG, 100, out);
+                            } catch (java.io.IOException e) { throw new AssertionError(e); }
+                            tall.recycle();
+                        }
                         width = Math.round(240*d);
                         height = Math.round(190*d);
                         root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),

@@ -62,6 +62,10 @@ final class WidgetRenderer {
         applyStandardSurfaceAndTap(c, views, theme, today);
         for (int field : new int[]{R.id.money_header, R.id.money_pill, R.id.money_split, R.id.money_limit,
                 R.id.money_bill, R.id.money_bank, R.id.money_bill_label, R.id.money_bank_label, R.id.money_since}) views.setTextColor(field, theme.ink());
+        views.setInt(R.id.money_rule, "setBackgroundColor", theme.divider());
+        views.setInt(R.id.money_footer_rule, "setBackgroundColor", theme.divider());
+        for (int label : new int[]{R.id.money_since, R.id.money_bill_label, R.id.money_bank_label})
+            views.setTextColor(label, theme.muted());
         views.setTextViewText(R.id.money_header, s.header());
         views.setTextViewText(R.id.money_pill, s.pill());
         views.setInt(R.id.money_pill, "setBackgroundResource", WidgetTheme.chipDrawable(c, theme));

@@ -271,6 +271,11 @@ public abstract class WorkbenchDatabase extends RoomDatabase {
         @Query("SELECT * FROM spend_transactions WHERE timestamp >= :startMs AND timestamp < :endMs AND (held_until IS NULL OR held_until <= :nowMs) ORDER BY timestamp DESC, fingerprint ASC")
         List<SpendTransactionRow> spendRowsBetween(long startMs, long endMs, long nowMs);
 
+        @Query("SELECT * FROM spend_transactions WHERE timestamp >= :start AND timestamp < :end "
+            + "AND (held_until IS NULL OR held_until <= :now) "
+            + "ORDER BY effective_spend_paise DESC, timestamp DESC, fingerprint ASC LIMIT :limit")
+        List<SpendTransactionRow> largestPayments(long start, long end, long now, int limit);
+
         @Query("SELECT timestamp FROM spend_transactions WHERE timestamp >= :startMs AND timestamp < :endMs AND (held_until IS NULL OR held_until <= :nowMs)")
         List<Long> spendTimestampsBetween(long startMs, long endMs, long nowMs);
 

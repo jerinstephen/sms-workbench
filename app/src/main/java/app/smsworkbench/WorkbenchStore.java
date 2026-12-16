@@ -553,6 +553,15 @@ final class WorkbenchStore {
         return queryRepo.monthHasPersonalShares(month, zone);
     }
 
+    List<BigSpends> largestPayments(java.time.YearMonth month, java.time.ZoneId zone, long now) {
+        long start = month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
+        long end = month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
+        var result = new java.util.ArrayList<BigSpends>();
+        for (var row : db.spending().largestPayments(start, end, now, BigSpends.LIMIT))
+            result.add(new BigSpends(row.fingerprint, row.timestamp, row.merchantDisplay, row.effectiveSpendPaise));
+        return List.copyOf(result);
+    }
+
     List<WorkbenchDatabase.MerchantSum> spendTopMerchants(long startMs, long endMs, int limit) {
         return queryRepo.spendTopMerchants(startMs, endMs, limit);
     }
