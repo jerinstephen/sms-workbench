@@ -5,38 +5,113 @@ import android.appwidget.AppWidgetManager;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
-import android.os.Build;
-import android.os.Bundle;
-import android.util.SizeF;
 import android.widget.RemoteViews;
 
-import java.util.LinkedHashMap;
-import java.util.function.Function;
 
-/** Shared RemoteViews rendering, responsive layout mapping, and explicit PendingIntent helpers. */
+/** Money Widget rendering and explicit tap destinations. */
 final class WidgetRenderer {
     static final String ACTION_WIDGET_LINK = "app.smsworkbench.ACTION_WIDGET_LINK";
     static final String EXTRA_WIDGET_ROUTE = "widget_route";
-    static final String EXTRA_WIDGET_FP = "widget_fp";
 
     private WidgetRenderer() {}
 
-    static PendingIntent deepLink(Context context, WidgetType type, String route, int requestCode, String extraFp) {
+    static void publishMoney(Context context, AppWidgetManager manager, int[] ids) {
+        var theme = WidgetTheme.tokens(context);
+        try {
+            var states = WidgetStateLoader.loadMoney(context, ids);
+            for (int id : ids) {
+                var state = states.get(id);
+                if (!state.locked() && WidgetPrivacy.hideAmounts(context)) {
+                    manager.updateAppWidget(id, new RemoteViews(context.getPackageName(), R.layout.widget_money));
+                    WidgetUpdater.updateAll(context);
+                    continue;
+                }
+                manager.updateAppWidget(id, money(context, theme, state, id));
+            }
+        } catch (Exception failure) {
+            app.smsworkbench.core.logging.SafeLog.failure("MoneyWidget", failure);
+            var fallback = new RemoteViews(context.getPackageName(), R.layout.widget_money);
+            applyStandardSurfaceAndTap(context, fallback, theme,
+                deepLink(context, WidgetType.ROUTE_TODAY, 4120));
+            fallback.setTextViewText(R.id.money_limit, "Open To Refresh");
+            manager.updateAppWidget(ids, fallback);
+        }
+    }
+
+    private static int amountColor(ThemeTokens theme, String amount) {
+        return MoneyWidgetState.ZERO.equals(amount) || MoneyWidgetState.MASK.equals(amount)
+            ? theme.ink() : theme.debtRed();
+    }
+
+    private static CharSequence coloredAmounts(ThemeTokens theme, String text, String... amounts) {
+        var styled = new android.text.SpannableString(text);
+        int from = 0;
+        for (String amount : amounts) {
+            int start = text.indexOf(amount, from);
+            from = start + amount.length();
+            styled.setSpan(new android.text.style.ForegroundColorSpan(amountColor(theme, amount)),
+                start, from, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        return styled;
+    }
+
+    static RemoteViews money(Context c, ThemeTokens theme, MoneyWidgetState s, int id) {
+        var views = new RemoteViews(c.getPackageName(), R.layout.widget_money);
+        var today = deepLink(c, WidgetType.ROUTE_TODAY, 4120);
+        var config = activityLink(c, MoneyWidgetConfigActivity.class, "money_config", 4121, id);
+        applyStandardSurfaceAndTap(c, views, theme, today);
+        for (int field : new int[]{R.id.money_header, R.id.money_pill, R.id.money_split, R.id.money_limit,
+                R.id.money_bill, R.id.money_bank, R.id.money_bill_label, R.id.money_bank_label, R.id.money_since}) views.setTextColor(field, theme.ink());
+        views.setTextViewText(R.id.money_header, s.header());
+        views.setTextViewText(R.id.money_pill, s.pill());
+        views.setInt(R.id.money_pill, "setBackgroundResource", WidgetTheme.chipDrawable(c, theme));
+        views.setTextViewText(R.id.money_today, s.spent());
+        views.setContentDescription(R.id.money_today, "Spent Today " + s.spent());
+        views.setTextColor(R.id.money_today, amountColor(theme, s.spent()));
+        views.setTextViewText(R.id.money_split, coloredAmounts(theme,
+            s.card() + " Card \u00b7 " + s.upi() + " UPI", s.card(), s.upi()));
+        views.setTextViewText(R.id.money_unbilled, s.hasCard() ? s.unbilled() : "");
+        views.setTextColor(R.id.money_unbilled, amountColor(theme, s.unbilled()));
+        views.setTextViewText(R.id.money_since, s.since());
+        views.setContentDescription(R.id.money_unbilled, s.hasCard() ? "Unbilled Card Spending " + s.unbilled() : "");
+        views.setTextViewText(R.id.money_limit, s.hasLimit() ? coloredAmounts(theme,
+            s.period() + " of " + s.limit() + " \u00b7 " + s.left(), s.period()) :
+            coloredAmounts(theme, s.period() + " Spent \u00b7 Set Monthly Limit", s.period()));
+        views.setViewVisibility(R.id.money_track, s.hasLimit() && !s.locked() ? 0 : 8);
+        views.setViewVisibility(R.id.money_tick, s.over() ? 0 : 8);
+        views.setInt(R.id.money_tick, "setBackgroundColor", theme.ink());
+        int color = s.over() ? theme.debtRed() : ThemeTokens.blend(theme.surface(), theme.debtRed(),
+            s.fraction() >= .70f ? .83 : .57);
+        views.setImageViewBitmap(R.id.money_bar, MoneyWidgetGraphics.progressBar(c, s.fraction(), color,
+            WidgetTheme.trackColor(theme)));
+        views.setTextViewText(R.id.money_bill_label, s.bill().endsWith("Days") ? "Bill In" : "Next Bill");
+        views.setTextViewText(R.id.money_bill, s.bill());
+        views.setTextViewText(R.id.money_bank, s.bank());
+        views.setTextViewText(R.id.money_bank_label, s.lowBalance() ? "Low Balance" : "Bank Balance");
+        views.removeAllViews(R.id.money_alert);
+        views.setViewVisibility(R.id.money_alert, s.lowBalance() ? 0 : 8);
+        if (s.lowBalance()) {
+            var dot = new RemoteViews(c.getPackageName(), R.layout.money_alert_dot);
+            dot.setTextColor(R.id.alert_bright, theme.debtRed());
+            dot.setTextColor(R.id.alert_dim, theme.debtRed());
+            views.addView(R.id.money_alert, dot);
+        }
+        views.setOnClickPendingIntent(R.id.money_progress, s.hasLimit()
+            ? deepLink(c, WidgetType.ROUTE_PLAN, 4122) : config);
+        return views;
+    }
+
+    static PendingIntent deepLink(Context context, String route, int requestCode) {
         Uri.Builder uri = new Uri.Builder()
             .scheme("workbench")
             .authority("widget")
             .appendPath(route);
-        if (extraFp != null && !extraFp.isEmpty()) {
-            uri.appendQueryParameter("fp", extraFp);
-        }
         Intent intent = new Intent(context, MainActivity.class)
             .setAction(ACTION_WIDGET_LINK)
             .setData(uri.build())
             .putExtra(EXTRA_WIDGET_ROUTE, route)
-            .putExtra(EXTRA_WIDGET_FP, extraFp == null ? "" : extraFp)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        int code = requestCode > 0 ? requestCode : type.requestCode;
-        return PendingIntent.getActivity(context, code, intent,
+        return PendingIntent.getActivity(context, requestCode, intent,
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
@@ -54,63 +129,6 @@ final class WidgetRenderer {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         return PendingIntent.getActivity(context, requestCode, intent,
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-    }
-
-    static PendingIntent actionBroadcast(
-            Context context,
-            String action,
-            String uniqueSegment,
-            int requestCode,
-            String fp,
-            String pairFp,
-            String kind,
-            String id,
-            long amountPaise,
-            String label
-    ) {
-        Uri uri = new Uri.Builder()
-            .scheme("workbench")
-            .authority("widget_action")
-            .appendPath(uniqueSegment == null || uniqueSegment.isEmpty() ? "act" : uniqueSegment)
-            .build();
-        Intent intent = new Intent(context, WidgetActionReceiver.class)
-            .setAction(action)
-            .setData(uri);
-        if (fp != null) intent.putExtra(WidgetActionReceiver.EXTRA_FP, fp);
-        if (pairFp != null) intent.putExtra(WidgetActionReceiver.EXTRA_PAIR_FP, pairFp);
-        if (kind != null) intent.putExtra(WidgetActionReceiver.EXTRA_KIND, kind);
-        if (id != null) intent.putExtra(WidgetActionReceiver.EXTRA_ID, id);
-        if (amountPaise > 0L) intent.putExtra(WidgetActionReceiver.EXTRA_AMOUNT_PAISE, amountPaise);
-        if (label != null) intent.putExtra(WidgetActionReceiver.EXTRA_LABEL, label);
-        if (GateActivity.pinEnabled(context)) {
-            intent.setClass(context, WidgetActionActivity.class)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            return PendingIntent.getActivity(context, requestCode, intent,
-                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        }
-        return PendingIntent.getBroadcast(context, requestCode, intent,
-            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-    }
-
-    /** Updates placed widget IDs with compact/wide adaptive RemoteViews (SizeF on API 31+, options on older OS). */
-    static void publishResponsive(AppWidgetManager manager, int[] widgetIds, Function<Boolean, RemoteViews> builder) {
-        if (manager == null || widgetIds == null || widgetIds.length == 0) return;
-        if (Build.VERSION.SDK_INT >= 31) {
-            RemoteViews compact = builder.apply(true);
-            RemoteViews wide = builder.apply(false);
-            var map = new LinkedHashMap<SizeF, RemoteViews>(2);
-            map.put(new SizeF(130f, 90f), compact);
-            map.put(new SizeF(240f, 100f), wide);
-            RemoteViews responsive = new RemoteViews(map);
-            manager.updateAppWidget(widgetIds, responsive);
-            return;
-        }
-        for (int id : widgetIds) {
-            Bundle opts = manager.getAppWidgetOptions(id);
-            int minWidthDp = opts != null ? opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250) : 250;
-            boolean compact = minWidthDp < 220;
-            manager.updateAppWidget(id, builder.apply(compact));
-        }
     }
 
     static void applyStandardSurfaceAndTap(Context context, RemoteViews views, ThemeTokens tokens, PendingIntent bodyTap) {

@@ -19,10 +19,7 @@ def read(rel: str) -> str:
 class CommitmentsWidgetTest(unittest.TestCase):
     def test_java_commitments_acceptance_suite_passes(self):
         excluded = {
-            "CardPaydayWidget.java",
-            "CreditCardWidget.java",
-            "DailySpendingWidget.java",
-            "UpiPaydayWidget.java",
+            "MoneyWidget.java",
             "FinancialProjection.java",
             "HomeSummaryController.java",
             "CommitmentsRepository.java",
@@ -63,7 +60,7 @@ class CommitmentsWidgetTest(unittest.TestCase):
             except ET.ParseError:
                 pass
 
-        for rel in ("app/src/main/res/layout/widget_plan.xml", "app/src/main/res/layout/widget_plan_compact.xml"):
+        for rel in ("app/src/main/res/layout/widget_money.xml",):
             xml_text = read(rel)
             root = ET.fromstring(xml_text)
             for elem in root.iter():
@@ -79,21 +76,13 @@ class CommitmentsWidgetTest(unittest.TestCase):
                     self.assertTrue(min_h.endswith("dp") and float(min_h[:-2]) >= 48.0,
                                     f"Clickable view {elem.attrib.get(ANDROID_NS + 'id')} must be >= 48dp in {rel}")
 
-        renderer = read("app/src/main/java/app/smsworkbench/PlanWidgetRenderer.java")
-        balance_section = renderer.split("static void updateBalanceWidget(", 1)[1].split("static RemoteViews buildComingUp(", 1)[0]
-        self.assertNotIn("salary", balance_section.lower())
-        self.assertNotIn("payday", balance_section.lower())
-        self.assertIn("WidgetActionReceiver.ACTION_REFRESH_COMMITMENTS", balance_section)
-        self.assertIn("WidgetType.ROUTE_DEDUCTIONS", balance_section)
+        state = read("app/src/main/java/app/smsworkbench/MoneyWidgetState.java")
+        self.assertNotIn("salary", state.lower())
 
-    def test_existing_monthly_outlook_provider_preserved_and_non_polling(self):
-        manifest = read("app/src/main/AndroidManifest.xml")
-        self.assertIn("app.smsworkbench.MonthlyOutlookWidget", manifest)
-        info = read("app/src/main/res/xml/monthly_outlook_info.xml")
-        self.assertIn('android:updatePeriodMillis="0"', info)
+    def test_money_provider_is_resizable(self):
+        info = read("app/src/main/res/xml/money_widget_info.xml")
         self.assertIn("horizontal|vertical", info)
-        self.assertIn("@layout/widget_plan", info)
-        self.assertIn("@layout/widget_plan_compact", info)
+        self.assertIn("@layout/widget_money", info)
 
     def test_timing_doc_exists_and_deductions_screen_avoids_main_thread_db(self):
         doc = read("docs/commitment-timing-rules.md")

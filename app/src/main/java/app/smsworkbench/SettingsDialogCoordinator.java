@@ -167,41 +167,6 @@ final class SettingsDialogCoordinator {
         }
     }
 
-    private static void editCashChipAmounts(MainActivity host) {
-        int[] current = WidgetPrivacy.cashChips(host);
-        var panel = host.column();
-        panel.setPadding(host.dp(20), host.dp(12), host.dp(20), host.dp(8));
-        var inputs = new EditText[3];
-        for (int i = 0; i < 3; i++) {
-            var field = new EditText(host.dialogContext());
-            field.setInputType(InputType.TYPE_CLASS_NUMBER);
-            field.setSingleLine(true);
-            field.setHint("Preset " + (i + 1) + " (₹)");
-            field.setText(Integer.toString(current[i]));
-            field.setTextColor(host.INK);
-            panel.addView(field);
-            inputs[i] = field;
-        }
-        var dialog = PrivacyDialog.builder(host)
-            .setTitle(R.string.ui_title_cash_quick_tap_amounts_1a980b)
-            .setView(panel)
-            .setNegativeButton(R.string.ui_button_cancel_19766e, null)
-            .setPositiveButton(R.string.ui_button_save_1509f5, null)
-            .show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            try {
-                int a = Integer.parseInt(inputs[0].getText().toString().trim());
-                int b = Integer.parseInt(inputs[1].getText().toString().trim());
-                int c = Integer.parseInt(inputs[2].getText().toString().trim());
-                if (a <= 0 || b <= 0 || c <= 0) throw new IllegalArgumentException();
-                WidgetPrivacy.setCashChips(host, a, b, c);
-                host.toast("Saved Cash Quick-Tap Amounts");
-                dialog.dismiss();
-            } catch (Exception invalid) {
-                host.toast("Enter Positive Rupee Amounts");
-            }
-        });
-    }
 
     private static void settingsRow(
             MainActivity host,
@@ -452,7 +417,7 @@ final class SettingsDialogCoordinator {
         if (WidgetPrivacy.shouldShowFirstRunTip(host)) {
             var tipRow = host.card(widgetGroup, host.theme.surfaceRaised());
             host.text(tipRow, "Privacy Tip", 13, host.theme.attention(), true);
-            host.text(tipRow, "Widgets show today's pace and amounts by default. Turn on Hide Amounts Below If Others See Your Home Screen.",
+            host.text(tipRow, "Money Widget shows spending and bank balances. Turn on Hide Amounts to keep them private.",
                 13, host.MUTED, false);
             var tipBtn = host.button(tipRow, "Got It", () -> {
                 WidgetPrivacy.dismissFirstRunTip(host);
@@ -467,59 +432,9 @@ final class SettingsDialogCoordinator {
                 host.toast(enabled ? "Amounts Hidden" : "Amounts Shown");
                 host.render();
             });
-        settingsRow(host, widgetGroup, R.drawable.nav_home, host.getString(R.string.payday_label),
-            "Add Daily Pace 4x2 widget.", () -> addSpendingWidget(host, PaydayWidget.class, R.string.payday_label));
-        settingsRow(host, widgetGroup, R.drawable.nav_home, host.getString(R.string.widget_pace_ring_label),
-            host.getString(R.string.widget_pace_ring_description),
-            () -> addSpendingWidget(host, PaceRingWidget.class, R.string.widget_pace_ring_label));
-        settingsRow(host, widgetGroup, R.drawable.nav_home, host.getString(R.string.widget_quick_pace_label),
-            host.getString(R.string.widget_quick_pace_description),
-            () -> addSpendingWidget(host, QuickPaceWidget.class, R.string.widget_quick_pace_label));
-        settingsRow(host, widgetGroup, R.drawable.nav_inbox, host.getString(R.string.widget_needs_you_label),
-            host.getString(R.string.widget_needs_you_description),
-            () -> addSpendingWidget(host, NeedsYouWidget.class, R.string.widget_needs_you_label));
-        settingsRow(host, widgetGroup, R.drawable.nav_home, host.getString(R.string.widget_pause_label),
-            host.getString(R.string.widget_pause_description),
-            () -> addSpendingWidget(host, PauseWidget.class, R.string.widget_pause_label));
-        settingsRow(host, widgetGroup, R.drawable.nav_plan, host.getString(R.string.widget_waiting_label),
-            host.getString(R.string.widget_waiting_description),
-            () -> addSpendingWidget(host, WaitingListWidget.class, R.string.widget_waiting_label));
-        settingsRow(host, widgetGroup, R.drawable.nav_spending, host.getString(R.string.widget_saved_label),
-            host.getString(R.string.widget_saved_description),
-            () -> addSpendingWidget(host, SavedByWaitingWidget.class, R.string.widget_saved_label));
-        settingsRow(host, widgetGroup, R.drawable.nav_spending, host.getString(R.string.widget_add),
-            host.getString(R.string.widget_description),
-            () -> addSpendingWidget(host, SpendingWidget.class, R.string.widget_label));
-        settingsRow(host, widgetGroup, R.drawable.nav_spending, host.getString(R.string.widget_daily_add),
-            host.getString(R.string.widget_daily_description),
-            () -> addSpendingWidget(host, DailySpendingWidget.class, R.string.widget_daily_label));
-        settingsRow(host, widgetGroup, R.drawable.nav_spending, "Add Category Limit Widget",
-            host.getString(R.string.widget_category_description),
-            () -> addSpendingWidget(host, CategoryBudgetWidget.class, R.string.widget_category_label));
-        settingsRow(host, widgetGroup, R.drawable.nav_spending, host.getString(R.string.widget_label_spending_label),
-            host.getString(R.string.widget_label_spending_description),
-            () -> addSpendingWidget(host, LabelSpendingWidget.class, R.string.widget_label_spending_label));
-        settingsRow(host, widgetGroup, R.drawable.nav_activity, host.getString(R.string.widget_week_streak_label),
-            host.getString(R.string.widget_week_streak_description),
-            () -> addSpendingWidget(host, WeekStreakWidget.class, R.string.widget_week_streak_label));
-        settingsRow(host, widgetGroup, R.drawable.nav_spending, host.getString(R.string.widget_log_cash_label),
-            host.getString(R.string.widget_log_cash_description),
-            () -> addSpendingWidget(host, LogCashWidget.class, R.string.widget_log_cash_label));
-        settingsRow(host, widgetGroup, R.drawable.nav_spending, "Cash Quick-Tap Amounts",
-            "Customize ₹50, ₹100, ₹200 preset chips on the Log Cash widget.",
-            () -> editCashChipAmounts(host));
-        settingsRow(host, widgetGroup, R.drawable.nav_spending, "Add Balance After Commitments Widget",
-            host.getString(R.string.widget_outlook_description),
-            () -> addSpendingWidget(host, MonthlyOutlookWidget.class, R.string.widget_outlook_label));
-        settingsRow(host, widgetGroup, R.drawable.nav_plan, host.getString(R.string.widget_coming_up_label),
-            host.getString(R.string.widget_coming_up_description),
-            () -> addSpendingWidget(host, ComingUpWidget.class, R.string.widget_coming_up_label));
-        settingsRow(host, widgetGroup, R.drawable.nav_plan, host.getString(R.string.widget_countdown_label),
-            host.getString(R.string.widget_countdown_description),
-            () -> addSpendingWidget(host, PaydayCountdownWidget.class, R.string.widget_countdown_label));
-        settingsRow(host, widgetGroup, R.drawable.nav_accounts, host.getString(R.string.widget_cc_add),
-            host.getString(R.string.widget_cc_description),
-            () -> addSpendingWidget(host, CreditCardWidget.class, R.string.widget_cc_label));
+        settingsRow(host, widgetGroup, R.drawable.nav_home, host.getString(R.string.money_widget_name),
+            host.getString(R.string.money_widget_description),
+            () -> addSpendingWidget(host, MoneyWidget.class, R.string.money_widget_name));
 
         var advancedGroup = host.card(host.content, host.SURFACE);
         host.text(advancedGroup, "Advanced", 16, host.theme.accentSurface(), true);
@@ -534,9 +449,6 @@ final class SettingsDialogCoordinator {
                 (view, enabled) -> preferences.edit().putBoolean("enabled", enabled).remove("visible_until").apply());
         }
         if (BuildConfig.DEBUG) {
-            settingsRow(host, advancedGroup, R.drawable.nav_settings, "Widget Gallery (Debug)",
-                "Preview all 15 Home Widgets across states, sizes, and 130% text scale.", () ->
-                    host.startActivity(new Intent().setClassName(host, "app.smsworkbench.WidgetGalleryActivity")));
             settingsRow(host, advancedGroup, R.drawable.nav_settings, "Rebuild Derived Index",
                 "Recompute indexed transactions table from stored SMS.", () -> {
                     if (host.busy || !host.archiveReady || host.store == null) return;

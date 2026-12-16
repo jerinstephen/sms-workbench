@@ -213,10 +213,8 @@ public final class CommitmentsWidgetCheck {
 
         var snapshot = CommitmentEngine.compute(List.of(bank, payment, statement), DailyLedger.EMPTY,
             FinanceAdjustments.EMPTY, Map.of(), null, Set.of(), today, ZONE, nowMs);
-        var widget = WidgetStateRepository.buildCommitmentsState(snapshot, false, false);
-
-        assertEq(widget.cardOutstandingPaise(), 15_000_00L, "Repayment already reflected in the card statement");
-        assertEq(widget.availablePaise(), 35_000_00L, "Widget subtracts the full outstanding statement balance");
+        assertEq(snapshot.cardOutstandingPaise(), 15_000_00L, "Repayment already reflected in the card statement");
+        assertEq(snapshot.availablePaise(), 35_000_00L, "Subtract the full outstanding statement balance");
     }
 
     private static void testSalaryHiddenAndNeverCountedTwice() {
@@ -244,8 +242,7 @@ public final class CommitmentsWidgetCheck {
         assertEq(snap.bankBalancePaise(), 110_000_00L, "Bank balance does not double-add already-credited salary");
         assertEq(snap.availablePaise(), 110_000_00L, "Future salary not added onto available balance");
 
-        var widgetState = WidgetStateRepository.buildCommitmentsState(snap, false, false);
-        assertEq(widgetState.availablePaise(), 110_000_00L, "Widget available matches snapshot without salary addition");
+        assertEq(snap.availablePaise(), 110_000_00L, "Available without salary addition");
     }
 
     private static void testMissingBalanceAndEstimatedRecurring() {
@@ -361,10 +358,6 @@ public final class CommitmentsWidgetCheck {
         assertEq(decoded.snapshot().availablePaise(), 40_000_00L, "Codec round-trip available paise");
         assertEq(decoded.snapshot().commitments().size(), 1, "Codec round-trip commitments size");
 
-        var hiddenWidget = WidgetStateRepository.buildCommitmentsState(snap, false, true);
-        assertTrue(hiddenWidget.hidden(), "Widget honors privacy/PIN hideAmounts");
-        assertEq(WidgetStateRepository.formatMoney(hiddenWidget.availablePaise(), hiddenWidget.hidden()),
-            WidgetStateRepository.MASKED, "Hidden widget returns masked string");
     }
 
     private static void testUncertainCandidateMatchSurfacedForReview() {

@@ -41,10 +41,7 @@ public final class CoreCheck {
         reviewGrouping5kChecks();
         cardBillPaymentChecks();
         bulkCategoryRemovalChecks();
-        checkDailyWidget();
-        checkCardWidget();
-        checkWidgetInsights();
-        checkWidgetComparison();
+        checkCardBilling();
         if (ThemePalette.values().length != 8 || ThemePalette.saved(null) != ThemePalette.ROSE
                 || ThemePalette.saved("PINE") != ThemePalette.EMERALD
                 || ThemePalette.saved("LAVENDER") != ThemePalette.MIDNIGHT
@@ -482,7 +479,7 @@ public final class CoreCheck {
         System.out.println("Ledger, expense splitting, repayments, trip dates and settlement, and encrypted restore checks passed.");
     }
 
-    private static void checkCardWidget() {
+    private static void checkCardBilling() {
         var day = LocalDate.of(2026, 11, 26);
         var zone = ZoneId.of("Asia/Kolkata");
         long now = day.atStartOfDay(zone).toInstant().toEpochMilli();
@@ -492,17 +489,6 @@ public final class CoreCheck {
         var accounts = CardAccounts.index(List.of(oldBill, offer, purchase), zone, FinanceAdjustments.EMPTY);
         var account = accounts.get(0);
         var billing = CardBillingSummary.from(account, day, zone, true, 19, 8);
-        var builder = new CardWidgetSummary.Builder();
-        builder.add(account, billing, day);
-        var totals = builder.build();
-        if (totals.cards() != 1 || totals.bills() != 1 || !totals.quoted()
-                || new BigDecimal("16481.28").compareTo(totals.cycleSpend()) != 0
-                || BigDecimal.ZERO.compareTo(totals.todaySpend()) != 0
-                || new BigDecimal("54537.43").compareTo(totals.remaining()) != 0
-                || !LocalDate.of(2026, 12, 19).equals(totals.nextBill())
-                || !LocalDate.of(2026, 12, 8).equals(totals.paymentDue())) {
-            throw new AssertionError("Card widget must match Accounts and use the configured dates: " + totals);
-        }
         var repayment = new Ledger.Message("VM-HDFCBK", "Payment of Rs.100 received for HDFC Bank Credit Card 9084.", now, 1, false);
         var paidAccount = CardAccounts.index(List.of(oldBill, offer, purchase, repayment), zone, FinanceAdjustments.EMPTY).get(0);
         var paid = CardBillingSummary.from(paidAccount, day, zone, true, 19, 8);
@@ -511,82 +497,6 @@ public final class CoreCheck {
         var unconfigured = CardBillingSummary.from(account, day, zone, false, 19, 8);
         if (unconfigured.paymentDue() != null || unconfigured.cycle() != null || unconfigured.paid() != null)
             throw new AssertionError("Unconfigured cards must not invent a payment date.");
-    }
-
-    private static void checkWidgetComparison() {
-        var total = new BigDecimal("25405.41");
-        var previous = SpendingComparison.from(total, new BigDecimal("9700.63"));
-        var average = SpendingComparison.from(total, new BigDecimal("3954.64"));
-        var zero = SpendingComparison.from(total, BigDecimal.ZERO);
-        var lower = SpendingComparison.from(new BigDecimal("50"), new BigDecimal("200"));
-        if (previous.change().compareTo(new BigDecimal("15704.78")) != 0
-                || previous.percent().compareTo(new BigDecimal("161.9")) != 0
-                || average.change().compareTo(new BigDecimal("21450.77")) != 0
-                || average.percent().compareTo(new BigDecimal("542.4")) != 0
-                || zero.change().compareTo(total) != 0 || zero.percent() != null
-                || lower.percent().compareTo(new BigDecimal("-75.0")) != 0)
-            throw new AssertionError("Widget comparisons must use each reference amount as its own baseline.");
-    }
-
-    private static void checkWidgetInsights() {
-        var day = LocalDate.of(2026, 12, 1);
-        var zone = ZoneId.of("Asia/Kolkata");
-        long start = day.atStartOfDay(zone).toInstant().toEpochMilli();
-        var today = message("Rs. 85.50 debited from a/c XX10 via UPI to SWIGGY.", start);
-        var yesterday = message("Rs. 30 debited from a/c XX10 via UPI to SWIGGY.", start - 1);
-        var category = Ledger.category(today);
-        var journal = DailyLedger.EMPTY.budget(YearMonth.from(day), category, 8000);
-        var data = new WorkbenchData(new Archive.State(List.of(today, yesterday), Set.of()), List.of(), journal);
-        String planKey = "plan:" + YearMonth.from(day) + ":";
-        var plan = journal.with(planKey+"income", "10000").with(planKey+"emi","1000")
-            .with(planKey+"bills","500").with(planKey+"utilities","200");
-        var outlook = MonthlyOutlook.from(new WorkbenchData(data.inbox(), List.of(), plan), day, zone, new ExpenseForecast.Model(0,0));
-        if (outlook.available().compareTo(new BigDecimal("8214.50")) != 0 || outlook.emi().intValueExact() != 1000
-                || outlook.nextSpend() != null || outlook.points() != 0)
-            throw new AssertionError("Live savings deduct fixed reserves and everyday spending once");
-        var electric = message("Rs. 125 debited from a/c XX10 via UPI to utility.", start+1000);
-        var tagged = plan.annotate(electric, "", "", "Utilities");
-        var withBill = new WorkbenchData(new Archive.State(List.of(today, yesterday, electric), Set.of()), List.of(), tagged);
-        var updated = MonthlyOutlook.from(withBill, day.plusDays(2), zone, new ExpenseForecast.Model(0,0));
-        if (updated.available().compareTo(outlook.available()) != 0 || updated.points() != 1)
-            throw new AssertionError("Covered utilities must not reduce savings twice; one completed quiet day earns one point");
-        var info = WidgetSpendingInsights.from(data, FinanceAdjustments.EMPTY, day, zone);
-        if (info.today().compareTo(new BigDecimal("85.50")) != 0
-                || info.yesterday().compareTo(new BigDecimal("30")) != 0
-                || info.categoryBudget().compareTo(new BigDecimal("80")) != 0
-                || info.budgetedSpend().compareTo(info.today()) != 0
-                || info.monthAverage().compareTo(info.today()) != 0
-                || info.daily().size() != 1 || info.monthly().size() != 1 || info.overBudget().size() != 1
-                || info.overBudget().get(0).amount().compareTo(new BigDecimal("5.50")) != 0)
-            throw new AssertionError("Widget spending insights must respect month boundaries and budgets: " + info);
-    }
-
-    private static void checkDailyWidget() {
-        var zone = ZoneId.of("Asia/Kolkata");
-        var day = LocalDate.of(2026, 11, 26);
-        long start = day.atStartOfDay(zone).toInstant().toEpochMilli();
-        var card = message("INR 500 spent on credit card ending 9876 at SAMPLE MART.", start);
-        var duplicate = message("INR 500 spent on credit card ending 9876 at SAMPLE MART.", start + 1);
-        var upi = message("Rs. 85.50 debited from a/c XX10 via UPI to SAMPLE CAFE.", start);
-        var corrected = message("Rs. 40 debited from a/c XX10.", start);
-        var repayment = message("Rs.500 debited towards your credit card bill via UPI.", start);
-        var credit = message("Rs.60 credited to A/c XX10 via UPI.", start);
-        var debit = message("INR 200 spent on debit card ending 1234 at SAMPLE MART.", start);
-        var yesterday = message("Rs. 100 debited from a/c XX10 via UPI to SAMPLE CAFE.", start - 1);
-        var tomorrow = message("Rs. 200 debited from a/c XX10 via UPI to SAMPLE CAFE.", start + 86_400_000);
-        var data = new WorkbenchData(new Archive.State(
-            List.of(card, duplicate, upi, corrected, repayment, credit, debit, yesterday, tomorrow), Set.of()), List.of());
-        var changes = new FinanceAdjustments(Set.of(duplicate.fingerprint()), Map.of(card.fingerprint(), 2500L),
-            Set.of(), Map.of(corrected.fingerprint(), Trip.Method.UPI));
-        var totals = DailyWidgetTotals.from(data, day, zone, changes);
-        if (totals.card().compareTo(new BigDecimal("475")) != 0
-                || totals.upi().compareTo(new BigDecimal("125.50")) != 0) {
-            throw new AssertionError("Daily widget totals crossed date or payment boundaries: " + totals);
-        }
-        var empty = DailyWidgetTotals.from(data, day.minusDays(2), zone, changes);
-        if (empty.card().signum() != 0 || empty.upi().signum() != 0) {
-            throw new AssertionError("Empty daily widget must show zero for both methods.");
-        }
     }
 
     private static void checkHdfcTrip(ZoneId zone) {

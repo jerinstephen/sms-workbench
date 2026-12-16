@@ -14,6 +14,7 @@ ALLOWED_REMOTEVIEWS = {
 }
 PURE_JAVA_FILES = [
     "WidgetType.java",
+    "MoneyWidgetState.java",
     "WidgetStateRepository.java",
     "CommitmentModels.java",
     "CommitmentEngine.java",
@@ -36,27 +37,7 @@ PURE_JAVA_FILES = [
     "NeedsYouResolver.java",
     "ManualCash.java",
 ]
-REDESIGNED_LAYOUTS = [
-    "card_programme_widget.xml",
-    "card_programme_widget_ring.xml",
-    "card_programme_widget_compact.xml",
-    "widget_pace_wide.xml",
-    "widget_pace_ring.xml",
-    "widget_quick_pace.xml",
-    "widget_needs_you.xml",
-    "widget_pause.xml",
-    "widget_waiting_list.xml",
-    "widget_saved_waiting.xml",
-    "widget_plan.xml",
-    "widget_plan_compact.xml",
-    "widget_coming_up.xml",
-    "widget_countdown.xml",
-    "widget_this_month.xml",
-    "widget_category_limit.xml",
-    "widget_label_spending.xml",
-    "widget_week_streak.xml",
-    "widget_log_cash.xml",
-]
+REDESIGNED_LAYOUTS = ["widget_money.xml", "money_alert_dot.xml"]
 
 
 def parse_dp(raw: str | None) -> int:
@@ -77,7 +58,7 @@ class WidgetAuditTest(unittest.TestCase):
             checked += 1
             period = root.attrib.get(ANDROID_NS + "updatePeriodMillis")
             self.assertEqual(period, "0", f"{path} must set updatePeriodMillis='0'")
-        self.assertGreaterEqual(checked, 18)
+        self.assertEqual(checked, 1)
 
     def test_widget_layouts_use_allowed_remoteviews_and_48dp_targets(self):
         for name in REDESIGNED_LAYOUTS:
@@ -100,7 +81,7 @@ class WidgetAuditTest(unittest.TestCase):
             if "android.appwidget.action.APPWIDGET_UPDATE" in actions:
                 widget_count += 1
                 self.assertEqual(recv.attrib.get(ANDROID_NS + "exported"), "false")
-        self.assertGreaterEqual(widget_count, 18)
+        self.assertEqual(widget_count, 1)
 
     def test_pure_java_widget_classes_have_no_android_or_network_imports(self):
         forbidden = ["import android.", "import androidx.", "java.net.", "HttpURLConnection", "okhttp", "retrofit"]

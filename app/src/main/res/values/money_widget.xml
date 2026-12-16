@@ -1,0 +1,4 @@
+<resources>
+    <string name="money_widget_name">Money Widget</string>
+    <string name="money_widget_description">Today’s card and UPI spending, unbilled charges, your spending limit, days to billing and bank balance.</string>
+</resources>

@@ -49,10 +49,7 @@ class SmsSyncCheck(unittest.TestCase):
 
     def test_java_scanner_suite_passes(self):
         excluded = {
-            "CardPaydayWidget.java",
-            "CreditCardWidget.java",
-            "DailySpendingWidget.java",
-            "UpiPaydayWidget.java",
+            "MoneyWidget.java",
             "FinancialProjection.java",
             "HomeSummaryController.java",
             "DailyJournalRepository.java",

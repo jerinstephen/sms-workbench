@@ -82,7 +82,7 @@ final class ForecastScreenBinder {
             panel.action(details, "Import model file", () -> { panel.dismiss(); importModel.run(); });
             if (!installed.isEmpty()) panel.action(details, "Use daily average", () -> {
                 settings.edit().remove("model").apply();
-                SpendingWidget.refresh(host);
+                WidgetUpdater.updateAll(host);
                 panel.dismiss();
                 refresh.run();
             });
@@ -133,7 +133,7 @@ final class ForecastScreenBinder {
     }
 
     private void forecastModelReady(String status) {
-        SpendingWidget.refresh(host);
+        WidgetUpdater.updateAll(host);
         Toast.makeText(host, status, Toast.LENGTH_LONG).show();
         refresh.run();
     }

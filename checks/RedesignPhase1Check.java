@@ -102,10 +102,6 @@ public final class RedesignPhase1Check {
         assertMoney(ma.total.expenses, "500.00", "MonthAnalytics expenses");
         assertMoney(ma.total.income, "50000.00", "MonthAnalytics income");
         assertEq(Awareness.monthTotals(wbData, swiggy1, zone).get("Food"), new BigDecimal("500.00"), "Awareness monthTotals");
-        assertMoney(DailyWidgetTotals.from(wbData, today.minusDays(1), zone, FinanceAdjustments.EMPTY).card(), "0", "DailyWidgetTotals yesterday card");
-        var wsi = WidgetSpendingInsights.from(wbData, FinanceAdjustments.EMPTY, today, zone);
-        assertMoney(wsi.today(), "500.00", "WidgetSpendingInsights today");
-        assertMoney(wsi.yesterday(), "0", "WidgetSpendingInsights yesterday");
         var cards = CardAccounts.index(allMsgs, zone, FinanceAdjustments.EMPTY, flowDaily);
         assert cards.size() == 1 && cards.get(0).spending().isEmpty() : "NOT_ME card tx excluded from CardAccounts.spending";
         var sr = new SpendingReport(YearMonth.from(today), sl.categoryTotals(YearMonth.from(today), zone), null, allMsgs, zone, FinanceAdjustments.EMPTY, flowDaily);

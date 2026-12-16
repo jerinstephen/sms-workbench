@@ -20,7 +20,6 @@ public final class WidgetRefreshWorker extends Worker {
         Context app = getApplicationContext();
         String mode = getInputData().getString(KEY_MODE);
         if (MODE_ROLLOVER.equals(mode)) {
-            WidgetStateLoader.recordRolloverPaceSnapshots(app);
             WidgetUpdater.scheduleNextRollover(app);
         }
         WidgetUpdater.refreshBlocking(app);

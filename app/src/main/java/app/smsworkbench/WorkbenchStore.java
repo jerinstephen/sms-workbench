@@ -6,7 +6,7 @@ import android.util.AtomicFile;
 import java.io.*;
 import java.util.*;
 
-final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
+final class WorkbenchStore {
     private static final Object LOCK = new Object();
     private static final Object REVISION_LOCK = new Object();
     // Serializes Android SMS provider scans independently of store read/write lock.
@@ -511,7 +511,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
 
     // ---- Canonical SpendingDao Queries (single SQL source of truth) ----
 
-    @Override public long spendTotalBetween(long startMs, long endMs) {
+    public long spendTotalBetween(long startMs, long endMs) {
         return queryRepo.spendTotalBetween(startMs, endMs);
     }
 
@@ -523,7 +523,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         return queryRepo.spendCategoryTotals(month, zone);
     }
 
-    @Override public Map<String, java.math.BigDecimal> spendCategoryTotalsBetween(long startMs, long endMs) {
+    public Map<String, java.math.BigDecimal> spendCategoryTotalsBetween(long startMs, long endMs) {
         return queryRepo.spendCategoryTotalsBetween(startMs, endMs);
     }
 
@@ -561,9 +561,6 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         return queryRepo.spendMerchantTotal(merchant, startMs, endMs);
     }
 
-    DailyWidgetTotals spendDailyMethodTotals(java.time.LocalDate day, java.time.ZoneId zone) {
-        return queryRepo.spendDailyMethodTotals(day, zone);
-    }
 
     Set<java.time.LocalDate> spendDaysBetween(long startMs, long endMs, java.time.ZoneId zone) {
         return queryRepo.spendDaysBetween(startMs, endMs, zone);
@@ -679,7 +676,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
             DirtyDelta flowDelta = deltaForDailyDiff(current, finalDaily, zone);
             bumpRevisions(false, flowDelta);
             CommitmentsRepository.invalidateMemory();
-            SpendingWidget.refresh(context);
+            WidgetUpdater.updateAll(context);
             return finalDaily;
         }
     }
@@ -711,7 +708,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
             DirtyDelta restoreDelta = deltaForDailyDiff(current, previousDaily, zone);
             bumpRevisions(false, restoreDelta.isEmpty() ? DirtyDelta.GLOBAL : restoreDelta);
             CommitmentsRepository.invalidateMemory();
-            SpendingWidget.refresh(context);
+            WidgetUpdater.updateAll(context);
             return previousDaily;
         }
     }
@@ -814,7 +811,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         }
     }
 
-    @Override public boolean hasTransactionIndex() {
+    public boolean hasTransactionIndex() {
         return db.parts().transactionCount() > 0;
     }
 
@@ -2186,7 +2183,7 @@ final class WorkbenchStore implements WidgetSpendingInsights.SpendSource {
         cached = data;
         clearPageCache();
         CommitmentsRepository.invalidateMemory();
-        SpendingWidget.refresh(context);
+        WidgetUpdater.updateAll(context);
         return data;
     }
 }

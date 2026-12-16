@@ -258,7 +258,7 @@ public final class MainActivity extends GateActivity {
                     ensureDestinationData();
                     if (fresh) {
                         openNoticeIfReady();
-                        runPendingWidgetAction();
+                        runPendingCheckBeforeBuy();
                         scheduleIdleMaintenance(false);
                     } else {
                         refreshHomeSummaryAsync(processStartMs);
@@ -323,7 +323,7 @@ public final class MainActivity extends GateActivity {
             logHomeVisible(processStartMs);
             ensureDestinationData();
             openNoticeIfReady();
-            runPendingWidgetAction();
+            runPendingCheckBeforeBuy();
             scheduleIdleMaintenance(false);
         });
     }
@@ -411,7 +411,7 @@ public final class MainActivity extends GateActivity {
             logHomeVisible(processStartMs);
             ensureDestinationData();
             openNoticeIfReady();
-            runPendingWidgetAction();
+            runPendingCheckBeforeBuy();
             scheduleIdleMaintenance(true);
             completeArchiveWaiters();
         };
@@ -426,19 +426,19 @@ public final class MainActivity extends GateActivity {
             visible = RECENT_MESSAGES;
             render();
             openNoticeIfReady();
-            runPendingWidgetAction();
+            runPendingCheckBeforeBuy();
             scheduleRecentSms();
         }
     }
 
-    private String pendingWidgetAction;
-    private String pendingWidgetFp;
+    private boolean pendingCheckBeforeBuy;
+    static final String ACTION_CHECK_BEFORE_BUY = "app.smsworkbench.CHECK_BEFORE_BUY";
 
     private void registerShortcuts() {
         var shortcuts = getSystemService(android.content.pm.ShortcutManager.class);
         if (shortcuts == null) return;
         var intent = new Intent(this, MainActivity.class)
-            .setAction(PaydayWidgetRenderer.ACTION_CHECK_BEFORE_BUY);
+            .setAction(MainActivity.ACTION_CHECK_BEFORE_BUY);
         var checkBuy = new android.content.pm.ShortcutInfo.Builder(this, "check_before_buy_dynamic")
             .setShortLabel(getString(R.string.check_buy_short))
             .setLongLabel(getString(R.string.check_buy_long))
@@ -450,27 +450,11 @@ public final class MainActivity extends GateActivity {
 
     private Map<String, Ledger.Message> messagesById = Collections.emptyMap();
 
-    private void runPendingWidgetAction() {
-        if (pendingWidgetAction == null) return;
+    private void runPendingCheckBeforeBuy() {
+        if (!pendingCheckBeforeBuy) return;
         if (!archiveReady) { if (store != null) loadFullInboxAsync(android.os.SystemClock.elapsedRealtime(), summaryReady); return; }
-        String action = pendingWidgetAction;
-        String fp = pendingWidgetFp;
-        pendingWidgetAction = null;
-        pendingWidgetFp = null;
-        if (PaydayWidgetRenderer.ACTION_SETUP_PAYDAY.equals(action) || WidgetType.ROUTE_SET_PACE.equals(action)) {
-            whenUnlocked(this::paydayPlan);
-        } else if (PaydayWidgetRenderer.ACTION_CHECK_BEFORE_BUY.equals(action)
-                || WidgetType.ROUTE_PAUSE.equals(action)
-                || WidgetType.ROUTE_WAITING.equals(action)) {
-            whenUnlocked(this::checkBeforeYouBuy);
-        } else if (WidgetType.ROUTE_BUDGETS.equals(action)) {
-            whenUnlocked(() -> withFullArchive(() -> dailyScreen().budgets()));
-        } else if (WidgetType.ROUTE_LABEL_SPENDING.equals(action)) {
-            whenUnlocked(this::bulkReview);
-        } else if (WidgetType.ROUTE_NEEDS_YOU.equals(action) && fp != null && !fp.isEmpty()) {
-            var message = messagesById.get(fp);
-            if (message != null) whenUnlocked(() -> showMessage(message));
-        }
+        pendingCheckBeforeBuy = false;
+        whenUnlocked(this::checkBeforeYouBuy);
     }
 
     private void openNoticeIfReady() {
@@ -590,87 +574,15 @@ public final class MainActivity extends GateActivity {
             String route = uri != null && !uri.getPathSegments().isEmpty()
                 ? uri.getPathSegments().get(0)
                 : intent.getStringExtra(WidgetRenderer.EXTRA_WIDGET_ROUTE);
-            if (route == null) route = WidgetType.ROUTE_TODAY;
-            String fp = uri != null ? uri.getQueryParameter("fp") : intent.getStringExtra(WidgetRenderer.EXTRA_WIDGET_FP);
-            switch (route) {
-                case WidgetType.ROUTE_ACTIVITY -> {
-                    page = "Activity";
-                    dailyMethod = "All methods";
-                }
-                case "activity_upi" -> {
-                    page = "Activity";
-                    expandedSpendingDay = LocalDate.now(zone);
-                    activityMonth = YearMonth.from(expandedSpendingDay);
-                    dailySearch = "";
-                    dailyMethod = "UPI";
-                    oldestFirst = false;
-                    dailyRows = 25;
-                }
-                case WidgetType.ROUTE_PLAN -> page = "Plan";
-                case WidgetType.ROUTE_DEDUCTIONS -> page = "Deductions";
-                case WidgetType.ROUTE_INSIGHTS -> {
-                    page = "Insights";
-                    month = YearMonth.now(zone);
-                }
-                case WidgetType.ROUTE_ACCOUNTS -> page = "Accounts";
-                case WidgetType.ROUTE_SETTINGS_WIDGETS -> page = "Settings";
-                case WidgetType.ROUTE_BUDGETS -> {
-                    page = "Plan";
-                    pendingWidgetAction = WidgetType.ROUTE_BUDGETS;
-                }
-                case WidgetType.ROUTE_LABEL_SPENDING -> {
-                    page = "Insights";
-                    pendingWidgetAction = WidgetType.ROUTE_LABEL_SPENDING;
-                }
-                case WidgetType.ROUTE_PAUSE, WidgetType.ROUTE_WAITING, WidgetType.ROUTE_SET_PACE -> {
-                    page = homePageName();
-                    pendingWidgetAction = route;
-                }
-                case WidgetType.ROUTE_NEEDS_YOU -> {
-                    page = homePageName();
-                    pendingWidgetAction = WidgetType.ROUTE_NEEDS_YOU;
-                    pendingWidgetFp = fp;
-                }
-                default -> page = homePageName();
-            }
+            page = WidgetType.ROUTE_PLAN.equals(route) ? "Plan" : homePageName();
             return true;
         }
-        if (PaydayWidget.OPEN.equals(intent.getAction())) { page = homePageName(); return true; }
-        if (PaydayWidgetRenderer.ACTION_SETUP_PAYDAY.equals(intent.getAction())) {
+        if (MainActivity.ACTION_CHECK_BEFORE_BUY.equals(intent.getAction())) {
             page = homePageName();
-            pendingWidgetAction = PaydayWidgetRenderer.ACTION_SETUP_PAYDAY;
+            pendingCheckBeforeBuy = true;
             return true;
         }
-        if (PaydayWidgetRenderer.ACTION_CHECK_BEFORE_BUY.equals(intent.getAction())) {
-            page = homePageName();
-            pendingWidgetAction = PaydayWidgetRenderer.ACTION_CHECK_BEFORE_BUY;
-            return true;
-        }
-        if (UpiPaydayWidget.OPEN.equals(intent.getAction())) {
-            page = "Activity";
-            expandedSpendingDay = LocalDate.now(zone);
-            activityMonth = YearMonth.from(expandedSpendingDay);
-            dailySearch = "";
-            dailyMethod = "UPI";
-            oldestFirst = false;
-            dailyRows = 25;
-            return true;
-        }
-        if (CardPaydayWidget.OPEN.equals(intent.getAction()) || CreditCardWidget.OPEN.equals(intent.getAction())) {
-            page = "Accounts";
-            return true;
-        }
-        if (DailySpendingWidget.OPEN.equals(intent.getAction())) {
-            page = "Activity";
-            expandedSpendingDay = LocalDate.now(zone);
-            activityMonth = YearMonth.from(expandedSpendingDay);
-            dailySearch = "";
-            dailyMethod = "All methods";
-            oldestFirst = false;
-            dailyRows = 25;
-            return true;
-        }
-        if (SpendingWidget.OPEN.equals(intent.getAction()) || FinanceAlerts.OPEN_SPENDING.equals(intent.getAction())) {
+        if (FinanceAlerts.OPEN_SPENDING.equals(intent.getAction())) {
             page = "Insights";
             month = YearMonth.now(zone);
             return true;
@@ -1714,7 +1626,7 @@ public final class MainActivity extends GateActivity {
                 }
                 if (forceRefresh && scope == scopeEpoch(CACHE_DEDUCTIONS, null) && preview == demo && Objects.equals(z, zone)) {
                     toast("Updated Balance After Commitments");
-                    if (!preview) WidgetUpdater.update(this, WidgetType.PLAN_4X2);
+                    if (!preview) WidgetUpdater.updateAll(this);
                 }
                 commitPreparedResult(CACHE_DEDUCTIONS, null, scope, preview, z, out.computedAt(), out,
                     "Deductions".equals(page));
@@ -2961,7 +2873,7 @@ public final class MainActivity extends GateActivity {
                 cardSettingsVersion++;
                 dirtyCardKeys.add(AccountsModel.cardKey(id));
                 preparedCache.removeIf(k -> CACHE_DEDUCTIONS.equals(k.screen()));
-                SpendingWidget.refresh(MainActivity.this);
+                WidgetUpdater.updateAll(MainActivity.this);
                 render();
             }
             @Override public void onRestoreHiddenCard(CardAccounts.Id id) {
@@ -2969,7 +2881,7 @@ public final class MainActivity extends GateActivity {
                 cardSettingsVersion++;
                 dirtyCardKeys.add(AccountsModel.cardKey(id));
                 preparedCache.removeIf(k -> CACHE_DEDUCTIONS.equals(k.screen()));
-                SpendingWidget.refresh(MainActivity.this);
+                WidgetUpdater.updateAll(MainActivity.this);
                 render();
             }
             @Override public void onSelectBalanceAccount(String label) {
@@ -3067,12 +2979,12 @@ public final class MainActivity extends GateActivity {
             if (!chosenPayAcct.equals(currentPayAcct) && (archiveReady || summaryReady) && !demo) {
                 dialog.dismiss();
                 saveDaily(d -> d.with(payKey, chosenPayAcct), () -> {
-                    SpendingWidget.refresh(this);
+                    WidgetUpdater.updateAll(this);
                     toast("Card Settings Saved.");
                 });
                 return;
             }
-            SpendingWidget.refresh(this);
+            WidgetUpdater.updateAll(this);
             dialog.dismiss();
             toast("Card Settings Saved.");
             render();
@@ -3202,7 +3114,7 @@ public final class MainActivity extends GateActivity {
                         .with("payday:date", payday.toString())
                         .with("payday:since", Long.toString(now));
                 }, () -> {
-                    SpendingWidget.refresh(this);
+                    WidgetUpdater.updateAll(this);
                     toast("Saved Plan");
                 });
             }
@@ -3246,12 +3158,12 @@ public final class MainActivity extends GateActivity {
             @Override public void onSkipIt(String name, long paise) {
                 worker.execute(() -> {
                     var created = WaitListStore.recordSkippedNow(MainActivity.this, name, paise, System.currentTimeMillis());
-                    SpendingWidget.refresh(MainActivity.this);
+                    WidgetUpdater.updateAll(MainActivity.this);
                     runOnUiThread(() -> {
                         activeUndoLabel = "Saved " + MoneyFormat.wholePaise(paise) + " by Waiting";
                         activeUndoAction = () -> worker.execute(() -> {
                             WaitListStore.undoSkippedNow(MainActivity.this, created.id());
-                            SpendingWidget.refresh(MainActivity.this);
+                            WidgetUpdater.updateAll(MainActivity.this);
                             runOnUiThread(() -> {
                                 activeUndoLabel = null;
                                 activeUndoAction = null;
@@ -3267,7 +3179,7 @@ public final class MainActivity extends GateActivity {
                 worker.execute(() -> {
                     if (skipped) WaitListStore.markSkipped(MainActivity.this, item.id());
                     else WaitListStore.markBought(MainActivity.this, item.id());
-                    SpendingWidget.refresh(MainActivity.this);
+                    WidgetUpdater.updateAll(MainActivity.this);
                     runOnUiThread(() -> {
                         toast(skipped ? "Counted " + MoneyFormat.wholePaise(item.amountPaise()) + " as Saved" : "Marked as Bought");
                         render();
@@ -4725,7 +4637,7 @@ public final class MainActivity extends GateActivity {
                     if (commSnap != null) {
                         dedPrep = DeductionsScreenBinder.prepare(commSnap, rowsSnapshot, System.currentTimeMillis());
                     }
-                    WidgetUpdater.update(this, WidgetType.PLAN_4X2);
+                    WidgetUpdater.updateAll(this);
                 }
                 return new DailySaveResult(null, null, nextDaily, dedPrep);
             }

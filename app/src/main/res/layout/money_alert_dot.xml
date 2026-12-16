@@ -1,0 +1,9 @@
+<ViewFlipper xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:autoStart="true" android:flipInterval="1100"
+    android:inAnimation="@android:anim/fade_in" android:outAnimation="@android:anim/fade_out">
+    <TextView android:id="@+id/alert_bright" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:gravity="center" android:includeFontPadding="false" android:textSize="12sp" android:text="&#x25CF;" />
+    <TextView android:id="@+id/alert_dim" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:gravity="center" android:includeFontPadding="false" android:textSize="12sp" android:text="&#x25CF;" android:alpha="0.3" />
+</ViewFlipper>

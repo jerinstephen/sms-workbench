@@ -1,163 +1,102 @@
 package app.smsworkbench;
-import app.smsworkbench.core.logging.SafeLog;
 
 import android.content.Context;
 
-import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.*;
 
 /** Background-only Room & WorkbenchStore loader feeding pure-Java WidgetStateRepository. */
 final class WidgetStateLoader {
-    record LoadedData(
-        WidgetStateRepository.WidgetInput input,
-        WidgetStateRepository.AllWidgetStates states,
-        WorkbenchStore store,
-        WorkbenchData data
-    ) {
-        LoadedData(WidgetStateRepository.WidgetInput input, WidgetStateRepository.AllWidgetStates states) {
-            this(input, states, null, null);
-        }
-    }
 
     private WidgetStateLoader() {}
 
-    static LoadedData load(Context context) {
-        ZoneId zone = ZoneId.systemDefault();
-        LocalDate today = LocalDate.now(zone);
-        long nowMs = System.currentTimeMillis();
-        boolean hidden = WidgetPrivacy.hideAmounts(context);
-        int[] chips = WidgetPrivacy.cashChips(context);
+    static Map<CardAccounts.Id, Integer> moneyCards(Context context, WorkbenchStore store,
+                                                    WorkbenchData loaded) throws Exception {
+        var ids = cardIds(store, loaded);
+        var prefs = context.getSharedPreferences("card_settings", Context.MODE_PRIVATE);
+        var result = new LinkedHashMap<CardAccounts.Id, Integer>();
+        for (var id : ids) result.put(id, prefs.getInt("close:" + id, MoneyWidgetState.DEFAULT_CLOSE));
+        return result;
+    }
 
-        List<Ledger.Message> messages = Collections.emptyList();
-        DailyLedger daily = DailyLedger.EMPTY;
-        FinanceAdjustments adjustments = FinanceAdjustments.EMPTY;
-        Map<String, PayeeRule> rules = Collections.emptyMap();
-        List<BankBalances.History> histories = Collections.emptyList();
-        List<WidgetStateRepository.PauseItemInput> pauseItems = new ArrayList<>();
-        Map<String, Long> dailyPaceMap = new LinkedHashMap<>();
-        Long monthSpendPaise = null;
-        Map<String, BigDecimal> monthCatTotals = null;
-        CommitmentModels.CommitmentsSnapshot commitmentsSnap = null;
-        boolean commitmentsFailed = false;
-        SpendingLedger paceLedger = null;
-        WorkbenchStore loadedStore = null;
-        WorkbenchData loadedFinanceData = null;
+    private static long cardRevision = -1;
+    private static List<CardAccounts.Id> moneyIds;
 
-        try {
-            loadedStore = new WorkbenchStore(context);
-            var store = loadedStore;
-            var state = store.readFinanceState();
-            if (state != null && state.data() != null) {
-                loadedFinanceData = state.data();
-                var data = loadedFinanceData;
-                messages = data.inbox() != null ? data.inbox().messages() : Collections.emptyList();
-                daily = data.daily() != null ? data.daily() : DailyLedger.EMPTY;
-                adjustments = data.adjustments() != null ? data.adjustments() : FinanceAdjustments.EMPTY;
-            }
-            rules = store.allPayeeRules();
-            histories = BankBalances.history(messages, zone, daily);
-            commitmentsSnap = CommitmentsRepository.getOrCompute(context, store, false, zone);
-            commitmentsFailed = CommitmentsRepository.lastRefreshFailed();
-
-            YearMonth thisMonth = YearMonth.from(today);
-            long monthStart = thisMonth.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
-            long monthEnd = thisMonth.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
-            if (store.hasTransactionIndex()) {
-                monthSpendPaise = store.spendTotalBetween(monthStart, monthEnd);
-                monthCatTotals = store.spendCategoryTotals(thisMonth, zone);
-            }
-
-            for (var item : WaitListStore.read(context)) {
-                pauseItems.add(new WidgetStateRepository.PauseItemInput(
-                    item.id(), item.name(), item.amountPaise(), item.createdAt(), item.remindAt(), item.status()
-                ));
-            }
-
-            var db = WorkbenchDatabase.open(context);
-            LocalDate startOfWeek = today.minusDays(7);
-            for (var row : db.spending().dailyPaceRange(startOfWeek.toString(), today.toString())) {
-                if (row != null && row.date != null) {
-                    dailyPaceMap.put(row.date, Math.max(0L, row.pacePaise));
-                }
-            }
-
-            if (!dailyPaceMap.containsKey(today.toString())) {
-                var mergedRules = new LinkedHashMap<>(PayeeRule.fromDaily(daily));
-                if (rules != null) mergedRules.putAll(rules);
-                paceLedger = SpendingLedger.build(messages, daily, adjustments, mergedRules, null, null, true, zone, nowMs);
-                long computedPace = WidgetStateRepository.computeDailyPacePaiseToRecord(daily, paceLedger, histories, today, zone);
-                if (computedPace > 0L) {
-                    var todayRow = new WorkbenchDatabase.DailyPaceRow();
-                    todayRow.date = today.toString();
-                    todayRow.pacePaise = computedPace;
-                    db.spending().upsertDailyPace(todayRow);
-                    dailyPaceMap.put(today.toString(), computedPace);
-                }
-            }
-        } catch (Exception failure) { SafeLog.failure("WidgetStateLoader-site-88", failure);
-            // Keep safe defaults so widgets degrade calmly rather than crashing.
-            if (commitmentsSnap == null) {
-                commitmentsSnap = CommitmentsRepository.peekBest(context);
-                commitmentsFailed = true;
-            }
+    private static synchronized List<CardAccounts.Id> cardIds(WorkbenchStore store, WorkbenchData loaded) throws Exception {
+        long revision = WorkbenchStore.revision();
+        if (moneyIds != null && revision == cardRevision) return moneyIds;
+        var summary = store.readHomeSummary();
+        List<CardAccounts.Account> cards;
+        if (summary != null && summary.dataRevision() == WorkbenchStore.revision()
+                && !store.summaryNeedsRefresh()) {
+            cards = summary.cards();
+        } else {
+            var data = loaded != null ? loaded : store.readFinanceState().data();
+            cards = CardAccounts.index(data.inbox().messages(), ZoneId.systemDefault(), data.adjustments(), data.daily());
         }
-
-        var input = new WidgetStateRepository.WidgetInput(
-            messages, daily, adjustments, rules, histories, pauseItems, dailyPaceMap,
-            monthSpendPaise, monthCatTotals, chips, hidden, today, zone, nowMs,
-            commitmentsSnap, commitmentsFailed
-        );
-        var states = WidgetStateRepository.buildAll(input, paceLedger);
-        return new LoadedData(input, states, loadedStore, loadedFinanceData);
+        var ids = new ArrayList<CardAccounts.Id>();
+        for (var card : cards) if (card.credit()) ids.add(card.id());
+        moneyIds = List.copyOf(ids);
+        cardRevision = revision;
+        return moneyIds;
     }
 
-    /** Fast dedicated loader for Balance After Commitments widget refreshes without computing all 15 widgets. */
-    static WidgetStateRepository.BalanceAfterCommitmentsState loadPlanState(Context context, boolean forceRecompute) {
+    static synchronized void forgetMoney(int[] ids) {
+        for (int id : ids) moneyCache.remove(id);
+        if (moneyCache.isEmpty()) moneyIds = null;
+    }
+
+    private record MoneyKey(long revision, LocalDate day, ZoneId zone, boolean hidden,
+                            MoneyWidgetState.Settings settings, Map<CardAccounts.Id, Integer> cards, Long bankPaise) {}
+    private record CachedMoney(MoneyKey key, MoneyWidgetState state, long expires) {}
+    private static final Map<Integer, CachedMoney> moneyCache = new LinkedHashMap<>();
+
+    static synchronized Map<Integer, MoneyWidgetState> loadMoney(Context context, int[] ids)
+            throws Exception {
+        long revision = WorkbenchStore.revision();
+        var store = new WorkbenchStore(context);
+        var data = store.readFinanceState().data();
+        SpendingLedger spending = null;
+        var closes = moneyCards(context, store, data);
+        var zone = ZoneId.systemDefault();
+        var today = LocalDate.now(zone);
+        long now = System.currentTimeMillis();
         boolean hidden = WidgetPrivacy.hideAmounts(context);
-        ZoneId zone = ZoneId.systemDefault();
-        CommitmentModels.CommitmentsSnapshot snap = CommitmentsRepository.getOrCompute(context, null, forceRecompute, zone);
-        return WidgetStateRepository.buildCommitmentsState(snap, CommitmentsRepository.lastRefreshFailed(), hidden);
-    }
-
-    /** Called at day rollover (or midnight boundary) so W1 always judges past days against their own pace. */
-    static void recordRolloverPaceSnapshots(Context context) {
-        try {
-            ZoneId zone = ZoneId.systemDefault();
-            LocalDate today = LocalDate.now(zone);
-            LocalDate yesterday = today.minusDays(1);
-            var store = new WorkbenchStore(context);
-            var state = store.readFinanceState();
-            List<Ledger.Message> messages = state != null && state.data() != null && state.data().inbox() != null
-                ? state.data().inbox().messages() : Collections.emptyList();
-            DailyLedger daily = state != null && state.data() != null && state.data().daily() != null
-                ? state.data().daily() : DailyLedger.EMPTY;
-            FinanceAdjustments adjustments = state != null && state.data() != null && state.data().adjustments() != null
-                ? state.data().adjustments() : FinanceAdjustments.EMPTY;
-            var mergedRules = new LinkedHashMap<>(PayeeRule.fromDaily(daily));
-            mergedRules.putAll(store.allPayeeRules());
-            var histories = BankBalances.history(messages, zone, daily);
-            var spending = SpendingLedger.build(messages, daily, adjustments, mergedRules, null, null, true, zone, System.currentTimeMillis());
-            var db = WorkbenchDatabase.open(context);
-
-            if (db.spending().dailyPace(yesterday.toString()) == null) {
-                long yesterdayPace = WidgetStateRepository.computeDailyPacePaiseToRecord(daily, spending, histories, yesterday, zone);
-                if (yesterdayPace > 0L) {
-                    var row = new WorkbenchDatabase.DailyPaceRow();
-                    row.date = yesterday.toString();
-                    row.pacePaise = yesterdayPace;
-                    db.spending().upsertDailyPace(row);
+        var snapshot = hidden ? null : CommitmentsRepository.getOrCompute(context, store, false, zone);
+        Long bankPaise = !hidden && snapshot != null && snapshot.hasBankBalance() ? snapshot.bankBalancePaise() : null;
+        var results = new LinkedHashMap<Integer, MoneyWidgetState>();
+        long expiry = Long.MAX_VALUE;
+        boolean scanned = false;
+        for (int id : ids) {
+            var settings = MoneyWidget.settings(context, id);
+            var key = new MoneyKey(revision, today, zone, hidden, settings, closes, bankPaise);
+            var cached = moneyCache.get(id);
+            if (cached != null && key.equals(cached.key()) && now < cached.expires()) {
+                results.put(id, cached.state());
+                continue;
+            }
+            if (spending == null) spending = SpendingLedger.build(data.inbox().messages(), data.daily(),
+                data.adjustments(), store.allPayeeRules(), null, null, true, zone, now);
+            if (!scanned) {
+                for (var row : spending.allRows()) {
+                    Long until = row.heldUntilMs();
+                    if (until != null && until > now) expiry = Math.min(expiry, until);
                 }
+                scanned = true;
             }
-            long todayPace = WidgetStateRepository.computeDailyPacePaiseToRecord(daily, spending, histories, today, zone);
-            if (todayPace > 0L) {
-                var row = new WorkbenchDatabase.DailyPaceRow();
-                row.date = today.toString();
-                row.pacePaise = todayPace;
-                db.spending().upsertDailyPace(row);
-            }
-        } catch (Exception failure) { SafeLog.failure("WidgetStateLoader-site-149", failure);}
+            var state = WidgetStateRepository.money(spending, closes, settings, bankPaise, today, zone, now, hidden);
+            moneyCache.put(id, new CachedMoney(key, state, expiry));
+            results.put(id, state);
+        }
+        moneyCache.keySet().retainAll(results.keySet());
+        if (revision != WorkbenchStore.revision() || hidden != WidgetPrivacy.hideAmounts(context)) {
+            moneyIds = null;
+            moneyCache.clear();
+            WidgetUpdater.updateAll(context);
+            throw new java.io.IOException("Money widget inputs changed");
+        }
+        return results;
     }
+
 }

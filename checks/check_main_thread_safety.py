@@ -277,17 +277,12 @@ class MainThreadSafetyCheck(unittest.TestCase):
         self.assertIn("clearPageCache();", rebuild_block)
         self.assertNotIn("pageCache.clear();", rebuild_block)
 
-        for activity in ("CategoryWidgetConfigActivity.java", "QuickCashActivity.java"):
-            src = read("app/src/main/java/app/smsworkbench/" + activity)
-            self.assertNotIn("Executors.newSingleThreadExecutor().execute(", src)
-            self.assertIn("worker.shutdown();", src)
+        config = read("app/src/main/java/app/smsworkbench/MoneyWidgetConfigActivity.java")
+        self.assertIn("AppTasks.execute(this::loadCards)", config)
 
         self.assertNotIn("readAllBytes()", read("app/src/main/java/app/smsworkbench/AutoCategorizer.java"))
         for cls in ("CardPaymentPlan.java", "MindfulProgrammeActivity.java"):
             self.assertNotRegex(read("app/src/main/java/app/smsworkbench/" + cls), r"(?<!Collectors)\.toList\(")
-        layouts = read("app/src/main/java/app/smsworkbench/FocusWidgetLayouts.java")
-        self.assertNotIn("new RemoteViews(summary)", layouts)
-        self.assertNotIn("new RemoteViews(small)", layouts)
         for cls in ("MindfulProgrammeActivity.java", "ParsingCoverageActivity.java"):
             src = read("app/src/main/java/app/smsworkbench/" + cls)
             self.assertIn("SDK_INT>=28", src.replace(" ", ""))
@@ -312,10 +307,7 @@ class MainThreadSafetyCheck(unittest.TestCase):
 
     def test_java_main_thread_safety_suite_passes(self):
         excluded = {
-            "CardPaydayWidget.java",
-            "CreditCardWidget.java",
-            "DailySpendingWidget.java",
-            "UpiPaydayWidget.java",
+            "MoneyWidget.java",
             "FinancialProjection.java",
             "HomeSummaryController.java",
             "DailyJournalRepository.java",

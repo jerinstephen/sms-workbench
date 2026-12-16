@@ -80,17 +80,11 @@ class GateActivity extends Context {
   Object getIntent() { return null; }
 }
 class Tokens { int ink() { return 0; } int background() { return 0; } }
-class WidgetActionReceiver {
-  static int calls;
-  static void handleAuthenticatedAction(Context context, Object intent, Runnable finished) { calls++; finished.run(); }
-}
 class AppTasks { static boolean execute(Runnable work) { work.run(); return true; } }
 class FinanceAlerts { static int privacyRefreshes; static void refreshPrivacy(Context context) { privacyRefreshes++; } }
 class WidgetUpdater {
   static void updateAll(Context context) {}
-  static void update(Context context, WidgetType type) {}
 }
-enum WidgetType { LOG_CASH_4X1, CATEGORY_LIMIT_2X2 }
 """,
     "app/smsworkbench/WidgetSecurityCheck.java": """
 package app.smsworkbench;
@@ -119,33 +113,6 @@ public class WidgetSecurityCheck {
       check(WidgetPrivacy.hideAmounts(context), "PIN always masks amounts");
       GateActivity.pin = false;
     }
-    GateActivity.pin = true;
-    var activity = new WidgetActionActivity();
-    activity.onCreate(null);
-    activity.onResume();
-    activity.onResume();
-    check(WidgetActionReceiver.calls == 0, "no mutation before PIN unlock");
-    activity.unlock();
-    check(WidgetActionReceiver.calls == 1, "exactly one mutation after unlock");
-    Bundle saved = new Bundle();
-    activity.onSaveInstanceState(saved);
-    var restored = new WidgetActionActivity();
-    restored.onCreate(saved);
-    restored.onResume();
-    restored.unlock();
-    check(WidgetActionReceiver.calls == 1, "rotation does not replay cash action");
-    var canceled = new WidgetActionActivity();
-    canceled.onCreate(null);
-    canceled.onResume();
-    canceled.finish();
-    canceled.unlock();
-    check(WidgetActionReceiver.calls == 1, "canceling does not mutate");
-    GateActivity.pin = false;
-    var noPin = new WidgetActionActivity();
-    noPin.onCreate(null);
-    noPin.onResume();
-    check(WidgetActionReceiver.calls == 2, "no-PIN action still works");
-    System.out.println("Widget privacy and authenticated dispatch checks passed");
   }
 }
 """,
@@ -153,7 +120,7 @@ public class WidgetSecurityCheck {
 
 
 class WidgetSecurityTest(unittest.TestCase):
-    def test_privacy_migration_and_authenticated_activity(self):
+    def test_privacy_migration_and_pin(self):
         self.assertIsNotNone(shutil.which("javac"), "JDK required for widget security regression checks")
         with tempfile.TemporaryDirectory(prefix="widget-security-") as temp:
             root = Path(temp)
@@ -162,18 +129,18 @@ class WidgetSecurityTest(unittest.TestCase):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(source, encoding="utf-8")
             sources = [str(p) for p in root.rglob("*.java")]
-            sources += [str(JAVA / name) for name in ("WidgetPrivacy.java", "WidgetActionActivity.java")]
+            sources.append(str(JAVA / "WidgetPrivacy.java"))
             compiled = subprocess.run(["javac", "-encoding", "UTF-8", "-d", temp, *sources], capture_output=True, text=True)
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             checked = subprocess.run(["java", "-ea", "-cp", temp, "app.smsworkbench.WidgetSecurityCheck"], capture_output=True, text=True)
             self.assertEqual(checked.returncode, 0, checked.stderr)
 
-    def test_authenticated_activity_is_private(self):
-        manifest = ET.parse(ROOT / "app/src/main/AndroidManifest.xml").getroot()
-        ns = "{http://schemas.android.com/apk/res/android}"
-        activity = next(a for a in manifest.findall("./application/activity")
-                        if a.get(ns + "name") == "app.smsworkbench.WidgetActionActivity")
-        self.assertEqual(activity.get(ns + "exported"), "false")
+    def test_configuration_validates_provider_and_requires_unlock(self):
+        config = (JAVA / "MoneyWidgetConfigActivity.java").read_text(encoding="utf-8")
+        self.assertIn("extends GateActivity", config)
+        self.assertIn("info.provider.equals(new android.content.ComponentName(this, MoneyWidget.class))", config)
+        self.assertGreaterEqual(config.count("if (!owns(id))"), 2)
+        self.assertIn("save.setOnClickListener(v -> whenUnlocked(", config)
 
 
 if __name__ == "__main__":

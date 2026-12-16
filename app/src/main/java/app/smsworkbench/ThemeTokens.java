@@ -8,6 +8,8 @@ record ThemeTokens(int background, int surface, int ink, int muted, int border, 
     static final int TOUCH = 48;
     static final int HEADING = 20;
 
+    int debtRed() { return dark ? 0xFFFF8A80 : 0xFFB3261E; }
+
     int surfaceRaised() {
         if (background == 0xFF000000) return 0xFF1B1920;
         return dark ? 0xFF26222B : 0xFFF2EDF5;

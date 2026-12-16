@@ -58,7 +58,7 @@ public final class WaitListReceiver extends BroadcastReceiver {
 
         manager.createNotificationChannel(new NotificationChannel(CHANNEL, "24-Hour Wait List", NotificationManager.IMPORTANCE_DEFAULT));
         var open = PendingIntent.getActivity(context, id.hashCode(),
-            new Intent(context, MainActivity.class).setAction(PaydayWidgetRenderer.ACTION_CHECK_BEFORE_BUY)
+            new Intent(context, MainActivity.class).setAction(MainActivity.ACTION_CHECK_BEFORE_BUY)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         String body = target.name() + " · " + MoneyFormat.compactPaise(target.amountPaise());

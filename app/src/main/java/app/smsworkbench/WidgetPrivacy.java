@@ -3,13 +3,11 @@ package app.smsworkbench;
 import android.content.Context;
 import android.content.SharedPreferences;
 
-/** Privacy, quick-cash chip presets, and category-widget configuration stored cleanly on-device. */
+/** Shared amount privacy settings. */
 final class WidgetPrivacy {
     private static final String PREFS = "spending_widget";
     private static final String KEY_HIDE_AMOUNTS = "hide_widget_amounts";
     private static final String KEY_FIRST_RUN_TIP_DISMISSED = "widget_privacy_tip_dismissed";
-    private static final String KEY_CASH_CHIPS = "log_cash_chips";
-    private static final String KEY_CATEGORY_PREFIX = "cat_widget_";
 
     private WidgetPrivacy() {}
 
@@ -51,36 +49,4 @@ final class WidgetPrivacy {
         prefs(context).edit().putBoolean(KEY_FIRST_RUN_TIP_DISMISSED, true).apply();
     }
 
-    static int[] cashChips(Context context) {
-        String raw = prefs(context).getString(KEY_CASH_CHIPS, "50,100,200");
-        String[] parts = raw.split(",");
-        if (parts.length == 3) {
-            try {
-                int a = Math.max(1, Integer.parseInt(parts[0].trim()));
-                int b = Math.max(1, Integer.parseInt(parts[1].trim()));
-                int c = Math.max(1, Integer.parseInt(parts[2].trim()));
-                return new int[]{a, b, c};
-            } catch (NumberFormatException ignored) { /* Expected malformed optional input; preserve the existing fallback. */}
-        }
-        return new int[]{50, 100, 200};
-    }
-
-    static void setCashChips(Context context, int c1, int c2, int c3) {
-        String encoded = Math.max(1, c1) + "," + Math.max(1, c2) + "," + Math.max(1, c3);
-        prefs(context).edit().putString(KEY_CASH_CHIPS, encoded).apply();
-        WidgetUpdater.update(context, WidgetType.LOG_CASH_4X1);
-    }
-
-    static String categoryForWidget(Context context, int appWidgetId) {
-        return prefs(context).getString(KEY_CATEGORY_PREFIX + appWidgetId, "");
-    }
-
-    static void setCategoryForWidget(Context context, int appWidgetId, String categoryId) {
-        prefs(context).edit().putString(KEY_CATEGORY_PREFIX + appWidgetId, categoryId == null ? "" : categoryId).apply();
-        WidgetUpdater.update(context, WidgetType.CATEGORY_LIMIT_2X2);
-    }
-
-    static void removeCategoryForWidget(Context context, int appWidgetId) {
-        prefs(context).edit().remove(KEY_CATEGORY_PREFIX + appWidgetId).apply();
-    }
 }

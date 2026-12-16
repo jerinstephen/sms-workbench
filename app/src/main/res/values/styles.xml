@@ -9,39 +9,6 @@
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:backgroundDimEnabled">false</item>
     </style>
-    <style name="WidgetSheetTheme" parent="android:style/Theme.Material.NoActionBar">
-        <item name="android:windowIsTranslucent">true</item>
-        <item name="android:windowBackground">@android:color/transparent</item>
-        <item name="android:backgroundDimEnabled">true</item>
-        <item name="android:backgroundDimAmount">0.55</item>
-    </style>
-    <style name="WorkbenchWidgetTitle">
-        <item name="android:textSize">@dimen/text_body</item>
-        <item name="android:textStyle">bold</item>
-        <item name="android:maxLines">1</item>
-        <item name="android:includeFontPadding">false</item>
-    </style>
-    <style name="WorkbenchWidgetAmount">
-        <item name="android:textSize">@dimen/text_widget_amount</item>
-        <item name="android:textStyle">bold</item>
-        <item name="android:maxLines">1</item>
-        <item name="android:includeFontPadding">false</item>
-    </style>
-    <style name="WorkbenchWidgetCaption">
-        <item name="android:textSize">@dimen/text_caption</item>
-        <item name="android:maxLines">1</item>
-        <item name="android:includeFontPadding">false</item>
-    </style>
-    <style name="WorkbenchWidgetPill">
-        <item name="android:textSize">@dimen/text_pill</item>
-        <item name="android:textStyle">bold</item>
-        <item name="android:paddingStart">@dimen/pill_padding_h</item>
-        <item name="android:paddingEnd">@dimen/pill_padding_h</item>
-        <item name="android:paddingTop">@dimen/pill_padding_v</item>
-        <item name="android:paddingBottom">@dimen/pill_padding_v</item>
-        <item name="android:maxLines">1</item>
-        <item name="android:includeFontPadding">false</item>
-    </style>
     <style name="WorkbenchScreenTitle">
         <item name="android:textSize">@dimen/text_screen_title</item>
         <item name="android:textStyle">bold</item>

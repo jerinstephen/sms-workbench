@@ -27,13 +27,13 @@ final class MindfulGoalStore {
             .putString("challenge_start", start.toString())
             .putInt("challenge_days", targetDays)
             .apply();
-        SpendingWidget.refresh(context);
+        WidgetUpdater.updateAll(context);
     }
 
     static void clearChallenge(Context context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .remove("challenge_kind").remove("challenge_start").remove("challenge_days")
             .apply();
-        SpendingWidget.refresh(context);
+        WidgetUpdater.updateAll(context);
     }
 }

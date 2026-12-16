@@ -20,8 +20,8 @@ Exact layout tokens derived from the Home, Loading, Settings, and Widget mockups
 | Gap inside rows | `@dimen/row_gap` | `10dp` | Horizontal spacing between columns/icons/pills |
 | Pill horizontal padding | `@dimen/pill_padding_h` | `12dp` | Left/right padding inside status pills & filter chips |
 | Pill vertical padding | `@dimen/pill_padding_v` | `5dp` | Top/bottom padding inside status pills |
-| Widget horizontal padding | `@dimen/widget_padding_h` | `14dp` | Outer horizontal padding for 4×1, 4×2, 2×2 widgets |
-| Widget vertical padding | `@dimen/widget_padding_v` | `12dp` | Outer vertical padding for 4×1, 4×2, 2×2 widgets |
+| Widget horizontal padding | `@dimen/widget_padding_h` | `12dp` | Money Widget |
+| Widget vertical padding | `@dimen/widget_padding_v` | `5dp` | Money Widget |
 
 ## 2. Typography (`sp` & Weight)
 
@@ -39,11 +39,12 @@ Exact layout tokens derived from the Home, Loading, Settings, and Widget mockups
 
 - All in-app surfaces, cards, text, and accents resolve from `ThemeTokens` (`ThemePalette` + `System` / `Light` / `Dark` / `AMOLED`).
 - Widgets resolve surfaces and inks from `WidgetTheme.tokens(context)` and `WidgetTheme.applySurface(...)`.
-- Over-limit / over-today states always use **amber** (`WidgetTheme.amberText(tokens)`), **never red**.
+- Over-limit / over-today states always use **amber**, **never red**.
+- **Money Widget exception.** Show nonzero spending with U+2212 and the dedicated `debtRed()` token (light #B3261E, dark #FF8A80). Its progress bar uses three intensities of this red. Keep the bank balance, remaining allowance, bill countdown, zero and masked values in neutral ink. A low bank balance adds a pulsing red dot. See [Money Widget](money-widget.md).
 
 ## 4. Casing Rule (Init Caps)
 
-- **Init Caps** (e.g., `"Save Changes"`, `"Edit Payday Plan"`, `"Safe To Spend"`, `"Add Credit-Card Widget"`) is required for all screen titles, card headings, buttons, pills, tabs, and short status labels.
+- **Init Caps** (e.g., `"Save Changes"`, `"Edit Payday Plan"`, `"Safe To Spend"`, `"Add Money Widget"`) is required for all screen titles, card headings, buttons, pills, tabs, and short status labels.
 - **Sentence case** is kept for long helper descriptions and multi-word row subtitles.
 - Proper nouns (`UPI`, `OTP`, `SMS`, `HDFC`, `PIN`, `AMOLED`, `FASTag`, `EMI`), currency symbols (`₹`), and units (`8d`, `10d`) remain unchanged.
 

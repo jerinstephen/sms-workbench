@@ -99,18 +99,6 @@ final class LedgerQueryRepository {
         return db.spending().merchantTotalBetween(merchant, startMs, endMs, System.currentTimeMillis());
     }
 
-    DailyWidgetTotals spendDailyMethodTotals(LocalDate day, ZoneId zone) {
-        long start = day.atStartOfDay(zone).toInstant().toEpochMilli();
-        long end = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli();
-        var card = BigDecimal.ZERO;
-        var upi = BigDecimal.ZERO;
-        for (var row : db.spending().methodSumsBetween(start, end, System.currentTimeMillis())) {
-            var amt = CategorySplit.rupees(row.totalPaise);
-            if (row.creditCard || Trip.Method.CARD.name().equals(row.method)) card = card.add(amt);
-            else if (Trip.Method.UPI.name().equals(row.method)) upi = upi.add(amt);
-        }
-        return new DailyWidgetTotals(card, upi);
-    }
 
     Set<LocalDate> spendDaysBetween(long startMs, long endMs, ZoneId zone) {
         var days = new HashSet<LocalDate>();

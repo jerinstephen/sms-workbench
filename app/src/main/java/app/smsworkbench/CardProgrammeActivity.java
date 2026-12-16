@@ -263,7 +263,7 @@ public final class CardProgrammeActivity extends GateActivity {
     private void save(java.util.function.UnaryOperator<DailyLedger> update,String message) {
         long epoch=PreparedCache.clearEpoch();worker.execute(()->{try{
             var store=new WorkbenchStore(this);var saved=store.putDaily(update);CardJournal.syncPreferences(this,saved.daily());
-            BillNotifier.schedule(this,saved);CardProgrammeRepository.clear();SpendingWidget.refresh(this);
+            BillNotifier.schedule(this,saved);CardProgrammeRepository.clear();WidgetUpdater.updateAll(this);
             runOnUiThread(()->{if(!isDestroyed()&&isUiUnlocked()&&epoch==PreparedCache.clearEpoch()){toast(message);load();}});
         }catch(Exception error){SafeLog.failure("card-programme-save",error);runOnUiThread(()->toast("Your change could not be saved."));}});
     }
